@@ -2316,6 +2316,7 @@ $-1$ without the 3-point rule & 6.9 & 104 & $4.3\cdot10^{-5}$ & 46.5 & 45\\
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \code{PEAKMOM_FAST} has 3 points for pairs beyond 2 wavelengths. The error of a far $z^{nK}$ block is then about $4\cdot10^{-4}$. This is above $\varepsilon$, so the ID sees it as rank and takes more samples.
 \item With $\varepsilon=10^{-6}$ ($N=3000$, $\kappa=3$) \code{PEAKMOM_FAST} gives the error $1.1\cdot10^{-5}$; order 0 gives $1.0\cdot10^{-6}$.
+\item The speed of this shared machine changes. The run with $N=12\,000$ and order 0 took 55 to 96\,s at different times. The first 2 rows ran in turn. The number of entries does not depend on the machine.
 \item Time of 1 pair with order 0, 1 thread: 2.5\,$\mu$s (far), about 140\,$\mu$s (touching or very near). \code{PM_MARCH=native} in place of \code{avx2}: 3 to 13\,\% less.
 \end{itemize}
 
