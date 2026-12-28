@@ -17,9 +17,9 @@ struct Options {
   int nleaf = 50;
   double id_factor = 20;   // ID tolerance = eps / id_factor
   double sample = 1;       // scale of the first far-field sample
-  int check = 16;          // sample columns that test the ID; a box that fails gets 2 x the sample (0: no test)
+  int check = 16;          // near and random columns (each) that test the ID; a failure gives 1.5 x the sample (0: no test)
   double gap = 0;          // gap-snap split (0: pure rank-median)
-  bool equilibrate = true; // unit diagonal: the tolerance holds on small and large mesh elements
+  bool equilibrate = true; // scale A to D A D: the tolerance holds on small and large mesh elements
   double guard = 2e-5;     // smallest pivot ratio of A_RR; weaker directions go to the skeleton
   double screen = 200;     // skip a Schur update with |G| |H| <= eps * scale / screen (0: never skip)
   int root_tile = 96;      // column tile of the distributed root LU
@@ -27,7 +27,7 @@ struct Options {
   bool trace = false;      // record the Schur updates for the replay model
 };
 
-struct Stats {
+struct Stats {  // totals since the last build()
   double t_symbolic = 0, t_sample = 0, t_id = 0, t_coup = 0, t_near = 0, t_recomp = 0;
   double t_gram = 0, t_pivot = 0, t_panel = 0, t_update = 0, t_level = 0, t_root = 0, t_factor = 0, t_solve = 0;
   CommStats c_build, c_factor, c_solve;
@@ -48,7 +48,7 @@ struct Context {
   Tree tree;
   Lists lists;
   Owner owner;
-  std::vector<double> scale;      // d_i = |A_ii|^-1/2 in tree order; the solver works on D A D
+  std::vector<double> scale;      // diagonal of D in tree order (build_h2 sets it); the solver works on D A D
   Stats st;
   Context(const Kernel& k, const Options& o, MPI_Comm c);
   ~Context();

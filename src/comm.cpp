@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstdio>
 #include <numeric>
 
 namespace ph2 {
@@ -61,6 +62,28 @@ std::uint64_t key(Kind k, int x, int y) {
   return std::uint64_t(k) << 58 | std::uint64_t(x) << 29 | std::uint64_t(y);
 }
 
+void guarded(MPI_Comm c, const std::function<void()>& f) {
+  int procs, rank;
+  MPI_Comm_size(c, &procs);
+  MPI_Comm_rank(c, &rank);
+  const auto end = [&](const char* what) {
+    std::fprintf(stderr, "peakh2: process %d: %s\n", rank, what);
+    std::fflush(stderr);
+    MPI_Abort(c, 1);
+  };
+  try {
+    f();
+  } catch (const CollectiveError&) {
+    throw;
+  } catch (const std::exception& e) {
+    if (procs == 1) throw;
+    end(e.what());
+  } catch (...) {
+    if (procs == 1) throw;
+    end("unknown error");
+  }
+}
+
 Exchange::Exchange(MPI_Comm c) : comm_(c) {
   MPI_Comm_rank(c, &rank_);
   MPI_Comm_size(c, &size_);
@@ -71,7 +94,7 @@ void Exchange::add(std::uint64_t k, int src, int dst) {
   if (dst == rank_) in_.emplace_back(src, k);
 }
 
-void Exchange::run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap& into, CommStats& st) {
+void Exchange::run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap& into, CommStats& st, BlockMap* spent) {
   if (size_ == 1) return;
   const double t0 = MPI_Wtime();
   for (auto* v : {&out_, &in_}) {
@@ -82,20 +105,34 @@ void Exchange::run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap
   // All statements that can throw are before the first MPI_Isend: an active send must keep its buffer.
   std::vector<Mat> buf;
   std::vector<int> to;
+  struct Copy {
+    const Mat* from;
+    cplx *head, *data;
+  };
+  std::vector<Copy> pack;
   constexpr int tag = 71;
   for (std::size_t a = 0, b; a < out_.size(); a = b) {
     std::int64_t len = 0;
-    for (b = a; b < out_.size() && out_[b].first == out_[a].first; b++) len += 1 + get(out_[b].second).size();
+    const std::size_t first = pack.size();
+    for (b = a; b < out_.size() && out_[b].first == out_[a].first; b++) {
+      pack.push_back({&get(out_[b].second), nullptr, nullptr});
+      len += 1 + pack.back().from->size();
+    }
     if (len > INT_MAX) throw std::runtime_error("Exchange: message above 2^31 - 1 entries");
     buf.emplace_back(int(len), 1, false);
     to.push_back(out_[a].first);
     cplx *h = buf.back().data(), *d = h + (b - a);
-    for (std::size_t i = a; i < b; i++) {
-      const Mat& m = get(out_[i].second);
-      *h++ = cplx(m.rows(), m.cols());
-      if (!m.empty()) d = std::copy_n(m.data(), m.size(), d);
+    for (std::size_t i = first; i < pack.size(); i++) {
+      pack[i].head = h++, pack[i].data = d;
+      d += pack[i].from->size();
     }
   }
+  pfor(std::int64_t(pack.size()), [&](std::int64_t i) {
+    const Mat& m = *pack[i].from;
+    *pack[i].head = cplx(m.rows(), m.cols());
+    if (!m.empty()) std::copy_n(m.data(), m.size(), pack[i].data);
+  });
+  if (spent) spent->clear();
   std::vector<MPI_Request> req(buf.size());
   for (std::size_t i = 0; i < buf.size(); i++) {
     MPI_Isend(buf[i].data(), buf[i].rows(), MPI_C_DOUBLE_COMPLEX, to[i], tag, comm_, &req[i]);
@@ -110,13 +147,17 @@ void Exchange::run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap
     MPI_Get_count(&s, MPI_C_DOUBLE_COMPLEX, &len);
     Mat r(len, 1, false);
     MPI_Recv(r.data(), len, MPI_C_DOUBLE_COMPLEX, in_[a].first, tag, comm_, MPI_STATUS_IGNORE);
+    std::vector<std::pair<Mat*, const cplx*>> part(b - a);
     const cplx *h = r.data(), *d = h + (b - a);
-    for (std::size_t i = a; i < b; i++, h++) {
-      Mat m(int(h->real()), int(h->imag()), false);
-      if (!m.empty()) std::copy_n(d, m.size(), m.data());
-      d += m.size();
-      into[in_[i].second] = std::move(m);
+    for (std::size_t i = a; i < b; i++) {
+      part[i - a] = {&into[in_[i].second], d};
+      d += std::int64_t(h[i - a].real()) * std::int64_t(h[i - a].imag());
     }
+    pfor(std::int64_t(part.size()), [&](std::int64_t i) {
+      Mat m(int(h[i].real()), int(h[i].imag()), false);
+      if (!m.empty()) std::copy_n(part[i].second, m.size(), m.data());
+      *part[i].first = std::move(m);
+    });
   }
   MPI_Waitall(int(req.size()), req.data(), MPI_STATUSES_IGNORE);
   st.rounds++;

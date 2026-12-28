@@ -1,5 +1,6 @@
 // H2 build, recompression and product, block by block against the dense matrix.
 #include <algorithm>
+#include <atomic>
 
 #include "solver_ref.hpp"
 
@@ -110,16 +111,80 @@ TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 3 * o.eps);  // the case needs the test
 }
 
-TEST(scale_gives_a_unit_diagonal) {
+// The test must see a sample of any size.  A small first sample costs few entries: the columns are kept.
+TEST(first_sample_of_any_size) {
+  const auto a = body(1000);
+  double entries[4];
+  int i = 0;
+  for (double s : {1e-3, 0.1, 1.0, 1e12}) {
+    Options o = options(1e-4);
+    o.sample = s;
+    const Stats st = check_product("sample " + std::to_string(s), *a, o, 3);
+    entries[i++] = sum(double(st.entries));
+    CHECK((s > 1) == (st.resampled == 0));
+  }
+  CHECK_LE(entries[0] / entries[2], 0.95);
+  CHECK_LE(entries[2] / entries[3], 0.6);
+}
+
+// A NaN is an error in each entry that the build reads.
+TEST(far_entry_that_is_not_finite) {
+  const auto g = body(600);
+  const Options o = options(1e-4);
+  int read = 0, thrown = 0;
+  for (int q = 0; q < 40; q++) {
+    struct Seen : Spoiled {
+      using Spoiled::Spoiled;
+      int i = 0, j = 0;
+      mutable std::atomic<bool> hit{false};
+      void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
+        Spoiled::block(r, c, m);
+        if (std::count(r.begin(), r.end(), i) && std::count(c.begin(), c.end(), j)) hit = true;
+      }
+    } a(g, 13 * q, (13 * q + 300) % 600, std::nan(""));
+    a.i = 13 * q, a.j = (13 * q + 300) % 600;
+    Context c(a, o, MPI_COMM_SELF);
+    try {
+      H2 h = build_blocks(c);
+    } catch (const std::runtime_error&) {
+      thrown++;
+    }
+    read += a.hit;
+  }
+  CHECK(read > 3 && read == thrown);
+}
+
+// The largest entry of each row and column of a leaf block of D A D is about 1, with a zero or tiny diagonal entry too.
+TEST(scale_makes_each_row_and_column_about_1) {
   const KernelPtr g = graded(3).a;
-  const Spoiled a(g, 5, 5, 0);  // 1 zero on the diagonal: the factor of the largest entry
-  Context c(a, options(1e-4), MPI_COMM_WORLD);
-  int zero = -1;
-  for (int i = 0; i < a.size(); i++)
-    if (c.tree.perm[i] == 5) zero = i;
-    else CHECK_LE(std::abs(c.entries({i}, {i})(0, 0) - 1.0), 1e-14);
-  CHECK(c.scale[zero] == *std::min_element(c.scale.begin(), c.scale.end()));
-  CHECK_LE(std::abs(*std::max_element(c.scale.begin(), c.scale.end()) / c.scale[zero] - 8), 1e-12);  // cells 1 : 4
+  for (double v : {0.0, 1e-20}) {
+    const Spoiled a(g, 5, 5, v);
+    Context c(a, options(1e-4), MPI_COMM_WORLD);
+    build_h2(c);
+    const Tree& t = c.tree;
+    double lo = 1e300, hi = 0;
+    for (int x = t.first(t.depth); x < t.nodes(); x++) {
+      const auto q = range(t.beg[x], t.end[x]);
+      const Mat m = c.entries(q, q);
+      for (int i = 0; i < m.rows(); i++) {
+        double e = 0;
+        for (int j = 0; j < m.rows(); j++) e = std::max({e, std::abs(m(i, j)), std::abs(m(j, i))});
+        lo = std::min(lo, e), hi = std::max(hi, e);
+      }
+    }
+    CHECK_LE(hi, 1.1);
+    CHECK_LE(0.9, lo);
+    const auto& d = c.scale;
+    CHECK_LE(*std::max_element(d.begin(), d.end()) / *std::min_element(d.begin(), d.end()), 40);  // cells 1 : 4
+  }
+  // A DoF without entries gets the factor of the largest entry.
+  std::vector<double> z(g->size(), 1.0);
+  z[7] = 0;
+  const Masked e(std::make_shared<Spoiled>(g, 7, 7, 0), z, z);
+  Context c(e, options(1e-4), MPI_COMM_WORLD);
+  build_h2(c);
+  const int at = int(std::find(c.tree.perm.begin(), c.tree.perm.end(), 7) - c.tree.perm.begin());
+  CHECK(c.scale[at] > 0 && c.scale[at] == *std::min_element(c.scale.begin(), c.scale.end()));
 }
 
 // The product error of the smallest cells is relative to their own entries.
@@ -143,8 +208,8 @@ TEST(product_on_a_graded_mesh) {
 TEST(recompression_lowers_ranks_and_keeps_the_error) {
   const auto a = body(1000);
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
-  const Mat d = tree_order(c, dense(*a));
   H2 h = build_blocks(c);
+  const Mat d = tree_order(c, dense(*a));
   const int ru = total(h.ru), rv = total(h.rv);
   const double b = bytes(h);
   CHECK_LE(error(c, h, d).far / c.opt.eps, 0.5);  // the ID uses eps / 20
@@ -221,6 +286,18 @@ TEST(recompression_sends_triangles) {
   const double sent = sum(double(c.st.c_build.bytes - before));
   CHECK((sent > 0) == (check::procs() > 1));
   CHECK_LE(sent, 1.2 * full);
+}
+
+// Work arrays of the recompression at a small tolerance: the bases, 2 Grams per box of 1 level, the weights.
+TEST(memory_of_the_recompression) {
+  if (check::procs() > 1) return;
+  const auto a = body(1500);
+  Context c(*a, options(1e-6, 32), MPI_COMM_WORLD);
+  H2 h = build_h2(c);
+  const double b = double(h.bytes()), base = double(mem::current());
+  mem::reset_peak();
+  recompress(c, h);
+  CHECK_LE((double(mem::peak()) - base) / b, 0.36);
 }
 
 // The near blocks are the largest part: they are built after the work arrays are free.
@@ -326,7 +403,7 @@ TEST(options_are_checked) {
   bad("sample", &Options::sample, 0, -1, nan);
   bad("check", &Options::check, -1);
   bad("gap", &Options::gap, -0.1, nan);
-  bad("guard", &Options::guard, -0.1, 1.1, nan);
+  bad("guard", &Options::guard, 0, -0.1, 1.1, nan);
   bad("screen", &Options::screen, -1, nan);
   bad("root_tile", &Options::root_tile, 0);
 }

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <numeric>
 
 namespace ph2 {
 
@@ -26,16 +27,18 @@ Rss::Split Rss::extend(Mat u, const Mat& gram, double tau) {
   const int m = q.r.cols();
   if (gram.empty() || m == 0) return q;
   const Mat g = mul(q.r, mul(gram, q.r), 'C');
-  double trace = 0;
-  for (int i = 0; i < m; i++) trace += g(i, i).real();
-  if (trace <= tau * tau) return q;
+  if (g.norm() <= tau * tau) return q;
   std::vector<double> lam;
   Mat w;
   herm_eig(g, lam, w);
+  // Below 1e-16 of the largest eigenvalue the rest is noise of both signs: the size decides.
+  std::vector<int> at(m);
+  std::iota(at.begin(), at.end(), 0);
+  std::stable_sort(at.begin(), at.end(), [&](int i, int j) { return std::abs(lam[i]) > std::abs(lam[j]); });
   Mat d(m, m, false);
   for (int j = 0; j < m; j++) {
-    d.set(0, j, w.block(0, m - 1 - j, m, 1));
-    q.added += lam[m - 1 - j] > tau * tau;
+    d.set(0, j, w.block(0, at[j], m, 1));
+    q.added += std::abs(lam[at[j]]) > tau * tau;
   }
   q.r = mul(q.r, d);
   q.move(q.added);
@@ -153,7 +156,7 @@ void Rss::pivot(int b, Split& u, Split& v) {
       hi = std::max(hi, std::abs(f(i, i)));
     }
     ratio = hi > 0 ? lo / hi : 0;
-    if (ratio >= c_.opt.guard && ratio > 0) break;
+    if (ratio >= c_.opt.guard) break;
     ratio = 1;
     int weak = u.r.cols();  // second try: no redundant part
     if (tries == 0) {
@@ -419,8 +422,7 @@ void Rss::assemble_parent(int l) {
           }
       }
   pfor(std::int64_t(send.size()), [&](std::int64_t i) { *send[i].out = child_block(send[i].x, send[i].y); });
-  ex.run([&](std::uint64_t k) -> const Mat& { return part.at(k); }, got, c_.st.c_factor);
-  part.clear();
+  ex.run([&](std::uint64_t k) -> const Mat& { return part.at(k); }, got, c_.st.c_factor, &part);
   pfor(std::int64_t(jobs.size()), [&](std::int64_t i) {
     const auto [x, y, out] = jobs[i];
     if (ls.is_near(x, y)) *out = Mat(n_[x], n_[y]);
