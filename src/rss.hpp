@@ -30,14 +30,19 @@ class Rss {
     std::vector<std::vector<int>> colours;   // boxes that touch this process, per colour
     BlockMap g, h;                           // panels G(X, B), H(B, Y) at the block owner
   };
+  struct Split {  // orthonormal basis of a box: skeleton part s, redundant part r
+    Mat s, r;
+    int added = 0;
+    void move(int n);
+  };
+  static Split extend(Mat u, const Mat& gram, double tau);
+  void open_level(int level);
   void eliminate(Level& lv, const std::vector<int>& boxes);
-  void pivot(int b, const Mat* gr, const Mat* gc);
+  void pivot(int b, Split& u, Split& v);
+  Mat child_block(int x, int y);
   void assemble_parent(int level);
   void assemble_root(int level);
-  void visit_children(int level, bool root, Exchange& ex,
-                      const std::function<void(int, int, int, int)>& f) const;
-  Mat child_block(int x, int y);
-  void update_vector(const std::vector<std::pair<int, int>>& jobs, bool forward, Level& lv, BlockMap& yr);
+  void panels(Level& lv, const std::vector<int>& boxes, bool forward, std::vector<Mat>& x, std::vector<Mat>& yr);
 
   Context& c_;
   H2& h_;

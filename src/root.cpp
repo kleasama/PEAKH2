@@ -24,7 +24,7 @@ namespace {
 void bcast(MPI_Comm c, int root, Mat& m, CommStats& st, int procs) {
   if (procs == 1) return;
   const double t0 = MPI_Wtime();
-  MPI_Bcast(m.data(), int(m.size()), MPI_C_DOUBLE_COMPLEX, root, c);
+  share_from(c, root, m);
   st.seconds += MPI_Wtime() - t0;
   st.rounds++;
   int me;
@@ -52,26 +52,13 @@ void RootLu::factor(CommStats& st) {
     bcast(comm_, home(k), pan, st, procs_);
     MPI_Bcast(piv_[k].data(), w, MPI_INT, home(k), comm_);
     MPI_Bcast(&ok, 1, MPI_INT, home(k), comm_);
-    if (!ok) throw std::runtime_error("root LU: singular matrix");
-    const Mat l11 = pan.block(0, 0, w, w), l21 = pan.block(w, 0, m - w, w);
+    if (!ok) throw CollectiveError("root LU: singular matrix");
     std::vector<int> mine;
     for (int j = 0; j < tiles(); j++)
       if (home(j) == rank_ && j != k) mine.push_back(j);
     pfor(std::int64_t(mine.size()), [&](std::int64_t i) {
-      Mat& a = a_[mine[i]];
-      if (mine[i] < k) {
-        swap_rows(a, r, piv_[k]);
-        return;
-      }
-      Mat t = a.block(r, 0, m, a.cols());
-      swap_rows(t, 0, piv_[k]);
-      Mat u = t.block(0, 0, w, a.cols()), s = t.block(w, 0, m - w, a.cols());
-      std::vector<int> id(w);
-      for (int q = 0; q < w; q++) id[q] = q + 1;
-      lu_left_lower(l11, id, u);
-      gemm('N', 'N', -1.0, l21, u, 1.0, s);
-      a.set(r, 0, u);
-      a.set(r + w, 0, s);
+      if (mine[i] < k) swap_rows(a_[mine[i]], r, piv_[k]);
+      else lu_update(pan, piv_[k], r, a_[mine[i]]);
     });
   }
 }

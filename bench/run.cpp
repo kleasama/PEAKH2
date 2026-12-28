@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
   MPI_Comm_size(MPI_COMM_WORLD, &procs);
   std::map<std::string, std::string> arg = {{"case", "ellipsoid"}, {"n", "8000"}, {"k", "1"}, {"eps", "1e-4"},
                                             {"eta", "2"}, {"nleaf", "50"}, {"alpha", "0.5"}, {"gap", "0"},
-                                            {"nrhs", "1"}, {"dense", "0"}, {"sample", "1"}, {"id", "20"}, {"guard", "1e-8"}, {"root", "96"}, {"screen", "200"}};
+                                            {"nrhs", "1"}, {"dense", "0"}, {"sample", "1"}, {"id", "20"}, {"guard", "2e-5"}, {"root", "96"}, {"screen", "200"}, {"check", "16"}, {"equilibrate", "1"}};
   for (int i = 1; i + 1 < argc; i += 2) {
     if (!arg.count(argv[i])) {
       if (rank == 0) std::fprintf(stderr, "unknown option %s\n", argv[i]);
@@ -41,7 +41,7 @@ int main(int argc, char** argv) {
   else MPI_Abort(MPI_COMM_WORLD, 2);
   Options o;
   o.eps = num("eps"), o.eta = num("eta"), o.nleaf = int(num("nleaf")), o.gap = num("gap");
-  o.sample = num("sample"), o.id_factor = num("id"), o.guard = num("guard"), o.root_tile = int(num("root")), o.screen = num("screen");
+  o.sample = num("sample"), o.id_factor = num("id"), o.guard = num("guard"), o.root_tile = int(num("root")), o.screen = num("screen"), o.check = int(num("check")), o.equilibrate = num("equilibrate") > 0;
   double t[4];
   MPI_Barrier(MPI_COMM_WORLD);
   t[0] = MPI_Wtime();
@@ -89,9 +89,9 @@ int main(int argc, char** argv) {
     for (int k : s.rss().kept()) mk = std::max(mk, k);
     std::printf("{\"case\":\"%s\",\"N\":%d,\"k\":%g,\"eps\":%g,\"eta\":%g,\"P\":%d,\"t\":%d,\"t_build\":%.3f,\"t_factor\":%.3f,"
                 "\"t_solve\":%.4f,\"residual\":%.3e,\"error\":%.3e,\"root\":%d,\"kmax\":%d,\"added\":%d,\"guarded\":%d,"
-                "\"min_pivot\":%.1e,\"depth\":%d,\"top\":%d,",
+                "\"min_pivot\":%.1e,\"resampled\":%d,\"depth\":%d,\"top\":%d,",
                 cs.c_str(), a->size(), num("k"), o.eps, o.eta, procs, omp_get_max_threads(), t[1] - t[0], t[2] - t[1],
-                t[3] - t[2], res, err, q.root_size, mk, q.fill_added, q.guarded, q.min_pivot, s.context().tree.depth,
+                t[3] - t[2], res, err, q.root_size, mk, q.fill_added, q.guarded, q.min_pivot, q.resampled, s.context().tree.depth,
                 s.context().lists.top);
     std::printf("\"MB_h2\":%.1f,\"MB_factor\":%.1f,\"MB_peak_sum\":%.1f,\"MB_peak_max\":%.1f,\"entries\":%.3e,"
                 "\"MB_msg_build\":%.2f,\"MB_msg_factor\":%.2f,\"MB_msg_solve\":%.3f,\"msgs_factor\":%.0f,"

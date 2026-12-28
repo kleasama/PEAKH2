@@ -55,15 +55,24 @@ Mat vcat(const Mat& a, const Mat& b);
 void gemm(char ta, char tb, cplx alpha, const Mat& a, const Mat& b, cplx beta, Mat& c);
 Mat mul(const Mat& a, const Mat& b, char ta = 'N', char tb = 'N');
 
-// Row interpolative decomposition a ~= p a(piv, :), |R_ii| > tol |R_00|.
+// Hermitian matrices: copy the lower triangle to the upper one; lower triangle as 1 column and back.
+void hermitise(Mat& a);
+Mat pack_herm(const Mat& a);
+Mat unpack_herm(const Mat& v);
+
+// Row interpolative decomposition a ~= p a(piv, :), |R_ii| > cut = max(tol |R_00|, floor).
 struct RowId {
   std::vector<int> piv;
   Mat p;
+  double cut = 0;
 };
-RowId row_id(const Mat& a, double tol);
+RowId row_id(const Mat& a, double tol, double floor = 0);
 
 // Hermitian eigen-decomposition a = w diag(lam) w^H, lam ascending.
 void herm_eig(const Mat& a, std::vector<double>& lam, Mat& w);
+
+// Singular values of a square matrix a = x diag(s) y^H, ascending.
+void svd(const Mat& a, Mat& x, std::vector<double>& s, Mat& y);
 
 // Thin QR a = q r (rows >= cols).
 void qr_thin(const Mat& a, Mat& q, Mat& r);
@@ -77,6 +86,8 @@ void lu_solve(const Mat& f, const std::vector<int>& ipiv, Mat& b);
 // b = L^-1 P b (unit lower) and b = b U^-1 of a square LU factor.
 void lu_left_lower(const Mat& f, const std::vector<int>& ipiv, Mat& b);
 void lu_right_upper(const Mat& f, Mat& b);
+// Right-looking step on the rows r.. of a: row swaps, triangular solve and update with the factored panel.
+void lu_update(const Mat& panel, const std::vector<int>& ipiv, int r, Mat& a);
 
 double norm2(const Mat& a);  // largest singular value, power iteration, 1 % level
 
