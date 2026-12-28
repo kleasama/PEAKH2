@@ -1,8 +1,11 @@
 // RS-S LU and the solver facade: error against dense LU and against the Mie series.
+#include <omp.h>
+
 #include <algorithm>
 #include <array>
 #include <numbers>
 #include <set>
+#include <type_traits>
 
 #include "solver_ref.hpp"
 
@@ -59,6 +62,48 @@ TEST(error_against_dense_lu) {
   }
 }
 
+// 3 points per wavelength and the default sample.
+TEST(two_plates_at_a_high_wave_number) {
+  check_solve("k 40", PointKernel(two_plates(1152, 0.3), 40), options(1e-6, 50), 2);
+}
+
+// The error of the smallest cells is relative to their own solution.
+TEST(small_elements_of_a_graded_mesh) {
+  const auto [a, b] = graded(6);
+  const int n = a->size(), m = 256;
+  const Mat ref = dense_solve(dense(*a), b);
+  double e[2];
+  for (bool scaled : {false, true}) {
+    Options o = options(1e-4, 20);
+    o.equilibrate = scaled;
+    const Mat x = run(*a, o, b).x;
+    e[scaled] = diff(x.block(n - m, 0, m, 1), ref.block(n - m, 0, m, 1)) / o.eps;
+    if (scaled) CHECK_LE(diff(x, ref) / o.eps, 30);
+  }
+  CHECK_LE(e[1], 30);
+  CHECK(e[0] > 300);  // the case needs the scale
+}
+
+TEST(small_tolerances_are_reached) {
+  for (int d : {9, 10}) check_solve("first kind, eps 1e-" + std::to_string(d), *body(n2, 5, true), options(std::pow(10, -d)), 2);
+}
+
+// The condition number is 1.4, but A_RR of some boxes is weak or only rounding noise (its pivots have equal size).
+TEST(weak_pivots_go_to_the_skeleton) {
+  struct Case {
+    int m, q;
+    double d;
+    int root;  // only the weak directions go to the skeleton, not the full box
+  };
+  for (const auto& [m, q, d, root] : {Case{70, 10, 0, 200}, {200, 2, 0, 320}, {200, 5, 1e-6, 220}}) {
+    const Options o = options(1e-6);
+    const Result r = check_solve("q " + std::to_string(q) + ", d " + std::to_string(d), *coincident(m, q, d), o, 0.1);
+    CHECK(r.st.guarded > 0);
+    CHECK(r.st.min_pivot >= o.guard);
+    CHECK(r.st.root_size <= root);
+  }
+}
+
 // Fill threshold far below the H2 error: the LU must solve the H2 system itself.
 // The floor is sqrt(1e-16) because the fill energy comes from Gram matrices.
 TEST(lu_without_truncation_solves_the_h2_system) {
@@ -95,9 +140,23 @@ TEST(small_systems) {
   }
 }
 
+TEST(leaves_of_few_dofs) {
+  Options o = options(1e-4, 1);
+  for (int n : {3, 5, 33, 100}) check_solve("1 DoF, n = " + std::to_string(n), *body(n), o, 1);
+  o.nleaf = 4, o.gap = 0.02;
+  check_solve("gap split", *body(400), o, 2);
+}
+
 TEST(more_processes_than_boxes) {
   const Result r = check_solve("4 leaves", *needle(128), options(1e-6), 5);
   CHECK(r.tree.depth == 2 && r.lists.top == 2);
+  // Processes without a box report the missing H2 matrix too.
+  const auto a = needle(128);
+  Solver s(*a, options(1e-6));
+  CHECK_THROWS(s.factor(), std::logic_error);
+  s.build();
+  s.factor();
+  CHECK_THROWS(s.factor(), std::logic_error);
 }
 
 TEST(far_blocks_of_rank_0) {
@@ -208,6 +267,102 @@ TEST(keep_h2_allows_products_and_a_second_lu) {
   CHECK(x[0].rows() == x[1].rows() && (x[0].empty() || diff(x[0], x[1]) == 0));
 }
 
+// P = 1, plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
+TEST(memory_of_the_factorisation) {
+  if (check::procs() > 1) return;
+  const auto a = plates(1152);
+  for (bool keep : {false, true}) {
+    Options o = options(1e-4);
+    o.keep_h2 = keep;
+    const auto base = mem::current();
+    Solver s(*a, o);
+    s.build();
+    const auto h2 = keep ? s.context().st.b_h2 : 0;
+    for (int twice = 0; twice <= keep; twice++) {  // a second factor() frees the first LU
+      mem::reset_peak();
+      s.factor();
+      const auto lu = s.context().st.b_factor;
+      CHECK(mem::current() - base == h2 + lu);
+      CHECK_LE(double(mem::peak() - base - h2) / double(lu), 1.26);
+    }
+  }
+}
+
+TEST(second_build_gives_the_same_bits) {
+  const auto a = body(n2);
+  const Mat b = rhs(n2, 1);
+  Solver s(*a, levels2(1e-4));
+  Mat x[2];
+  for (Mat& y : x) {
+    s.build();
+    CHECK_THROWS(s.solve(s.scatter(b)), std::logic_error);  // no old LU after build()
+    s.factor();
+    y = s.gather(s.solve(s.scatter(b)));
+  }
+  CHECK(diff(x[0], x[1]) == 0);
+}
+
+TEST(same_bits_for_any_thread_count) {
+  if (check::procs() > 1) return;
+  const auto a = body(400);
+  const Mat b = rhs(400, 2);
+  Mat x[2], y[2];
+  const int before = omp_get_max_threads();
+  for (int t : {0, 1}) {
+    omp_set_num_threads(t ? 5 : 1);
+    Solver s(*a, options(1e-4, 16));
+    s.build();
+    y[t] = s.gather(s.apply(s.scatter(b)));
+    s.factor();
+    x[t] = s.gather(s.solve(s.scatter(b)));
+  }
+  omp_set_num_threads(before);
+  CHECK(diff(x[1], x[0]) == 0 && diff(y[1], y[0]) == 0);
+}
+
+// The solver sends in its own communicator: an open message with its tag stays with the user.
+TEST(open_message_of_the_user) {
+  const int me = check::rank(), p = check::procs();
+  const auto a = body(n2);
+  const Mat b = rhs(n2, 1);
+  MPI_Comm c;
+  MPI_Comm_dup(MPI_COMM_WORLD, &c);
+  const Mat ref = run(*a, levels2(1e-4), b).x;
+  cplx out[3] = {1.0, 2.0, double(me)}, in[3];
+  std::vector<MPI_Request> req(p);
+  for (int q = 0; q < p; q++) MPI_Isend(out, 3, MPI_C_DOUBLE_COMPLEX, q, 71, c, &req[q]);
+  Solver s(*a, levels2(1e-4), c);
+  s.build();
+  s.factor();
+  CHECK(diff(s.gather(s.solve(s.scatter(b))), ref) == 0);
+  for (int q = 0; q < p; q++) {
+    MPI_Recv(in, 3, MPI_C_DOUBLE_COMPLEX, q, 71, c, MPI_STATUS_IGNORE);
+    CHECK(in[0] == 1.0 && in[1] == 2.0 && in[2] == double(q));
+  }
+  MPI_Waitall(p, req.data(), MPI_STATUSES_IGNORE);
+  MPI_Comm_free(&c);
+}
+
+TEST(user_frees_its_communicator) {
+  const auto a = body(n2);
+  const Mat b = rhs(n2, 1);
+  MPI_Comm c;
+  MPI_Comm_dup(MPI_COMM_WORLD, &c);
+  Solver s(*a, levels2(1e-4), c);
+  MPI_Comm_free(&c);
+  s.build();
+  s.factor();
+  CHECK(diff(s.gather(s.solve(s.scatter(b))), run(*a, levels2(1e-4), b).x) == 0);
+}
+
+// A copy or a move breaks the references to the context.  A temporary kernel dies before the solver.
+TEST(solver_has_1_place) {
+  CHECK(!std::is_copy_constructible_v<Solver> && !std::is_move_constructible_v<Solver>);
+  CHECK(!std::is_copy_constructible_v<Context> && !std::is_move_constructible_v<Context>);
+  CHECK(!(std::is_constructible_v<Solver, PointKernel, Options>));
+  CHECK((std::is_constructible_v<Solver, const PointKernel&, Options>));
+}
+
 TEST(right_hand_sides_are_independent) {
   const auto a = body(n2);
   Solver s(*a, levels2(1e-4));
@@ -251,7 +406,34 @@ TEST(errors) {
   const Short zero(a, -1);
   Solver z(zero, options(1e-4, 100));
   z.build();
-  CHECK_THROWS(z.factor(), std::runtime_error);
+  CHECK_THROWS(z.factor(), CollectiveError);
+}
+
+// An entry that is not finite is an error, not a wrong solution.
+TEST(entries_that_are_not_finite) {
+  const auto g = body(n2);
+  const Options o = levels2(1e-4);
+  const Tree t = build_tree(g->points(), {o.nleaf, 0});
+  const Lists l = build_lists(t, o.eta);
+  const int x = t.first(t.depth), y = l.near[x][0] == x ? l.near[x][1] : l.near[x][0];
+  const int i = t.perm[t.beg[x]], j = t.perm[t.beg[y]];
+  const auto fails = [&](const std::string& name, const Kernel& a) {
+    bool thrown = false;
+    try {
+      Solver s(a, o, MPI_COMM_SELF);
+      s.build();
+      s.factor();
+    } catch (const std::runtime_error&) {
+      thrown = true;
+    }
+    if (!thrown) check::fail(name.c_str(), 0, "no error");
+  };
+  fails("NaN on the diagonal", Spoiled(g, i, i, std::nan("")));
+  fails("infinite diagonal", Spoiled(g, i, i, HUGE_VAL));
+  fails("NaN in a near block", Spoiled(g, i, j, std::nan("")));
+  PointCloud c = ellipsoid(n2, {1, 0.6, 0.35});
+  std::copy_n(&c.x[0], 3, &c.x[3]);
+  fails("2 equal points", PointKernel(c, 5));  // 1 / 0
 }
 
 #ifdef PEAKH2_WITH_PEAKMOM

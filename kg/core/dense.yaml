@@ -16,9 +16,15 @@
   src: [src/dense.cpp#gemm, src/dense.cpp#mul]
   uses: [dense.mat]
   tests: [test.dense]
+- id: dense.pack
+  is: "Hermitian matrix as 1 column: lower triangle, n (n + 1) / 2 entries, and back"
+  doc: [sec:round]
+  src: [src/dense.cpp#pack_herm, src/dense.cpp#unpack_herm, src/dense.cpp#hermitise]
+  uses: [dense.mat]
+  tests: [test.h2, test.rss]
 - id: dense.row_id
-  is: row interpolative decomposition by column-pivoted QR of the adjoint
-  doc: [tab:lapack, eq:id]
+  is: row interpolative decomposition by column-pivoted QR of the adjoint; relative and absolute cut
+  doc: [tab:lapack, eq:rank, eq:id]
   src: [src/dense.cpp#row_id, src/dense.hpp#RowId]
   uses: [dense.mat]
   tests: [test.dense]
@@ -28,6 +34,12 @@
   src: [src/dense.cpp#herm_eig]
   uses: [dense.mat]
   tests: [test.dense]
+- id: dense.svd
+  is: singular values and vectors of a square matrix, ascending
+  doc: [tab:lapack, sec:guard]
+  src: [src/dense.cpp#svd]
+  uses: [dense.mat]
+  tests: [test.rss]
 - id: dense.qr
   is: thin QR and orthonormal complement from Householder factors
   doc: [tab:lapack]
@@ -35,9 +47,10 @@
   uses: [dense.mat]
   tests: [test.dense]
 - id: dense.lu
-  is: LU with partial pivoting and its triangular solves
+  is: LU with partial pivoting, its triangular solves and the in-place trailing update
   doc: [tab:lapack, eq:records]
-  src: [src/dense.cpp#lu, src/dense.cpp#lu_solve, src/dense.cpp#lu_left_lower, src/dense.cpp#lu_right_upper]
+  src: [src/dense.cpp#lu, src/dense.cpp#lu_solve, src/dense.cpp#lu_left_lower,
+        src/dense.cpp#lu_right_upper, src/dense.cpp#lu_update]
   uses: [dense.mat]
   tests: [test.dense]
 - id: dense.norm2

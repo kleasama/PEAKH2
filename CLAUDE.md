@@ -35,6 +35,8 @@ Entry nodes: `solver.facade`, `h2.build`, `rss.factor`, `par.round`.
 | bits | equal bits for any P and any t (`par.bits`) |
 | messages | only generators travel, never dense products (`par.wires`) |
 | order | the global elimination order (level, colour, node) is fixed (`rss.order`) |
+| scaling | build and LU see `D A D` only, through `Context::entries` (`h2.equilibrate`) |
+| errors | use `Solver::guarded`: a fault on 1 process ends the MPI job; `CollectiveError` only if all processes throw it (`par.errors`) |
 | threads | BLAS has 1 thread inside `pfor` (`dense.blas_threads`); MPI calls: main thread only |
 | change | code, `docs/peakh2.tex` and `kg/` change together |
 | tests | coverage of `src/` >= 95 %; a fix has a test that fails on the old code; do not loosen a gate |

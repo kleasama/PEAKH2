@@ -6,6 +6,10 @@
   is: solution error is eps times the conditioning; EFIE and first-kind errors are above eps
   doc: [eq:solution-error, tab:limits]
   uses: [int.efie, int.nystrom]
+- id: limit.sample
+  is: a sparse far field can pass the test of the sample; a residual of some rows can miss it too
+  doc: [tab:limits, sec:accuracy]
+  uses: [h2.id_test, solver.residual]
 - id: limit.message
   is: 1 message holds at most 2^31 - 1 complex entries
   doc: [sec:types]
@@ -20,6 +24,6 @@
   doc: [eq:replicated, tab:limits]
   src: [src/h2.hpp#Context]
 - id: limit.tolerance
-  is: eps >= 1e-7; a Gram hides singular values below 1e-8 of the largest
-  doc: [tab:limits, sec:recompress]
+  is: a Gram hides singular values below 1e-8 of the largest; eps < 1e-8 keeps the ID ranks
+  doc: [tab:limits, sec:recompress, tab:smalleps]
   uses: [h2.truncate]

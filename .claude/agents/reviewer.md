@@ -13,4 +13,5 @@ skills: [kg, build-test, scaling-run, handbook, ship]
 | done when | findings table (file:line, fault, input that fails, fix); verdict merge or block |
 
 Block on: 2 writers of a block; an order or sum that depends on P or t; a dense product in a message; MPI in a thread;
+a `CollectiveError` that 1 process throws alone; a kernel call that does not use `Context::entries` in build or LU;
 a fix without a test; coverage < 95 %; handbook or `kg/` not equal to the code; a loosened gate; dead code.

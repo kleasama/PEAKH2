@@ -16,7 +16,7 @@
   is: solution on P processes and t threads has the bits of 1 process
   doc: [tab:tests, sec:distributed, tab:distributed]
   src: [tests/test_solver.cpp#same_bits_as_one_process, tests/test_h2.cpp#product_has_the_same_bits_as_on_one_process,
-        tests/test_root.cpp#same_bits_as_one_process]
+        tests/test_root.cpp#same_bits_as_one_process, tests/test_rss.cpp#same_bits_for_any_thread_count]
   uses: [test.harness]
 - id: test.dense
   is: products, factorisations, ID, byte account and task loop against loops and residuals
@@ -75,6 +75,9 @@
   doc: [tab:tests]
   src: [tests/test_rss.cpp]
   uses: [test.harness, test.reference]
+- id: test.abort
+  is: an entry that throws on 1 of 3 processes ends the job with the message of that process
+  src: [tests/test_abort.cpp, tests/solver.cmake]
 - id: test.solver
   is: "facade: keep_h2, several right-hand sides, sampled residual, errors of wrong use"
   doc: [tab:tests]

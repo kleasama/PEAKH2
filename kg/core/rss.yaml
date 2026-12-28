@@ -1,14 +1,24 @@
 # RS-S LU of the H2-matrix.
 - id: rss.scale
-  is: absolute threshold tau = eps x largest 2-norm of a leaf diagonal block
+  is: absolute threshold tau = eps x s
   doc: [alg:rss]
   src: [src/rss.cpp#Rss::Rss, src/rss.hpp#tau_]
-  uses: [dense.norm2]
+  uses: [h2.scale]
 - id: rss.fill
   is: fill block between distance-2 boxes; starts at 0; dense
   doc: [tab:state]
   src: [src/rss.hpp#fill_]
   uses: [tree.ring]
+- id: rss.open_level
+  is: the map entries of G, H and fill are inserted at the level start; loops only look them up
+  doc: [sec:round, sec:threads]
+  src: [src/rss.cpp#Rss::open_level]
+  uses: [rss.fill, par.owner]
+- id: rss.slots
+  is: "slot = (pivot box, partner, side): 1 array per colour round, 1 parallel loop per step"
+  doc: [sec:round]
+  src: [src/rss.cpp#Slot]
+  uses: [rss.open_level, dense.pfor]
 - id: rss.closure
   is: each update goes to a near or fill block; the parent pair is again in N or D2
   doc: [prop:closure, sec:closure]
@@ -26,22 +36,27 @@
   src: [src/rss.cpp#Split, src/rss.cpp#Rss::pivot]
   uses: [rss.extend]
 - id: rss.coordinates
-  is: "skeleton order: basis, extension, pad; thus a coupling block needs zeros only, no write"
+  is: "skeleton order: basis, extension, pad, weak directions; a coupling block needs zeros only"
   doc: [eq:pad]
   src: [src/rss.cpp#Rss::child_block]
   uses: [rss.pad]
 - id: rss.guard
-  is: small pivot ratio of A_RR gives a common skeleton space, then no redundant part
-  doc: [sec:guard, eq:guard]
-  src: [src/rss.cpp#missing, src/rss.cpp#Rss::pivot]
-  uses: [rss.extend]
+  is: "small pivot ratio: weak singular directions of A_RR go to the skeleton; 2nd try: all"
+  doc: [sec:guard, eq:guard, eq:guardbound]
+  src: [src/rss.cpp#Rss::pivot, src/h2.hpp#guard]
+  uses: [rss.extend, dense.svd]
   tests: [test.rss]
-  val: {ratio: 1.0e-8, sine: 0.1}
+  val: {ratio: 2.0e-5, cut: 2 x guard, amplification: 2.5e+4}
+- id: rss.two_sided
+  is: "A_BB in the new coordinates: 1 product per side for all 4 blocks, 16 n^3 flops"
+  doc: [eq:twosided, tab:flops]
+  src: [src/rss.cpp#Rss::pivot]
+  uses: [rss.unitary, dense.gemm]
 - id: rss.pivot
   is: "local work of box B: extend, pad, LU of A_RR, generators, Schur complement of A_SS"
   doc: [alg:pivot, eq:schur-skeleton]
   src: [src/rss.cpp#Rss::pivot]
-  uses: [rss.unitary, rss.pad, rss.guard, rss.generators, dense.lu]
+  uses: [rss.two_sided, rss.pad, rss.guard, rss.generators, dense.lu]
   tests: [test.rss]
 - id: rss.generators
   is: "record of box B: T^r, U, G_S for rows and T^c, V, H_S for columns"
@@ -51,12 +66,12 @@
 - id: rss.panel
   is: panels H = T^r A_BY and G = A_XB T^c; projection of row and column B to the skeleton
   doc: [eq:panels]
-  src: [src/rss.cpp#PanelJob, src/rss.hpp#Level]
-  uses: [rss.generators, rss.fill]
+  src: [src/rss.cpp#Rss::eliminate, src/rss.hpp#Level]
+  uses: [rss.generators, rss.slots]
 - id: rss.update
   is: Schur update A_XY -= G_X H_Y into a near or fill block
   doc: [eq:schur]
-  src: [src/rss.cpp#UpdateJob]
+  src: [src/rss.cpp#Panel]
   uses: [rss.panel, dense.gemm]
 - id: rss.screen
   is: skip an update with |G| |H| <= tau / screen
@@ -72,7 +87,7 @@
   uses: [tree.colour]
   tests: [test.bits]
 - id: rss.level
-  is: parent block = child near blocks, fill and padded coupling in skeleton coordinates
+  is: parent block = child near blocks, fill and padded coupling; child blocks move out
   doc: [sec:level, eq:parentnear, eq:parentfill]
   src: [src/rss.cpp#Rss::assemble_parent, src/rss.cpp#Rss::child_block]
   uses: [rss.coordinates, rss.closure, h2.coupling]

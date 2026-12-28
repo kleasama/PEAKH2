@@ -125,6 +125,16 @@ TEST(row_id_finds_the_exact_rank) {
   }
 }
 
+TEST(row_id_floor_is_absolute) {
+  const Mat a = decaying(60, 40);
+  const RowId low = row_id(a, 1e-8, 1e-3), all = row_id(a, 1e-8, 1e-12);
+  CHECK(low.cut == 1e-3 && all.cut < 1.1e-8);
+  CHECK(low.piv.size() + 10 < all.piv.size());
+  CHECK_LE(diff(mul(low.p, rows(a, low.piv)), a), 5e-3);
+  const RowId none = row_id(a, 1e-8, 2);  // sigma_1 = 1: all rows are below the floor
+  CHECK(none.piv.empty() && none.p.rows() == 60 && none.p.cols() == 0);
+}
+
 TEST(hermitian_eigenvectors) {
   const Mat x = random(25, 25, 5), a = mul(x, x, 'C');
   std::vector<double> l;
@@ -138,6 +148,45 @@ TEST(hermitian_eigenvectors) {
   CHECK(std::is_sorted(l.begin(), l.end()));
   herm_eig(Mat(0, 0), l, w);
   CHECK(l.empty() && w.empty());
+}
+
+TEST(singular_vectors_in_ascending_order) {
+  Mat z = random(12, 12, 6);
+  for (int i = 0; i < 12; i++) z(i, 4) = z(i, 7);  // rank 11
+  for (const Mat& a : {random(25, 25, 5), decaying(20, 20), z, random(1, 1, 3)}) {
+    const int n = a.rows();
+    std::vector<double> s;
+    Mat x, y;
+    svd(a, x, s, y);
+    CHECK(int(s.size()) == n && std::is_sorted(s.begin(), s.end()) && s[0] >= 0);
+    CHECK_LE(std::max(off_unitary(x), off_unitary(y)), 1e-12);
+    CHECK_LE(std::abs(s.back() / sigma1(a) - 1), 1e-12);
+    for (int j = 0; j < n; j++)
+      for (int i = 0; i < n; i++) x(i, j) *= s[j];
+    CHECK_LE(diff(mul(x, y, 'N', 'C'), a) / a.norm(), 1e-13);
+  }
+  std::vector<double> s;
+  Mat x, y;
+  svd(z, x, s, y);
+  CHECK_LE(s[0], 1e-14 * s[11]);
+  CHECK_LE(mul(z, y.block(0, 0, 12, 1)).norm(), 1e-13);  // column 0 is the weak direction
+  svd(Mat(0, 0), x, s, y);
+  CHECK(s.empty() && x.empty() && y.empty());
+}
+
+TEST(packed_triangle_of_a_hermitian_matrix) {
+  for (int n : {0, 1, 2, 3, 40, 257}) {
+    Mat a = random(n, n, 9);
+    hermitise(a);
+    for (int j = 0; j < n; j++)
+      for (int i = 0; i <= j; i++) CHECK(a(i, j) == std::conj(a(j, i)));
+    Mat low = a;  // only the lower triangle travels
+    for (int j = 0; j < n; j++)
+      for (int i = 0; i < j; i++) low(i, j) = 1e300;
+    const Mat v = pack_herm(low);
+    CHECK(v.size() == std::int64_t(n) * (n + 1) / 2);
+    CHECK(diff(unpack_herm(v), a) == 0);
+  }
 }
 
 TEST(qr_and_complement) {
@@ -170,6 +219,34 @@ TEST(lu_factors_and_solutions) {
   lu_left_lower(f, p, e);  // L^-1 P A U^-1 = I
   lu_right_upper(f, e);
   CHECK_LE(diff(e, Mat::identity(30)), 1e-11);
+}
+
+// 1 step on the rows r..: the rows above do not change, the others get [L11^-1 P a1; a2 - L21 (L11^-1 P a1)].
+TEST(lu_update_continues_a_panel) {
+  const int n = 30, w = 7, r = 5;
+  for (int m : {n, w}) {  // m = w: no rows below the panel
+    Mat pan = random(m, w, 3), a = random(r + m, 9, 4);
+    for (int i = 0; i < w; i++) pan(i, i) = 0;  // needs row exchanges
+    const Mat p0 = pan, a0 = a;
+    std::vector<int> ip;
+    CHECK(lu(pan, ip));
+    lu_update(pan, ip, r, a);
+    CHECK(diff(a.block(0, 0, r, 9), a0.block(0, 0, r, 9)) == 0);
+    // Undo: P (panel, a) = L (U, a').
+    Mat l = Mat::identity(m), full = hcat(p0, a0.block(r, 0, m, 9)), u(m, w + 9);
+    for (int j = 0; j < w; j++) {
+      for (int i = 0; i <= j; i++) u(i, j) = pan(i, j);
+      for (int i = j + 1; i < m; i++) l(i, j) = pan(i, j);
+    }
+    u.set(0, w, a.block(r, 0, m, 9));
+    for (int i = 0; i < w; i++)
+      for (int j = 0; j < full.cols(); j++) std::swap(full(i, j), full(ip[i] - 1, j));
+    CHECK_LE(diff(mul(l, u), full) / full.norm(), 1e-13);
+  }
+  Mat a = random(4, 0, 1), b = random(4, 3, 1), c = b;
+  lu_update(random(4, 2, 1), {1, 2}, 0, a);  // no columns, no panel
+  lu_update(Mat(4, 0), {}, 0, b);
+  CHECK(diff(b, c) == 0);
 }
 
 TEST(lu_reports_a_zero_pivot) {

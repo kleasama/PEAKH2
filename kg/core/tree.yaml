@@ -1,6 +1,6 @@
 # Cluster tree, block lists, colours, samples.
 - id: tree.cluster
-  is: complete binary tree, rank-median split along the longest side; heap numbers
+  is: complete binary tree, rank-median split along the longest side; no empty leaf; heap numbers
   doc: [sec:split, eq:depth]
   src: [src/tree.cpp#build_tree, src/tree.hpp#Tree]
   tests: [test.tree]
@@ -42,7 +42,7 @@
   uses: [tree.lists, tree.ring]
   tests: [test.tree]
 - id: tree.sample
-  is: "far-field sample: half own far list, half ancestor lists; bit-reversed inside each cluster"
+  is: "far-field sample: half own list, half ancestors; a short half passes the rest on; bit-reversed"
   doc: [alg:sample, eq:bitrev]
   src: [src/tree.cpp#far_sample, src/tree.cpp#sample_group, src/tree.cpp#bit_reversed]
   uses: [tree.lists]

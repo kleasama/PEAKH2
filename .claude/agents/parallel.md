@@ -12,4 +12,5 @@ skills: [kg, build-test, scaling-run, handbook, ship]
 | start | `kg` read: `par.*`, `rss.panel`, `rss.update`, `solver.*` |
 | done when | equal bits for P = 1, 2, 3, 5 and t = 1, 2; bytes and messages before and after in a table; handbook and `kg/` updated; ship |
 
-Rules: 1 owner and 1 writer per block; only generators travel; MPI calls from the main thread; both sides of an exchange add the same items.
+Rules: 1 owner and 1 writer per block; only generators travel; MPI calls from the main thread; both sides of an exchange add the same items;
+throw `CollectiveError` only if all processes throw it (`par.errors`).
