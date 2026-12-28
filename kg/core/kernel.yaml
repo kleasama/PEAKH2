@@ -6,7 +6,7 @@
   uses: [dense.mat]
 - id: kernel.rwg
   is: RWG block; 1 PEAKMOM call per triangle pair, then a signed scatter
-  doc: [sec:peakmom, eq:entry]
+  doc: [sec:peakmom, eq:entry, tab:orders]
   src: [src/kernel_rwg.cpp#RwgKernel::block]
   uses: [kernel.interface, int.cfie, build.peakmom]
   tests: [test.rwg, test.mie]

@@ -2297,6 +2297,28 @@ $10^{-6}$ & 1 & 4 & 58.3 & 3.14 & 0.032 & $3.7\cdot10^{-7}$\\
 \end{table}
 The build needs 97\,\% of the time: 5.3\,$\mu$s for each entry with 1 thread, 8.5 to 10.7\,$\mu$s of core time on 4 cores. 4 independent copies ($N=2430$) need 1.4 times the time of 1 copy, a speedup of 2.9 for the work of 4 cores. The code gets 2.0 ($P=4$) to 2.5 ($t=4$) here and 2.6 to 3.1 for $N=2430$.
 
+\paragraph{Quadrature orders of PEAKMOM.}
+\begin{table}[H]
+\centering
+\caption{Orders of PEAKMOM. RWG CFIE on a sphere, $\alpha=0.5$, $\kappa=10$, $\varepsilon=10^{-4}$, $t=4$, 1 to 3 runs. Error: against $\varepsilon=10^{-7}$ with order 0.}\label{tab:orders}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{$N=3000$} & \multicolumn{2}{c}{$N=12\,000$}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+order & build (s) & factors (MB) & error & build (s) & entries ($10^6$)\\
+\midrule
+0 (default, in use) & 11.1 & 104 & $3.3\cdot10^{-5}$ & 55 to 58 & 45\\
+$-1$ (\code{PEAKMOM_FAST}) & 6.2 & 150 & $1.7\cdot10^{-4}$ & 96 to 97 & 147\\
+$-1$ without the 3-point rule & 6.9 & 104 & $4.3\cdot10^{-5}$ & 46.5 & 45\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \code{PEAKMOM_FAST} has 3 points for pairs beyond 2 wavelengths. The error of a far $z^{nK}$ block is then about $4\cdot10^{-4}$. This is above $\varepsilon$, so the ID sees it as rank and takes more samples.
+\item With $\varepsilon=10^{-6}$ ($N=3000$, $\kappa=3$) \code{PEAKMOM_FAST} gives the error $1.1\cdot10^{-5}$; order 0 gives $1.0\cdot10^{-6}$.
+\item Time of 1 pair with order 0, 1 thread: 2.5\,$\mu$s (far), about 140\,$\mu$s (touching or very near). \code{PM_MARCH=native} in place of \code{avx2}: 3 to 13\,\% less.
+\end{itemize}
+
 \paragraph{Threads in 1 box.}
 Table~\ref{tab:boxspeed} gives the LU time with the split of Section~\ref{sec:boxthreads}. The chain of all loops is their least time for any $t$.
 \begin{table}[H]
