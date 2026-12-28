@@ -10,6 +10,9 @@
 #include <cstring>
 #include <exception>
 #include <new>
+#ifdef __GLIBC__
+#include <malloc.h>  // malloc_trim
+#endif
 
 extern "C" {
 using ph2::cplx;
@@ -58,13 +61,21 @@ namespace mem {
 std::int64_t current() { return g_cur.load(); }
 std::int64_t peak() { return g_peak.load(); }
 void reset_peak() { g_peak.store(g_cur.load()); }
+void release() {
+#ifdef __GLIBC__
+  malloc_trim(0);
+#endif
+}
 }  // namespace mem
 
 Mat::Mat(int m, int n, bool zero) : m_(m), n_(n) {
   if (size() == 0) return;
-  const std::size_t bytes = std::size_t(size()) * sizeof(cplx), pad = (bytes + 63) / 64 * 64;
-  p_ = static_cast<cplx*>(std::aligned_alloc(64, pad));
-  if (!p_) throw std::bad_alloc();
+  // malloc and a shift to 64 bytes: aligned_alloc leaves holes in the heap (tab:heap).
+  const std::size_t bytes = std::size_t(size()) * sizeof(cplx);
+  void* const raw = std::malloc(bytes + 64);
+  if (!raw) throw std::bad_alloc();
+  p_ = reinterpret_cast<cplx*>((reinterpret_cast<std::uintptr_t>(raw) / 64 + 1) * 64);
+  reinterpret_cast<void**>(p_)[-1] = raw;
   account(std::int64_t(bytes));
   if (zero) std::memset(static_cast<void*>(p_), 0, bytes);
 }
@@ -74,7 +85,7 @@ Mat::Mat(const Mat& o) : Mat(o.m_, o.n_, false) {
 Mat::~Mat() {
   if (!p_) return;
   account(-size() * std::int64_t(sizeof(cplx)));
-  std::free(p_);
+  std::free(reinterpret_cast<void**>(p_)[-1]);
 }
 void Mat::swap(Mat& o) noexcept {
   std::swap(m_, o.m_);

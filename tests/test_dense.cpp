@@ -106,6 +106,11 @@ TEST(block_operations_agree_with_the_block_product) {
   CHECK(diff(hcat(Mat(4, 0), b), b) == 0 && diff(vcat(c, Mat(0, 5)), c) == 0);
 }
 
+TEST(matrix_data_start_at_a_cache_line) {
+  std::vector<Mat> v;
+  for (int n : {1, 2, 3, 5, 9, 200}) v.emplace_back(n, n), v.push_back(v.back());
+  for (const Mat& m : v) CHECK(reinterpret_cast<std::uintptr_t>(m.data()) % 64 == 0);
+}
 TEST(byte_account_follows_the_live_matrices) {
   const auto base = mem::current();
   mem::reset_peak();

@@ -2,7 +2,7 @@
 - id: dense.mat
   is: column-major complex matrix with owned memory, 64-byte alignment
   doc: [sec:keys]
-  src: [src/dense.hpp#Mat, src/dense.cpp#aligned_alloc]
+  src: [src/dense.hpp#Mat, src/dense.cpp#malloc]
   uses: [dense.mem]
   tests: [test.dense]
 - id: dense.mem
@@ -10,6 +10,12 @@
   doc: [sec:keys]
   src: [src/dense.cpp#account, src/dense.hpp#peak]
   tests: [test.dense]
+- id: dense.heap
+  is: process memory near the matrix data; own alignment, free pages back after the LU
+  doc: [tab:heap]
+  src: [src/dense.cpp#malloc_trim, src/solver.cpp#release]
+  uses: [dense.mem]
+  tests: [test.heap]
 - id: dense.gemm
   is: matrix product; op 'N' or 'C' (adjoint)
   doc: [tab:lapack]

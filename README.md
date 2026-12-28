@@ -24,11 +24,30 @@ Ubuntu 24.04: `apt install g++ gfortran cmake ninja-build libopenmpi-dev openmpi
 
 ```sh
 export OMP_NUM_THREADS=1
-mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4
-mpirun -n 4 build/release/ph2_run case rwg n 10 k 3 alpha 0.5 dense 1   # CFIE sphere, error against dense LU
+# as root in a container: export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
+mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4     # 2 s
+mpirun -n 4 build/release/ph2_run case rwg n 5 k 3 alpha 0.5 dense 1     # CFIE sphere, N = 750, error against dense LU: 7 s
 ```
 
-Output: 1 JSON line. `python3 scripts/show.py N,P,t_build,t_factor,residual` prints a table from these lines.
+Output: 1 JSON line for each run.
+
+| key | meaning |
+|---|---|
+| `N`, `P`, `t` | unknowns, processes, threads |
+| `t_build`, `t_factor`, `t_solve` | wall time (s) |
+| `residual` | relative residual on 200 rows; about `eps` |
+| `error` | error against dense LU; -1: not computed (`dense 0`) |
+| `n_root`, `kmax` | size of the dense root, largest skeleton |
+| `min_pivot`, `root_pivot`, `guarded` | smallest pivot ratio of the boxes, of the root; boxes with a weak pivot |
+| `resampled` | boxes that failed the ID test and ran again |
+| `MB_factor` | factors, sum over the processes |
+| `MB_peak_max` | largest matrix data of 1 process |
+| `MB_rss_max`, `MB_rss_factor` | memory of the largest process: peak, after the LU |
+| `MB_msg_*`, `msgs_factor` | data sent; messages of the LU |
+| `symbolic` ... `recomp` | time of the build phases (s) |
+| `gram` ... `rootlu` | time of the LU phases (s) |
+
+`python3 scripts/show.py N,P,t_build,t_factor,residual` prints a table from these lines.
 `make bench` runs P = 1, 2, 4 and the replay model (`ph2_replay`).
 
 ## Options of `ph2_run` (name value pairs)
@@ -59,13 +78,27 @@ Threads: `OMP_NUM_THREADS`.
 
 ```cpp
 #include "solver.hpp"
-ph2::Options o;                      // o.eps = 1e-4
-ph2::Solver s(kernel, o);            // kernel: a ph2::Kernel; MPI_COMM_WORLD
-s.build();
-s.factor();
-ph2::Mat x = s.solve(s.scatter(b));  // local rows
-ph2::Mat full = s.gather(x);         // small problems
+
+int main(int argc, char** argv) {
+  int level;
+  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
+  {
+    const ph2::PointKernel a(ph2::ellipsoid(8000, {1, 0.6, 0.35}), 5);  // or your own ph2::Kernel
+    ph2::Options o;
+    o.eps = 1e-4;
+    ph2::Solver s(a, o);
+    s.build();
+    s.factor();
+    ph2::Mat b(a.size(), 1);
+    for (int i = 0; i < b.rows(); i++) b(i, 0) = 1.0;
+    const ph2::Mat x = s.solve(s.scatter(b));  // rows of this process
+    const ph2::Mat full = s.gather(x);         // all rows on each process: small problems
+  }  // the solver ends before MPI_Finalize
+  MPI_Finalize();
+}
 ```
+
+CMake: `add_subdirectory(peakh2)`, `target_link_libraries(app peakh2)`.
 
 | item | rule |
 |---|---|

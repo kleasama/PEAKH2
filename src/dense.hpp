@@ -14,6 +14,7 @@ namespace mem {
 std::int64_t current();
 std::int64_t peak();
 void reset_peak();
+void release();  // gives the free heap pages back to the system
 }  // namespace mem
 
 class Mat {

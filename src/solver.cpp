@@ -44,6 +44,8 @@ void Solver::factor() {
   blocks_ = c_.opt.keep_h2;
   f_.reset();
   guarded(c_.comm, [&] { f_ = std::make_unique<Rss>(c_, h_); });
+  if (!blocks_) h_.near = BlockMap(), h_.coup = BlockMap();
+  mem::release();  // once: a call at each level costs 10 % of the LU time
   c_.st.b_peak = mem::peak();
 }
 Mat Solver::solve(const Mat& local) const {
