@@ -1506,7 +1506,7 @@ K3 & $8r\sum_X\sum_Yn'_Xn'_Y$ & $8\,\nu_B^2rn^2$\\
 \bottomrule
 \end{tabular}
 \end{table}
-$c_1$ is an estimate from the operation counts. The measured time of K1 is that of 93 to $134\,n^3$ flops at the rate of K0, K2 and K3 (\code{ph2_replay}, $t=1$): eigenvalues and LU of small blocks are slower than products. With $\nu_B=10$, $\delta_B=20$ (Table~\ref{tab:lists}) and $k=r=n/2$: K0 $320\,n^3$, K1 $62\,n^3$, K2 $200\,n^3+160\,n^3$, K3 $400\,n^3$. With $n_X\le n_{\max}$ and \eqref{eq:leaves}:
+$c_1$ is an estimate from the operation counts. The measured time of K1 is that of 92 to $136\,n^3$ flops at the rate of K0, K2 and K3 (\code{ph2_replay}, $t=1$): eigenvalues and LU of small blocks are slower than products. With $\nu_B=10$, $\delta_B=20$ (Table~\ref{tab:lists}) and $k=r=n/2$: K0 $320\,n^3$, K1 $62\,n^3$, K2 $200\,n^3+160\,n^3$, K3 $400\,n^3$. With $n_X\le n_{\max}$ and \eqref{eq:leaves}:
 \begin{equation}
 F\le c(\nu,\delta)\,n_{\max}^3\sum_{\ell\le L}2^\ell\le c(\nu,\delta)\,n_{\max}^3\,2^{L+1}<\frac{4c(\nu,\delta)\,n_{\max}^3}{n_\text{leaf}}\,N .
 \label{eq:flops-total}
@@ -1584,7 +1584,7 @@ The parent blocks do not fit into the holes that the smaller child blocks leave,
 $N$ & $\kappa$ & $P\times t$ & factors & \code{Mat} peak & before & after & before & after\\
 \midrule
 32\,000 & 22 & $1\times4$ & 435 & 581 & 714 & 634 & 713 & 509\\
-64\,000 & 10 & $1\times4$ & 649 & 804 & 965 & 902 & 961 & 759\\
+64\,000 & 10 & $1\times4$ & 649 & 804 & 965 & 911 & 961 & 759\\
 64\,000 & 10 & $4\times1$ & 162 & 210 & 267 & 244 & 263 & 212\\
 \bottomrule
 \end{tabular}
@@ -2116,7 +2116,7 @@ Table~\ref{tab:densemesh} agrees: the ratio is proportional to $1/\kappa$, and t
 \caption{Residual and backward error on the sphere, plane wave, $\varepsilon=10^{-4}$.}\label{tab:densemesh}
 \begin{tabular}{@{}rrrrrr@{}}
 \toprule
-$\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm{\tilde x}/\norm{\tilde b}$ & backward error$/\varepsilon$\\
+$\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm{\tilde x}/\norm{\tilde b}$ & backward error$/\varepsilon$, upper limit\\
 \midrule
 0.5 & 750 & 3 & 0.38 & 1.16 & 0.32\\
 0.5 & 3\,000 & 3 & 1.14 & 2.25 & 0.51\\
@@ -2125,6 +2125,8 @@ $\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm{\tilde x}/\norm{\til
 0.5 & 3\,000 & 10 & 0.29 & 0.70 & 0.42\\
 0 & 750 & 3 & 0.22 & 0.71 & 0.31\\
 0 & 3\,000 & 3 & 0.53 & 0.70 & 0.76\\
+1 & 750 & 3 & 0.68 & 1.49 & 0.46\\
+1 & 3\,000 & 3 & 1.85 & 3.11 & 0.59\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2210,36 +2212,37 @@ ellipsoid \eqref{eq:second} & near-field size & 1.00 & 1.09 & 1.00 & 1.12 & 1.10
 Machine: 4 cores of a virtual Xeon, 2.6\,GHz, 1 node, no other load. Ellipsoid \eqref{eq:second}, $\varepsilon=10^{-4}$. The residual (200 rows), $n_0$ and the factor memory are equal for all $P$ and $t$ of 1 problem.
 \begin{table}[H]
 \centering
-\caption{Measured scaling. $\kappa=10$, $t=4$, $N\le128\,000$ and $N=32\,000$, $\kappa=10$: best of 2 to 4 runs (4 for $N=32\,000$, $P=1$, $t=4$); other rows: 1 run. Peak: \code{Mat} data, sum over the processes and largest process. RSS: largest memory of 1 process as the system reports it.}\label{tab:scaling}
-\begin{tabular}{@{}rrrrrrrrrrr@{}}
+\caption{Measured scaling. Time: best of 3 runs for $\kappa=10$, $N\le128\,000$ (6 runs for $P=t=1$); best of 2 runs for the other rows. Memory: largest value of the runs. Peak: \code{Mat} data, sum over the processes and largest process. RSS: memory of the largest process as the system reports it, largest value and value after the LU.}\label{tab:scaling}
+\begin{tabular}{@{}rrrrrrrrrrrr@{}}
 \toprule
- & & & & \multicolumn{3}{c}{time (s)} & \multicolumn{4}{c}{memory (MB)}\\
-\cmidrule(lr){5-7}\cmidrule(lr){8-11}
-$N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum of peaks & largest peak & RSS\\
+ & & & & \multicolumn{3}{c}{time (s)} & \multicolumn{5}{c}{memory (MB)}\\
+\cmidrule(lr){5-7}\cmidrule(l){8-12}
+ & & & & & & & & \multicolumn{2}{c}{\code{Mat} peak} & \multicolumn{2}{c@{}}{RSS}\\
+$N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum & largest & largest & after LU\\
 \midrule
-32\,000 & 10 & 1 & 1 & 6.65 & 4.14 & 0.140 & 338 & 439 & 439 & 536\\
- & & 1 & 2 & 4.39 & 2.60 & 0.082 & 338 & 439 & 439 & 533\\
- & & 2 & 1 & 4.38 & 2.75 & 0.089 & 338 & 446 & 223 & 283\\
- & & 1 & 4 & 2.19 & 1.37 & 0.055 & 338 & 439 & 439 & 517\\
- & & 2 & 2 & 2.35 & 1.48 & 0.061 & 338 & 446 & 223 & 276\\
- & & 4 & 1 & 2.44 & 1.48 & 0.052 & 338 & 456 & 115 & 155\\
+32\,000 & 10 & 1 & 1 & 5.38 & 2.88 & 0.092 & 338 & 439 & 439 & 475 & 404\\
+ &  & 1 & 2 & 3.10 & 1.84 & 0.065 & 338 & 439 & 439 & 478 & 404\\
+ &  & 2 & 1 & 3.35 & 1.68 & 0.061 & 338 & 446 & 223 & 253 & 215\\
+ &  & 1 & 4 & 1.60 & 1.17 & 0.040 & 338 & 439 & 439 & 483 & 404\\
+ &  & 2 & 2 & 1.92 & 1.31 & 0.042 & 338 & 446 & 223 & 264 & 217\\
+ &  & 4 & 1 & 2.32 & 1.10 & 0.034 & 338 & 456 & 115 & 142 & 120\\
 \midrule
-128\,000 & 10 & 1 & 1 & 20.3 & 13.4 & 0.68 & 1\,240 & 1\,506 & 1\,506 & 1\,807\\
- & & 1 & 2 & 15.9 & 10.2 & 0.39 & 1\,240 & 1\,506 & 1\,506 & 1\,775\\
- & & 2 & 1 & 15.7 & 8.17 & 0.37 & 1\,240 & 1\,509 & 758 & 922\\
- & & 1 & 4 & 8.39 & 5.64 & 0.25 & 1\,240 & 1\,506 & 1\,506 & 1\,724\\
- & & 2 & 2 & 8.70 & 5.81 & 0.29 & 1\,240 & 1\,509 & 758 & 920\\
- & & 4 & 1 & 8.56 & 5.72 & 0.24 & 1\,240 & 1\,514 & 380 & 481\\
+128\,000 & 10 & 1 & 1 & 18.9 & 10.6 & 0.46 & 1\,240 & 1\,506 & 1\,506 & 1\,624 & 1\,424\\
+ &  & 1 & 2 & 11.3 & 7.41 & 0.30 & 1\,240 & 1\,506 & 1\,506 & 1\,626 & 1\,427\\
+ &  & 2 & 1 & 12.5 & 6.56 & 0.41 & 1\,240 & 1\,508 & 758 & 833 & 731\\
+ &  & 1 & 4 & 6.67 & 5.05 & 0.20 & 1\,240 & 1\,506 & 1\,506 & 1\,686 & 1\,425\\
+ &  & 2 & 2 & 7.66 & 4.79 & 0.25 & 1\,240 & 1\,508 & 758 & 887 & 732\\
+ &  & 4 & 1 & 8.04 & 4.35 & 0.17 & 1\,240 & 1\,514 & 380 & 436 & 383\\
 \midrule
-512\,000 & 10 & 1 & 4 & 30.3 & 20.6 & 1.23 & 4\,600 & 5\,406 & 5\,406 & 6\,098\\
- & & 4 & 1 & 29.1 & 16.1 & 0.97 & 4\,600 & 5\,411 & 1\,355 & 1\,719\\
+512\,000 & 10 & 1 & 4 & 27.9 & 21.1 & 1.04 & 4\,600 & 5\,406 & 5\,406 & 5\,872 & 5\,160\\
+ &  & 4 & 1 & 28.2 & 15.7 & 0.90 & 4\,600 & 5\,407 & 1\,354 & 1\,524 & 1\,355\\
 \midrule
-32\,000 & 22 & 1 & 1 & 9.37 & 5.89 & 0.155 & 435 & 581 & 581 & 743\\
- & & 1 & 4 & 3.10 & 2.25 & 0.066 & 435 & 581 & 581 & 682\\
- & & 4 & 1 & 3.21 & 2.61 & 0.062 & 435 & 600 & 151 & 209\\
+32\,000 & 22 & 1 & 1 & 7.56 & 4.84 & 0.12 & 435 & 581 & 581 & 618 & 508\\
+ &  & 1 & 4 & 2.51 & 2.18 & 0.058 & 435 & 581 & 581 & 633 & 508\\
+ &  & 4 & 1 & 3.11 & 2.45 & 0.060 & 435 & 600 & 151 & 179 & 146\\
 \midrule
-128\,000 & 44 & 1 & 4 & 13.2 & 11.9 & 0.32 & 1\,946 & 2\,495 & 2\,495 & 3\,012\\
- & & 4 & 1 & 14.1 & 14.5 & 0.26 & 1\,946 & 2\,530 & 637 & 839\\
+128\,000 & 44 & 1 & 4 & 11.9 & 11.2 & 0.26 & 1\,946 & 2\,495 & 2\,495 & 2\,703 & 2\,175\\
+ &  & 4 & 1 & 13.6 & 12.0 & 0.24 & 1\,946 & 2\,530 & 637 & 722 & 575\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2248,9 +2251,9 @@ $N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum of peaks & large
 \begin{tikzpicture}
 \begin{loglogaxis}[name=a,width=82mm,height=66mm,xlabel={$N$},title={time (s), $t=4$},grid=major,grid style={gray!25},ymin=0.005,ymax=1e6,
  legend pos=north east,legend style={font=\scriptsize,draw=none,fill=none},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4000,0.351)(8000,0.688)(16000,1.296)(32000,2.193)(64000,4.396)(128000,8.392)(256000,15.78)(512000,30.35)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,0.225)(8000,0.439)(16000,0.811)(32000,1.372)(64000,2.83)(128000,5.645)(256000,10.62)(512000,20.58)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(4000,0.0079)(8000,0.0151)(16000,0.0283)(32000,0.0554)(64000,0.1167)(128000,0.2508)(256000,0.5403)(512000,1.229)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4000,0.246)(8000,0.512)(16000,1.062)(32000,1.602)(64000,2.975)(128000,6.667)(256000,13.38)(512000,27.92)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,0.159)(8000,0.363)(16000,0.631)(32000,1.168)(64000,2.221)(128000,5.049)(256000,9.734)(512000,21.1)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4000,0.0063)(8000,0.0117)(16000,0.0225)(32000,0.0395)(64000,0.088)(128000,0.2006)(256000,0.437)(512000,1.036)};
 \addplot[black,mark=diamond*,thick] coordinates {(4000,1.462)(8000,11.12)(12000,38.15)};
 \addplot[black,dashed,domain=4000:512000] {4e-5*x};
 \legend{build,LU,1 solve,dense LU,slope 1}
@@ -2258,7 +2261,7 @@ $N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum of peaks & large
 \begin{loglogaxis}[at={(a.outer south east)},anchor=outer south west,width=82mm,height=66mm,xlabel={$N$},title={memory (MB), $P=1$},grid=major,grid style={gray!25},
  legend pos=north west,legend style={font=\scriptsize,draw=none,fill=none},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
 \addplot[blue!70!black,mark=*,thick] coordinates {(4000,50.7)(8000,96.8)(16000,180)(32000,337.8)(64000,649.4)(128000,1240)(256000,2361)(512000,4600)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,100.8)(8000,165.9)(16000,285.6)(32000,517.2)(64000,932.1)(128000,1724)(256000,3237)(512000,6098)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,95.7)(8000,175)(16000,274.1)(32000,482.7)(64000,910.6)(128000,1686)(256000,3116)(512000,5872)};
 \addplot[black,dashed,domain=4000:512000] {16e-6*x*x};
 \legend{factors,RSS,dense matrix $16N^2$}
 \end{loglogaxis}
@@ -2268,13 +2271,13 @@ $N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum of peaks & large
 \end{figure}
 
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item The times grow by 86 (build) and 91 (LU) from $N=4000$ to $512\,000$: 128 times more unknowns. The memory of the factors grows by 91.
-\item Speedup on 4 cores: $N=32\,000$, best of 2 runs each, also for $t=4$: build 2.7 ($P=4$) to 2.9 ($t=4$), LU 2.8; $N=128\,000$: build 2.4, LU 2.3 to 2.4. 4 independent copies of 1 run need 1.3 times the build time of 1 copy, so 3.1 is the limit for the build.
-\item The machine is virtual. The same run differs by up to 30\,\% between runs and between days.
-\item Weak scaling with 32\,000 unknowns for each process, $P=1,2,4$: build 6.7, 8.6, 8.6\,s; LU 4.1, 5.3, 5.7\,s.
-\item Processes against threads on 4 cores, $N=512\,000$: LU 16.1\,s with $P=4$ and 20.6\,s with $t=4$; build 29.1\,s and 30.3\,s.
-\item The RSS is 1.1 to 1.3 times the peak of the \code{Mat} data for $N\ge32\,000$: programs, MPI buffers, maps and replicated data \eqref{eq:replicated}.
-\item Memory: $P=4$ needs 4\,\% more in sum at $N=32\,000$, 0.5\,\% more at $N=128\,000$ and 0.1\,\% more at $N=512\,000$. The largest process has $1/3.8$ to $1/4.0$ of the peak of 1 process.
+\item The times grow by 113 (build) and 133 (LU) from $N=4000$ to $512\,000$: 128 times more unknowns. The memory of the factors grows by 91.
+\item Speedup on 4 cores: $N=32\,000$: build 2.3 to 3.4, LU 2.2 to 2.6; $N=128\,000$: build 2.4 to 2.8, LU 2.1 to 2.4. 4 independent copies of 1 run need 1.3 times the build time of 1 copy, a speedup of 3.1 for the work of 4 cores.
+\item The machine is virtual. For $N\ge32\,000$ the build and LU times of equal runs differ by up to 45\,\%, the solve times by up to 70\,\%.
+\item Weak scaling with 32\,000 unknowns for each process, $P=1,2,4$: build 5.38, 6.12, 8.04\,s; LU 2.88, 3.63, 4.35\,s.
+\item Processes against threads on 4 cores, $N=512\,000$: LU 15.7\,s with $P=4$ and 21.1\,s with $t=4$; build 28.2\,s and 27.9\,s.
+\item For $N\ge32\,000$ the largest RSS is 1.1 to 1.2 times the largest peak of the \code{Mat} data: programs, MPI buffers, maps, heap (Table~\ref{tab:heap}) and replicated data \eqref{eq:replicated}. After the LU it is 1.1 to 1.4 times the factors of 1 process (mean).
+\item Memory: $P=4$ needs 4\,\% more in sum at $N=32\,000$, 0.6\,\% more at $N=128\,000$ and 0.0\,\% more at $N=512\,000$. The largest process has $1/3.8$ to $1/4.0$ of the peak of 1 process.
 \item Constant number of points per wavelength ($N=32\,000$, $\kappa=22$; $N=128\,000$, $\kappa=44$): $n_0$ grows from 175 to 378 and the memory for each unknown from 13.6 to 15.2\,kB.
 \end{itemize}
 \begin{table}[H]
@@ -2292,7 +2295,7 @@ $10^{-6}$ & 1 & 4 & 58.3 & 3.14 & 0.032 & $3.7\cdot10^{-7}$\\
 \bottomrule
 \end{tabular}
 \end{table}
-The build needs 97\,\% of the time: 5.3\,$\mu$s for each entry with 1 thread, 8.5 to 10.7\,$\mu$s of core time on 4 cores. 4 independent copies ($N=2430$) need 1.4 times the time of 1 copy: limit 2.9. The code gets 2.0 ($P=4$) to 2.5 ($t=4$) here and 2.6 to 3.1 for $N=2430$.
+The build needs 97\,\% of the time: 5.3\,$\mu$s for each entry with 1 thread, 8.5 to 10.7\,$\mu$s of core time on 4 cores. 4 independent copies ($N=2430$) need 1.4 times the time of 1 copy, a speedup of 2.9 for the work of 4 cores. The code gets 2.0 ($P=4$) to 2.5 ($t=4$) here and 2.6 to 3.1 for $N=2430$.
 
 \paragraph{Threads in 1 box.}
 Table~\ref{tab:boxspeed} gives the LU time with the split of Section~\ref{sec:boxthreads}. The chain of all loops is their least time for any $t$.
@@ -2303,16 +2306,16 @@ Table~\ref{tab:boxspeed} gives the LU time with the split of Section~\ref{sec:bo
 \toprule
 quantity & $N$ & $\kappa$ & $P\times t$ & time (s)\\
 \midrule
-median (range) of 2 runs & 32\,000 & 44 & $1\times1$ & 14.1 (13.9 to 14.2)\\
-median (range) of 3 runs & 32\,000 & 44 & $1\times2$ & 7.4 (6.7 to 7.5)\\
-median (range) of 4 runs & 32\,000 & 44 & $1\times4$ & 4.6 (4.4 to 4.8)\\
+median (range) of 2 runs & 32\,000 & 44 & $1\times1$ & 13.2 (12.8 to 13.5)\\
+median (range) of 3 runs & 32\,000 & 44 & $1\times2$ & 7.9 (6.9 to 8.3)\\
+median (range) of 4 runs & 32\,000 & 44 & $1\times4$ & 5.2 (4.8 to 5.4)\\
 chain of all loops & 128\,000 & 44 & & 0.90\\
 \midrule
-model & 64\,000 & 44 & $1\times32$ & 1.45\\
-model & 64\,000 & 44 & $4\times32$ & 1.05\\
-model & 64\,000 & 44 & $64\times32$ & 1.00\\
-model & 128\,000 & 10 & $1\times32$ & 0.74\\
-model & 128\,000 & 10 & $4\times32$ & 0.36\\
+model & 64\,000 & 44 & $1\times32$ & 1.53\\
+model & 64\,000 & 44 & $4\times32$ & 1.12\\
+model & 64\,000 & 44 & $64\times32$ & 1.06\\
+model & 128\,000 & 10 & $1\times32$ & 0.75\\
+model & 128\,000 & 10 & $4\times32$ & 0.37\\
 model & 128\,000 & 10 & $64\times32$ & 0.27\\
 \bottomrule
 \end{tabular}
@@ -2322,16 +2325,16 @@ model & 128\,000 & 10 & $64\times32$ & 0.27\\
 \centering
 \begin{tikzpicture}
 \begin{axis}[name=a,title={build},width=80mm,height=60mm,xlabel={$P$},xmode=log,ymode=log,log basis x=4,xtick={4,16,64,256,1024},xticklabels={4,16,64,256,1024},xmin=3.4,xmax=1200,ymin=0.008,ymax=1.3,ytick={0.01,0.1,0.5,1},yticklabels={0.01,0.1,0.5,1},grid=major,grid style={gray!25},tick label style={font=\footnotesize},title style={font=\small},legend pos=south west,legend style={font=\footnotesize,draw=none,fill=none},legend cell align=left]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.981)(16,0.920)(64,0.662)(256,0.432)(1024,0.261)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.987)(16,0.939)(64,0.701)(256,0.587)(1024,0.395)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.992)(16,0.948)(64,0.726)(256,0.645)(1024,0.552)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.981)(16,0.92)(64,0.783)(256,0.458)(1024,0.263)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.986)(16,0.934)(64,0.825)(256,0.633)(1024,0.41)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.992)(16,0.946)(64,0.846)(256,0.661)(1024,0.564)};
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$}
 \end{axis}
 \begin{axis}[at={(a.outer south east)},anchor=outer south west,title={LU},width=80mm,height=60mm,xlabel={$P$},xmode=log,ymode=log,log basis x=4,xtick={4,16,64,256,1024},xticklabels={4,16,64,256,1024},xmin=3.4,xmax=1200,ymin=0.008,ymax=1.3,ytick={0.01,0.1,0.5,1},yticklabels={0.01,0.1,0.5,1},grid=major,grid style={gray!25},tick label style={font=\footnotesize},title style={font=\small},legend pos=south west,legend style={font=\footnotesize,draw=none,fill=none},legend cell align=left]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.786)(16,0.436)(64,0.185)(256,0.0641)(1024,0.0190)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.869)(16,0.579)(64,0.291)(256,0.125)(1024,0.0413)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.921)(16,0.703)(64,0.411)(256,0.214)(1024,0.0835)};
-\addplot[black,dashed,mark=o,mark options={solid},thick] coordinates {(4,0.705)(16,0.323)(64,0.122)(256,0.0417)(1024,0.0120)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.788)(16,0.439)(64,0.184)(256,0.0673)(1024,0.0195)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.866)(16,0.571)(64,0.288)(256,0.121)(1024,0.0393)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.921)(16,0.703)(64,0.426)(256,0.219)(1024,0.0852)};
+\addplot[black,dashed,mark=o,mark options={solid},thick] coordinates {(4,0.709)(16,0.328)(64,0.121)(256,0.0438)(1024,0.0126)};
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$,{$N=128\,000$, $\kappa=44$}}
 \end{axis}
 \end{tikzpicture}
@@ -2339,11 +2342,11 @@ model & 128\,000 & 10 & $64\times32$ & 0.27\\
 \label{fig:replay}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item Model against measurement, $N=512\,000$, $P=4$: build 21.2 against 29.1\,s, LU 13.4 against 16.1\,s. The model does not contain the memory bandwidth that 4 processes share.
+\item Model against measurement, $N=512\,000$, $P=4$: build 20.3 against 28.2\,s, LU 13.4 against 15.7\,s. The model does not contain the memory bandwidth that 4 processes share.
 \item The build scales: its tasks are independent on each level, and a sample moves between the processes of 1 group only.
-\item With RWG entries (6\,$\mu$s) the build efficiency for $N=32\,000$ is 0.94, 0.76, 0.64 for $P=16$, 64, 256.
+\item With RWG entries (6\,$\mu$s) the build efficiency for $N=32\,000$ is 0.94, 0.87, 0.68 for $P=16$, 64, 256.
 \item The LU does not scale in the strong sense. A coarse level has fewer boxes than $P\,n_\text{col}$. For $N=128\,000$ the LU time does not go below 0.27\,s, also with $t=32$ (Table~\ref{tab:boxspeed}). The chain of 1 box is the QR and the eigenvalue solver of K1.
-\item Weak scaling of the LU, 32\,000 unknowns for each process: efficiency 1, 0.87, 0.70 for $P=1$, 4, 16. With 8000 unknowns for each process: 0.79, 0.58, 0.41 for $P=4$, 16, 64.
+\item Weak scaling of the LU with $n$ unknowns for each process: $\frac{P\,T_1(n)}{T_1(Pn)}\,E_P(Pn)$, with the efficiency $E_P$ of Figure~\ref{fig:replay} and the measured time $T_1$ of 1 thread: 0.82, 2.88, 10.6, 43.9\,s for $N=8000$, $32\,000$, $128\,000$, $512\,000$ (best of 2 to 6 runs). $n=32\,000$: 0.94, 0.74 for $P=4$, 16. $n=8000$: 0.90, 0.71, 0.51 for $P=4$, 16, 64.
 \end{itemize}
 
 %======================================================================================
