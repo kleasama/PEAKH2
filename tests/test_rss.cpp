@@ -214,6 +214,32 @@ TEST(singular_leaf_blocks) {
   CHECK(r.st.guarded >= 2);
 }
 
+// 2 equal rows and columns: no pivot is exactly 0, only the root shows the fault.
+TEST(root_pivot_shows_a_singular_matrix) {
+  struct Twin : Derived {
+    int copy;  // DoF that is equal to DoF 0
+    Twin(KernelPtr g, int c) : Derived(std::move(g)), copy(c) {}
+    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
+      auto p = r, q = c;
+      std::replace(p.begin(), p.end(), copy, 0), std::replace(q.begin(), q.end(), copy, 0);
+      g_->block(p, q, m);
+    }
+  };
+  const auto g = body(1000);
+  const Tree t = build_tree(g->points(), {50, 0});
+  const auto at = std::find(t.perm.begin(), t.perm.end(), 0);
+  const int next = at + 1 < t.perm.end() ? at[1] : at[-1];
+  for (int copy : {0, next}) {
+    const Twin a(g, copy);
+    Solver s(a, options(1e-4));
+    s.build();
+    s.factor();
+    const double v = s.context().st.root_pivot;
+    if (copy) CHECK_LE(v, 1e-9);
+    if (!copy) CHECK_LE(1e-3, v);
+  }
+}
+
 TEST(screen_drops_updates_and_keeps_the_error) {
   const auto a = body(1000);
   Options o = options(1e-5);

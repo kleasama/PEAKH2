@@ -37,7 +37,7 @@ struct Stats {  // totals since the last build()
   int root_size = 0, guarded = 0, fill_added = 0, resampled = 0;
   double scale = 0;      // s: largest 2-norm of a leaf diagonal block
   double min_pivot = 1;   // smallest pivot ratio of the boxes
-  double root_pivot = 1;  // min |U_kk| / max |U_kk| of the root: about 1e-16 for a singular matrix
+  double root_pivot = 1;  // min |U_kk| / max |U_kk| of the root: below 1e-9 the matrix is probably singular
 };
 
 // Data that every module shares.  The tree, the lists and the owner map are equal on all processes.

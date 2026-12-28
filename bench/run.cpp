@@ -89,9 +89,9 @@ int main(int argc, char** argv) {
     for (int k : s.rss().kept()) mk = std::max(mk, k);
     std::printf("{\"case\":\"%s\",\"N\":%d,\"k\":%g,\"eps\":%g,\"eta\":%g,\"P\":%d,\"t\":%d,\"t_build\":%.3f,\"t_factor\":%.3f,"
                 "\"t_solve\":%.4f,\"residual\":%.3e,\"error\":%.3e,\"root\":%d,\"kmax\":%d,\"added\":%d,\"guarded\":%d,"
-                "\"min_pivot\":%.1e,\"resampled\":%d,\"depth\":%d,\"top\":%d,",
+                "\"min_pivot\":%.1e,\"root_pivot\":%.1e,\"resampled\":%d,\"depth\":%d,\"top\":%d,",
                 cs.c_str(), a->size(), num("k"), o.eps, o.eta, procs, omp_get_max_threads(), t[1] - t[0], t[2] - t[1],
-                t[3] - t[2], res, err, q.root_size, mk, q.fill_added, q.guarded, q.min_pivot, q.resampled, s.context().tree.depth,
+                t[3] - t[2], res, err, q.root_size, mk, q.fill_added, q.guarded, q.min_pivot, q.root_pivot, q.resampled, s.context().tree.depth,
                 s.context().lists.top);
     std::printf("\"MB_h2\":%.1f,\"MB_factor\":%.1f,\"MB_peak_sum\":%.1f,\"MB_peak_max\":%.1f,\"entries\":%.3e,"
                 "\"MB_msg_build\":%.2f,\"MB_msg_factor\":%.2f,\"MB_msg_solve\":%.3f,\"msgs_factor\":%.0f,"

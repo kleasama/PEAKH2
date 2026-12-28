@@ -359,6 +359,7 @@ H2 build_h2(Context& c) {
   h.sv.resize(t.nodes());
   std::atomic<std::int64_t> count{0};
   // Diagonal blocks first: their norm is the scale of the absolute thresholds.
+  double t0 = MPI_Wtime();
   const auto leaves = c.homes(t.depth);
   std::vector<BlockTask> tasks;
   for (int x : leaves) tasks.push_back({x, x, &h.near[key(Kind::Near, x, x)]});
@@ -371,6 +372,7 @@ H2 build_h2(Context& c) {
   c.st.scale = 0;
   for (double v : nrm) c.st.scale = std::max(c.st.scale, v);
   MPI_Allreduce(MPI_IN_PLACE, &c.st.scale, 1, MPI_DOUBLE, MPI_MAX, c.comm);
+  c.st.t_near += MPI_Wtime() - t0;
   tasks.clear();
   const auto x = tree_points(c);
   for (int l = t.depth; l >= c.lists.top; l--) id_level(c, h, l, x, count);
@@ -381,7 +383,7 @@ H2 build_h2(Context& c) {
   share_max(c.comm, h.rv);
 
   // Coupling blocks: only skeleton lists travel.
-  double t0 = MPI_Wtime();
+  t0 = MPI_Wtime();
   Exchange ex(c.comm);
   BlockMap sk, got;
   for (int l = c.lists.top; l <= t.depth; l++) {

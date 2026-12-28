@@ -18,12 +18,12 @@
   uses: [h2.context, kernel.interface]
   tests: [test.input]
 - id: h2.equilibrate
-  is: "D from the leaf diagonal blocks, 6 steps: largest entry of row and column i of D A D is about 1"
-  doc: [sec:equilibrate, eq:maxscaling, prop:maxscaling, tab:tinydiagonal, eq:entryerror, eq:normD, tab:equilibrate]
+  is: "D from near entries, 6 steps: largest entry of D A D about 1; a weak leaf reads all near blocks"
+  doc: [sec:equilibrate, eq:maxscaling, prop:maxscaling, eq:weakleaf, tab:twofields, tab:tinydiagonal, eq:entryerror, eq:normD, tab:equilibrate]
   src: [src/h2_build.cpp#equilibrate, src/h2.hpp#equilibrate, src/h2.hpp#scale]
-  uses: [h2.entries, tree.cluster]
+  uses: [h2.entries, tree.cluster, tree.lists]
   tests: [test.scaling]
-  val: {steps: 6}
+  val: {steps: 6, weak: 0.5}
 - id: h2.scale
   is: "s: largest 2-norm of a leaf diagonal block of D A D; unit of all absolute thresholds"
   doc: [eq:rank, sec:buildorder]

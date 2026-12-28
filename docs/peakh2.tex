@@ -343,9 +343,9 @@ A_D=DAD,\quad D=\operatorname{diag}(d_i),\quad d_i>0;\qquad A_D\,y=Db,\quad x=Dy
 \label{eq:equilibrate}
 \end{equation}
 \paragraph{Factors.}
-$D$ comes from the diagonal blocks $A_{XX}$ of the leaves $X$. The solver needs these blocks for $s$ too, so the scaling evaluates no more entries. Goal: the largest entry of row $i$ and column $i$ of each block $DA_{XX}D$ is 1. Let $b_{ij}=\max(|A_{ij}|,|A_{ji}|)$, $i,j\in X$. Start with $d_i=1$. Do 6 steps, each for all $i\in X$ at the same time:
+$D$ comes from entries of the near field. For a leaf $X$ let $S_X$ be $X$ and 1 DoF of each other leaf in $\Near(X)$. The scaling reads $A_{XX}$, which the solver needs for $s$ too, and the row and the column of each other DoF in $S_X$: about 1\,\% more entries. Goal: the largest entry that $i\in X$ sees in row $i$ and column $i$ of $DAD$ is 1. Let $b_{ij}=\max(|A_{ij}|,|A_{ji}|)$. Start with $d_i=1$. Do 6 steps, each for all $i$ at the same time:
 \begin{equation}
-g_i=\max_{j\in X}\,d_i\,b_{ij}\,d_j,\qquad d_i\gets d_i/\sqrt{g_i} .
+g_i=\max_{j\in S_X}\,d_i\,b_{ij}\,d_j\quad(i\in X),\qquad d_i\gets d_i/\sqrt{g_i} .
 \label{eq:maxscaling}
 \end{equation}
 This is the symmetric scaling in the maximum norm of \cite{ruiz2001,knight2014}.
@@ -359,7 +359,32 @@ Let $g^{(q)}_i$ be $\max_jd_ib_{ij}d_j$ after $q$ steps, $g^{(0)}_i=\max_jb_{ij}
 \begin{proof}
 Let $v_{ij}=d_ib_{ij}d_j$ before a step. After the step the entry is $v_{ij}/\sqrt{g_ig_j}\le\min(g_i,g_j)/\sqrt{g_ig_j}\le1$: the upper bound. Take $j$ with $v_{ij}=g_i$. The maximum after the step is at least $g_i/\sqrt{g_ig_j}=\sqrt{g_i/g_j}$. In step 1 $g_j\le\hat g$, so $g^{(1)}_i\ge(g^{(0)}_i/\hat g)^{1/2}$. In each later step $g_j\le1$, so the maximum is at least $\sqrt{g_i}$: the exponent halves.
 \end{proof}
-After 6 steps the exponent is $1/64$. A row that is $10^{6}$ times smaller than the largest row of its leaf ends between 0.8 and 1. A row and column without an entry in $A_{XX}$ gets the smallest $d_j$ of all other rows. The homes share $D$ with 1 sum over the processes.
+After 6 steps the exponent is $1/64$. A row that is $10^{6}$ times smaller than the largest row ends between 0.8 and 1. The proof needs $v_{ij}$ in $g_i$ and in $g_j$. This is true for $i,j\in X$. An entry between 2 leaves can be in $g_i$ only. Then it is at most $\sqrt{v_{ij}/g_j}$ after the step: with $g_j\approx1$ its logarithm halves in each step.
+
+A row and column without an entry gets the smallest $d_j$ of all other rows. Each step has 1 sum of $N$ numbers over the processes.
+\paragraph{Weak leaves.}
+With 2 fields on 2 bodies, or with a block of 0 for a pair of fields, $A_{XX}$ can be tiny while other near blocks of $X$ are not. $X$ is weak if in the last step for some $i\in X$
+\begin{equation}
+\max_{j\in X}d_i\,b_{ij}\,d_j<\tfrac12\max_{j\in S_X\setminus X}d_i\,b_{ij}\,d_j .
+\label{eq:weakleaf}
+\end{equation}
+Then $S_X$ becomes the union of all leaves in $\Near(X)$, and the 6 steps start again with $d_i=1$.
+\begin{table}[H]
+\centering
+\caption{Tiny diagonal blocks. $A=\left[\begin{smallmatrix}\frac12I+G&I+G\\I+G&q(I+G)\end{smallmatrix}\right]$ on 2 ellipsoids (1, 0.6, 0.05\,m) at a distance of 0.3\,m, 700 points each, $\eta=0.5$, $\varepsilon=10^{-4}$. Largest value for $q=0$, $10^{-14}$, $10^{-8}$. Reference: dense LU.}\label{tab:twofields}
+\begin{tabular}{@{}llll@{}}
+\toprule
+$D$ from & $n_\text{leaf}$ & error of the solution & entries$/N^2$\\
+\midrule
+leaf blocks only, no $s$ in \eqref{eq:guard} & 10 & $1.1\cdot10^4\,\varepsilon$ & 1.27\\
+no scaling, no $s$ in \eqref{eq:guard} & 10 & $3.5\cdot10^9\,\varepsilon$ & 1.25\\
+\eqref{eq:maxscaling}, \eqref{eq:weakleaf} & 10 & 6.2\,$\varepsilon$ & 1.66\\
+ & 50 & 0.2\,$\varepsilon$ & 1.04\\
+no scaling & 10 & 0.1\,$\varepsilon$ & 1.25\\
+ & 50 & 0.05\,$\varepsilon$ & 1.00\\
+\bottomrule
+\end{tabular}
+\end{table}
 \paragraph{Why the diagonal entry alone is not safe.}
 The usual factor is $d_i=|A_{ii}|^{-1/2}$. It is the limit of \eqref{eq:maxscaling} if no entry of the block is larger than the diagonal permits:
 \begin{equation}
@@ -375,7 +400,7 @@ Reason: let $t_i=d_i|A_{ii}|^{1/2}$. $d_i^2|A_{ii}|\le g_i^{(q)}\le1$ gives $t_i
 $d_i$ & $s$ & error of the solution\\
 \midrule
 $|A_{ii}|^{-1/2}$ & $1.3\cdot10^6$ to $4.0\cdot10^6$ & 570\,$\varepsilon$ to 2900\,$\varepsilon$\\
-\eqref{eq:maxscaling}, 6 steps & 2.7 to 3.8 & 0.3\,$\varepsilon$ to 0.7\,$\varepsilon$\\
+\eqref{eq:maxscaling}, 6 steps & 2.6 to 4.2 & 0.3\,$\varepsilon$ to 0.7\,$\varepsilon$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -386,7 +411,7 @@ $|A_{ii}|^{-1/2}$ & $1.3\cdot10^6$ to $4.0\cdot10^6$ & 570\,$\varepsilon$ to 290
 \toprule
 function & result\\
 \midrule
-\code{build_h2} & leaf blocks $A_{XX}$ of $A$; then $D$; then $DA_{XX}D$ in place\\
+\code{build_h2} & leaf blocks $A_{XX}$ of $A$, rows and columns of $S_X$; then $D$; then $DA_{XX}D$ in place\\
 \code{Context::entries} & entries of $A_D$; the ID, the couplings and the near blocks use only these\\
 \code{Solver::solve} & $D\,\big(A_D^{-1}(Db)\big)$\\
 \code{Solver::apply} & $D^{-1}\big(A_D(D^{-1}x)\big)$, $A_D$ in $\mathcal H^2$ form\\
@@ -1020,14 +1045,14 @@ The dropped terms are not amplified (Section~\ref{sec:error}), but the rounding 
 \paragraph{Test.}
 \begin{equation}
 \varrho_B=\frac{\min_i|(U_R)_{ii}|}{\chi_B}<\code{guard}\ \Longrightarrow\ \text{remedy},\qquad
-\chi_B=\max\Big(\max_i|(U_R)_{ii}|,\ \frac{\norm{A_{BB}}_F}{\sqrt{n_B}}\Big).
+\chi_B=\max\Big(\max_i|(U_R)_{ii}|,\ \frac{\norm{A_{BB}}_F}{\sqrt{n_B}},\ s\Big).
 \label{eq:guard}
 \end{equation}
-$\norm{A_{BB}}_F/\sqrt{n_B}$ is the root mean square of the singular values of $A_{BB}$. It is necessary because the rounding error of $A_{RR}$ is relative to $A_{BB}$: if $A_{RR}$ contains only rounding errors, its pivots alone give a good ratio. $U_R^{-1}=A_{RR}^{-1}\Pi_B^{*}L_R$ gives $\min_i|(U_R)_{ii}|\ge1/\norm{U_R^{-1}}_2\ge\sigma_1/\norm{L_R}_2$. So a small $\varrho_B$ proves $\sigma_1<\code{guard}\,\norm{L_R}_2\,\chi_B$. A large $\varrho_B$ does not prove a large $\sigma_1$. The least permitted \code{guard} is $10^{-12}$: a pivot that is 0 or of rounding size always starts the remedy.
+$\norm{A_{BB}}_F/\sqrt{n_B}$ is the root mean square of the singular values of $A_{BB}$. It is necessary because the rounding error of $A_{RR}$ is relative to $A_{BB}$: if $A_{RR}$ contains only rounding errors, its pivots alone give a good ratio. $s$ is necessary because $A_{BB}$ can be tiny (Table~\ref{tab:twofields}): then all pivots are tiny and their ratio is good, but \eqref{eq:amplify} is large against the other blocks. A box with $\norm{A_{BB}}\ll s$ keeps more skeletons, so \code{equilibrate} 0 on a graded mesh gives a large root. $U_R^{-1}=A_{RR}^{-1}\Pi_B^{*}L_R$ gives $\min_i|(U_R)_{ii}|\ge1/\norm{U_R^{-1}}_2\ge\sigma_1/\norm{L_R}_2$. So a small $\varrho_B$ proves $\sigma_1<\code{guard}\,\norm{L_R}_2\,\chi_B$. A large $\varrho_B$ does not prove a large $\sigma_1$. The least permitted \code{guard} is $10^{-12}$: a pivot that is 0 or of rounding size always starts the remedy.
 \paragraph{Remedy.}
 SVD $A_{RR}=X\operatorname{diag}(\sigma_i)Y^{*}$. Set $\Up_B\gets\Up_BX$, $\Vp_B\gets\Vp_BY$: they stay orthonormal and orthogonal to the skeleton bases, and $A_{RR}$ becomes $\operatorname{diag}(\sigma_i)$. The columns with $\sigma_i<2\,\code{guard}\,\chi_B$ go to the skeleton on both sides, so $A_{RR}$ stays square. For the columns that stay
 \begin{equation}
-\norm{T^\cc_BT^\rr_B}_2=\frac1{\min\sigma_i}\le\frac1{2\,\code{guard}\,\chi_B}=\frac{2.5\cdot10^{4}}{\chi_B}\quad(\code{guard}=2\cdot10^{-5}).
+\norm{T^\cc_BT^\rr_B}_2=\frac1{\min\sigma_i}\le\frac1{2\,\code{guard}\,\chi_B}=\frac{2.5\cdot10^{4}}{\chi_B}\le\frac{2.5\cdot10^{4}}s\quad(\code{guard}=2\cdot10^{-5}).
 \label{eq:guardbound}
 \end{equation}
 With \eqref{eq:amplify} the rounding error of an update is about $2.5\cdot10^4u=2.8\cdot10^{-12}$ times $\norm{A_{XB}}_2\norm{A_{BY}}_2/\chi_B$ or less. The second test passes if $\max\sigma_i\le2\chi_B$. If it fails, all columns go to the skeleton: $r_B=0$, no elimination of this box on this level. The SVD runs only for a box that fails. \code{Stats::guarded} counts these boxes; \code{Stats::min_pivot} is the smallest $\varrho_B$ that passed.
@@ -1075,7 +1100,7 @@ Proposition~\ref{prop:closure} shows that each child fill block has a parent blo
 \label{sec:root}
 $\ell_\text{top}$ is the coarsest level with a far pair. On this level all box pairs are near or far pairs, so \eqref{eq:parentnear} for the virtual pair (all, all) gives the dense root matrix of size $n_0=\sum_{X\text{ on }\ell_\text{top}}k_X$. If there is no far pair, the root is $A$ in tree order.
 
-\code{RootLu}: column tiles of width $w=96$. Tile $q$ is at process $q\bmod P$. Step $q$: the tile owner factors the panel with partial pivoting; it broadcasts the panel, the pivots and a status. Each process swaps the rows of its tiles to the left and updates its tiles to the right in place (\code{lu_update}: row swaps, triangular solve, product). A pivot that is exactly 0 gives a \code{CollectiveError} on all processes (Section~\ref{sec:errors}).
+\code{RootLu}: column tiles of width $w=96$. Tile $q$ is at process $q\bmod P$. Step $q$: the tile owner factors the panel with partial pivoting; it broadcasts the panel, the pivots and a status. Each process swaps the rows of its tiles to the left and updates its tiles to the right in place (\code{lu_update}: row swaps, triangular solve, product). A pivot that is exactly 0 gives a \code{CollectiveError} on all processes (Section~\ref{sec:errors}). \code{Stats::root_pivot} is $\min_k|U_{kk}|/\max_k|U_{kk}|$ of the root. Regular matrices gave 0.02 or more; the same matrices with 2 equal rows and columns gave $1.4\cdot10^{-10}$ or less (ellipsoid, $N=2000$, first and second kind, $\varepsilon=10^{-4}$ to $10^{-8}$). A small value is a warning: no exception.
 
 \section{Solve}
 \label{sec:solve}
@@ -1339,7 +1364,7 @@ K3 & $8r\sum_X\sum_Yn_Xn_Y$ & $8\,\nu_B^2rn^2$\\
 \bottomrule
 \end{tabular}
 \end{table}
-$c_1$ is the value of \code{bench/replay.cpp}. With $\nu_B=10$, $\delta_B=20$ (Table~\ref{tab:lists}) and $k=r=n/2$: K0 $320\,n^3$, K1 $62\,n^3$, K2 $200\,n^3+160\,n^3$, K3 $400\,n^3$. With $n_X\le n_{\max}$ and \eqref{eq:leaves}:
+$c_1$ is an estimate from the operation counts. The measured time of K1 is that of 115 to $144\,n^3$ flops at the rate of K0, K2 and K3 (\code{ph2_replay}, $N=128\,000$, $t=1$): eigenvalues and LU of small blocks are slower than products. With $\nu_B=10$, $\delta_B=20$ (Table~\ref{tab:lists}) and $k=r=n/2$: K0 $320\,n^3$, K1 $62\,n^3$, K2 $200\,n^3+160\,n^3$, K3 $400\,n^3$. With $n_X\le n_{\max}$ and \eqref{eq:leaves}:
 \begin{equation}
 F\le c(\nu,\delta)\,n_{\max}^3\sum_{\ell\le L}2^\ell\le c(\nu,\delta)\,n_{\max}^3\,2^{L+1}<\frac{4c(\nu,\delta)\,n_{\max}^3}{n_\text{leaf}}\,N .
 \label{eq:flops-total}
@@ -1385,7 +1410,26 @@ Each process has \code{perm} ($4N$ bytes), $D$ ($8N$ bytes), the data of all box
 
 \section{Replay model}
 \label{sec:replay}
-\code{ph2_replay} factors 1 time with \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen. The program then evaluates the message graph of Section~\ref{sec:round} for $P=1,2,4,\dots$ with the flops of Table~\ref{tab:flops} and a clock for each process (a refined form of \eqref{eq:time}). It fits $\varphi$ to the measured time of the run. The W1 messages have the packed size.
+\code{ph2_replay} builds and factors 1 time with $P=1$, $t=1$ and \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen. The program then gives each task and each message of the build and of the LU a cost and follows the clock of each process for $P=1,2,4,\dots$ (a refined form of \eqref{eq:time}, with the owner map of $P$ processes).
+\begin{table}[H]
+\centering
+\caption{Cost of the tasks in the replay model.}\label{tab:replaycost}
+\begin{tabular}{@{}llL{78mm}@{}}
+\toprule
+phase & work of a task & rate\\
+\midrule
+sample, ID & entries; $nmk$ & measured time of the phase; $m=f\max(2n,n+64)$ columns, $f$ from the entries of the run\\
+couplings, near & entries & measured time of both\\
+recompression & $8ab(a+b)$; $100\,k^3$ & measured time\\
+K0, K2, K3 & Table~\ref{tab:flops} & 1 rate from the time of the 3 steps\\
+K1 & $n^3$ & measured time\\
+level change & entries of the parent block & measured time\\
+root & $\frac83n_0^3/P$, panel $4n_0^2w$ & measured time\\
+message & bytes $\beta$ & $t_\text{lat}+t_\text{byte}\beta$; defaults 2\,$\mu$s and $10^{-10}$\,s (10\,GB/s)\\
+\bottomrule
+\end{tabular}
+\end{table}
+With $t$ threads a process needs for the tasks $j$ of 1 step $\max\big(\max_jT_j,\ \sum_jT_j/t+\frac12(1-1/t)\max_jT_j\big)$: 1 task is never split. Option \code{entry} sets the time of 1 matrix entry, for example $6\cdot10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
 
 %======================================================================================
 \chapter{Data structures}
@@ -1523,21 +1567,21 @@ Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contra
 \toprule
 fault & seen by & effect\\
 \midrule
-option out of range, no points, too many boxes & all processes: equal input & \code{std::invalid_argument} on all\\
+option out of range, wrong number of points, a point that is not finite, too many boxes, an exception of \code{Kernel::points} & 1 or more processes & \code{together}: an exception on all\\
+\code{scatter}, \code{solve}, \code{apply}, \code{gather}, \code{sampled_residual}: wrong number of rows & 1 or more processes & \code{together}: an exception on all\\
+different numbers of columns & all processes: 1 maximum & \code{std::invalid_argument} on all\\
 wrong order of calls, for example \code{factor} before \code{build} & all processes: equal state & \code{std::logic_error} on all\\
-singular root & all processes: the tile owner sends the status & \code{CollectiveError} on all; the program can continue\\
-\code{scatter}: vector without $N$ rows & the process that calls & \code{std::invalid_argument}\\
-\code{solve}, \code{apply}, \code{gather}, \code{sampled_residual}: vector without the rows of \code{local_range} & 1 process & \code{guarded}: \code{std::invalid_argument} or abort\\
-entry not finite (\code{Context::entries} checks each entry and gives its DoF numbers), block missing, LAPACK error, message too long, no memory, error in the kernel & 1 process & \code{guarded}: the exception or abort\\
+singular root & all processes: the tile owner sends the status & \code{CollectiveError} on all\\
+entry not finite (\code{Context::entries} checks each entry and gives its DoF numbers), block missing, LAPACK error, message too long, no memory, error in \code{Kernel::block} & 1 process & \code{guarded}: the exception or abort\\
 \bottomrule
 \end{tabular}
 \end{table}
-\code{guarded(comm, f)} in \code{comm} runs \code{f} and catches its error:
+\code{comm} has 2 functions for the errors of \code{f}:
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item \code{CollectiveError}: goes to the caller on all processes.
-\item All other errors, also an exception that is not a \code{std::exception}: with $P=1$ the exception goes to the caller. With $P>1$ the process prints 1 line on \code{stderr} and calls \code{MPI_Abort}.
+\item \code{together(comm, f)}: \code{f} has no MPI call. 1 maximum over the processes tells if there is an error. A process with an error throws it; the others throw \code{CollectiveError}. The program can continue. Use: checks of the input.
+\item \code{guarded(comm, f)}: \code{f} has MPI calls. \code{CollectiveError} goes to the caller on all processes. All other errors, also an exception that is not a \code{std::exception}: with $P=1$ the exception goes to the caller. With $P>1$ the process prints 1 line on \code{stderr} and calls \code{MPI_Abort}.
 \end{itemize}
-Reason for the abort: the other processes wait for messages of the process with the fault, so an exception there is a deadlock. \code{build}, \code{factor}, \code{solve}, \code{apply}, \code{gather} and \code{sampled_residual} use \code{guarded}. These are all functions that read entries or send blocks. Code inside \code{guarded} must throw \code{CollectiveError} only if all processes throw it. The constructor does not need \code{guarded}: it evaluates no entry, and its input is equal on all processes, so an error is on all of them. After a \code{build} that fails, \code{factor}, \code{solve} and \code{apply} throw \code{std::logic_error}.
+Reason for the abort: the other processes wait for messages of the process with the fault, so an exception there is a deadlock. All functions that read entries or send blocks use \code{guarded}: \code{build}, \code{factor}, \code{solve}, \code{apply}, \code{sampled_residual}. Code inside \code{guarded} must throw \code{CollectiveError} only if all processes throw it. The options and the kernel must be equal on all processes; no function checks this. After a \code{build} that fails, \code{factor}, \code{solve} and \code{apply} throw \code{std::logic_error}.
 
 \section{LAPACK calls}
 \label{sec:lapack}
@@ -1605,10 +1649,10 @@ suite & checks\\
 \code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also with \code{spent}\\
 \code{test_kernel} & \eqref{eq:second} against finite differences; RWG entries \eqref{eq:entry} against point moments; PEC sphere against the Mie series\\
 \code{test_h2} & product error; test of the ID \eqref{eq:idtest} with samples of any size; scaling \eqref{eq:maxscaling}; weights \eqref{eq:weight} against singular values; absolute floor; memory of the build and of the recompression; entries that are not finite; options; equal bits\\
-\code{test_rss} & error against dense LU, for the first kind down to $\varepsilon=10^{-12}$; tiny diagonal entry; graded mesh; vectors of a wrong size; \code{build} that fails; skeletons hold bases and fill \eqref{eq:dropped}; guard \eqref{eq:guard}; screen \eqref{eq:screen}; trace; second LU; CFIE sphere against the Mie series\\
-\code{test_root} & root LU against LAPACK; equal bits; singular matrix\\
+\code{test_rss} & error against dense LU, for the first kind down to $\varepsilon=10^{-12}$; tiny diagonal entry; graded mesh; vectors of a wrong size; \code{build} that fails; skeletons hold bases and fill \eqref{eq:dropped}; guard \eqref{eq:guard}; screen \eqref{eq:screen}; tiny diagonal blocks (Table~\ref{tab:twofields}); wrong input on 1 process; trace; second LU; CFIE sphere against the Mie series\\
+\code{test_root} & root LU against LAPACK; equal bits; singular matrix; pivot ratio\\
 \code{test_solver} & error against dense LU for $\varepsilon=10^{-3},10^{-5},10^{-7}$; equal bits against 1 process\\
-\code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process: error in \code{build}; in \code{sampled_residual}; not a \code{std::exception}; vector of a wrong size\\
+\code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process: error in \code{build}; in \code{sampled_residual}; not a \code{std::exception}\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1735,16 +1779,16 @@ With 501 rows and \code{sample} 1 all of the error is in 1 row (99.98\,\% of the
 \toprule
 $\varepsilon$ & \code{equilibrate} & error, $\norm\cdot_D$ & error, $\norm\cdot_2$ & error on small elements, $\norm\cdot_2$ & factors (MB)\\
 \midrule
-$10^{-3}$ & no & $2.5\cdot10^{-2}$ & $9.7\cdot10^{-2}$ & $2.4\cdot10^{-1}$ & 70\\
+$10^{-3}$ & no & $2.5\cdot10^{-2}$ & $1.4\cdot10^{-1}$ & $3.8\cdot10^{-1}$ & 71\\
  & yes & $2.5\cdot10^{-2}$ & $3.0\cdot10^{-1}$ & $8.3\cdot10^{-1}$ & 75\\
-$10^{-4}$ & no & $8.0\cdot10^{-3}$ & $9.0\cdot10^{-2}$ & $2.5\cdot10^{-1}$ & 85\\
+$10^{-4}$ & no & $4.7\cdot10^{-3}$ & $4.9\cdot10^{-2}$ & $1.4\cdot10^{-1}$ & 85\\
  & yes & $2.3\cdot10^{-3}$ & $1.8\cdot10^{-2}$ & $4.9\cdot10^{-2}$ & 93\\
-$10^{-6}$ & no & $2.3\cdot10^{-4}$ & $2.9\cdot10^{-3}$ & $8.2\cdot10^{-3}$ & 121\\
+$10^{-6}$ & no & $1.8\cdot10^{-4}$ & $2.0\cdot10^{-3}$ & $5.7\cdot10^{-3}$ & 122\\
  & yes & $3.1\cdot10^{-5}$ & $2.7\cdot10^{-4}$ & $7.5\cdot10^{-4}$ & 130\\
 \bottomrule
 \end{tabular}
 \end{table}
-On this mesh \eqref{eq:diagonal-scale} is $d_i=|A_{ii}|^{-1/2}$ for all $i$. At $10^{-4}$ and $10^{-6}$ the scaling reduces the error in $\norm\cdot_D$ by a factor of 3 and 7. At $10^{-3}$ it does not help: $\cond_2(A_D)\,\varepsilon>1$ in \eqref{eq:normD}, so no digit is sure.
+On this mesh \eqref{eq:diagonal-scale} is $d_i=|A_{ii}|^{-1/2}$ for all $i$. At $10^{-4}$ and $10^{-6}$ the scaling reduces the error in $\norm\cdot_D$ by a factor of 2 and 6. At $10^{-3}$ it does not help: $\cond_2(A_D)\,\varepsilon>1$ in \eqref{eq:normD}, so no digit is sure.
 
 \begin{table}[H]
 \centering
@@ -1826,7 +1870,7 @@ $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \bottomrule
 \end{tabular}
 \end{table}
-The factor memory does not depend on $P$, as \eqref{eq:memory} states. The machine had other load, so this table has no times; Table~\ref{tab:scaling} is for the times.
+The factor memory does not depend on $P$, as \eqref{eq:memory} states. Table~\ref{tab:scaling} gives the times.
 \begin{table}[H]
 \centering
 \caption{Quality of the partition: largest near-field weight over the mean. Ellipsoid, $N=4000$, $\eta=2$.}\label{tab:partition}
@@ -1842,17 +1886,86 @@ max/mean & 1.00 & 1.01 & 1.10 & 1.01 & 1.12 & 1.13 & 1.20\\
 
 \section{Scaling}
 \label{sec:scalingruns}
+Machine: 4 cores of a virtual Xeon, 2.6\,GHz, 1 node, no other load. Ellipsoid \eqref{eq:second}, $\varepsilon=10^{-4}$. The residual (200 rows), $n_0$ and the factor memory are equal for all $P$ and $t$ of 1 problem.
 \begin{table}[H]
 \centering
-\caption{Scaling runs and replay model.}\label{tab:scaling}
-\begin{tabular}{@{}rrrrrrrrr@{}}
+\caption{Measured scaling. $N=32\,000$, $\kappa=10$: best of 2 runs; other rows: 1 run. Peak: \code{Mat} data, sum over the processes and largest process.}\label{tab:scaling}
+\begin{tabular}{@{}rrrrrrrrrr@{}}
 \toprule
-$N$ & $\varepsilon$ & $P$ & $t$ & build (s) & factor (s) & solve (s) & MB per process & model (s)\\
+ & & & & \multicolumn{3}{c}{time (s)} & \multicolumn{3}{c}{memory (MB)}\\
+\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+$N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum of peaks & largest peak\\
 \midrule
-\multicolumn{9}{c}{TBD}\\
+32\,000 & 10 & 1 & 1 & 5.73 & 3.37 & 0.113 & 338 & 439 & 439\\
+ & & 1 & 2 & 3.45 & 2.21 & 0.072 & 338 & 439 & 439\\
+ & & 2 & 1 & 3.08 & 1.84 & 0.062 & 338 & 446 & 223\\
+ & & 1 & 4 & 1.71 & 1.37 & 0.048 & 338 & 439 & 439\\
+ & & 2 & 2 & 2.30 & 1.33 & 0.053 & 338 & 446 & 223\\
+ & & 4 & 1 & 2.29 & 1.53 & 0.046 & 338 & 456 & 115\\
+\midrule
+64\,000 & 10 & 2 & 1 & 5.45 & 3.44 & 0.152 & 649 & 809 & 407\\
+128\,000 & 10 & 1 & 4 & 7.27 & 5.12 & 0.247 & 1241 & 1506 & 1506\\
+ & & 2 & 2 & 7.69 & 4.65 & 0.214 & 1241 & 1509 & 758\\
+ & & 4 & 1 & 6.60 & 3.43 & 0.163 & 1241 & 1514 & 380\\
+512\,000 & 10 & 1 & 4 & 23.4 & 17.3 & 1.05 & 4600 & 5406 & 5406\\
+ & & 4 & 1 & 27.9 & 15.8 & 0.94 & 4600 & 5411 & 1355\\
+\midrule
+32\,000 & 22 & 1 & 1 & 7.47 & 6.45 & 0.136 & 435 & 581 & 581\\
+ & & 1 & 4 & 2.33 & 2.13 & 0.061 & 435 & 581 & 581\\
+ & & 4 & 1 & 2.86 & 2.52 & 0.057 & 435 & 600 & 151\\
+128\,000 & 44 & 4 & 1 & 13.7 & 13.7 & 0.213 & 1946 & 2530 & 637\\
 \bottomrule
 \end{tabular}
 \end{table}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Limit of the machine: 4 independent copies of the run with $N=32\,000$ need 1.3 times the build time of 1 copy, so about 3.1 is the limit of the speedup of the build. The code gets 2.5 ($P=4$) to 3.3 ($t=4$). The LU time of the 4 copies is the same as for 1 copy; the code gets 2.2 ($P=4$) to 2.5 ($t=4$). 2 runs of the same problem differ by up to 50\,\%.
+\item Weak scaling with 32\,000 unknowns for each process, $P=1,2,4$: build 5.7, 5.4, 6.6\,s; LU 3.4, 3.4, 3.4\,s.
+\item Processes against threads on 4 cores, $N=512\,000$: LU 15.8\,s with $P=4$ and 17.3\,s with $t=4$; build 27.9\,s and 23.4\,s.
+\item Memory: $P=4$ needs 4\,\% more in sum at $N=32\,000$, 0.5\,\% more at $N=128\,000$ and 0.1\,\% more at $N=512\,000$. The largest process has $1/3.8$ to $1/4.0$ of the peak of 1 process. The replicated data \eqref{eq:replicated} and the MPI buffers are not in the table.
+\item Constant number of points per wavelength ($N=32\,000$, $\kappa=22$; $N=128\,000$, $\kappa=44$): $n_0$ grows from 175 to 375 and the memory for each unknown from 13.6 to 15.2\,kB.
+\end{itemize}
+\begin{table}[H]
+\centering
+\caption{Measured scaling with PEAKMOM entries. RWG CFIE on a sphere, $\alpha=0.5$, $N=5880$, $\kappa=6$, 1 run each. Same machine.}\label{tab:scalingrwg}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+$\varepsilon$ & $P$ & $t$ & build (s) & LU (s) & solve (s) & residual\\
+\midrule
+$10^{-4}$ & 1 & 1 & 98.3 & 2.45 & 0.035 & $6.1\cdot10^{-5}$\\
+ & 1 & 4 & 39.7 & 0.98 & 0.018 & $6.1\cdot10^{-5}$\\
+ & 2 & 2 & 43.9 & 1.33 & 0.021 & $6.1\cdot10^{-5}$\\
+ & 4 & 1 & 50.1 & 1.73 & 0.025 & $6.1\cdot10^{-5}$\\
+$10^{-6}$ & 1 & 4 & 58.3 & 3.14 & 0.032 & $3.7\cdot10^{-7}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+The build needs 97\,\% of the time: about 5\,$\mu$s for each entry. 4 independent copies ($N=2430$) need 1.4 times the time of 1 copy: limit 2.9. The code gets 2.0 ($P=4$) to 2.5 ($t=4$) here and 2.6 to 3.1 for $N=2430$.
+
+The next table is a model, no measurement.
+\begin{table}[H]
+\centering
+\caption{\textbf{Replay model} (Section~\ref{sec:replay}): parallel efficiency $T_1/(P\,T_P)$ with $t=1$, $t_\text{lat}=2$\,$\mu$s, 10\,GB/s. Ellipsoid, $\varepsilon=10^{-4}$, $\kappa=10$ if not given.}\label{tab:replay}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{build, $N$} & \multicolumn{4}{c}{LU, $N$}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-8}
+$P$ & 32\,000 & 128\,000 & 512\,000 & 32\,000 & 128\,000 & 512\,000 & 128\,000, $\kappa=44$\\
+\midrule
+4 & 0.98 & 0.99 & 0.99 & 0.79 & 0.87 & 0.92 & 0.70\\
+16 & 0.92 & 0.94 & 0.95 & 0.44 & 0.57 & 0.70 & 0.32\\
+64 & 0.66 & 0.70 & 0.72 & 0.19 & 0.28 & 0.41 & 0.12\\
+256 & 0.43 & 0.59 & 0.64 & 0.06 & 0.12 & 0.21 & 0.04\\
+1024 & 0.27 & 0.40 & 0.55 & 0.02 & 0.04 & 0.08 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Model against measurement, $N=512\,000$, $P=4$: build 20.6 against 27.9\,s, LU 12.0 against 15.8\,s. The factor 1.3 is the machine limit of the build. For the LU the cause is not known.
+\item The build scales: its tasks are independent on each level, and a sample moves between the processes of 1 group only.
+\item With RWG entries (6\,$\mu$s) the build efficiency for $N=32\,000$ is 0.94, 0.76, 0.64 for $P=16$, 64, 256.
+\item The LU does not scale in the strong sense. A coarse level has fewer boxes than $P\,n_\text{col}$, and 1 box is 1 task. For $N=128\,000$ the LU time does not go below 0.3\,s, also with $t=32$ threads for each process.
+\item Weak scaling of the LU, 32\,000 unknowns for each process: efficiency 1, 0.87, 0.70 for $P=1$, 4, 16. With 8000 unknowns for each process: 0.79, 0.57, 0.41 for $P=4$, 16, 64.
+\end{itemize}
 
 %======================================================================================
 \chapter{Limits and roadmap}
@@ -1893,11 +2006,12 @@ tolerance & $\varepsilon<10^{-8}$: no truncation, larger ranks (Section~\ref{sec
 sample & the random part of the test \eqref{eq:idtest} can miss a sparse far field (Table~\ref{tab:sparse}) & larger \code{sample}; residual of all rows\\
 noise of the entries & above $\varepsilon/20$ the ranks of the ID and the build time grow, \eqref{eq:noise} & more accurate entries; larger \code{eps}\\
 pivots & rounding amplified up to $2.5\cdot10^4$ times after the remedy, \eqref{eq:guardbound} & larger \code{guard}\\
-fault on 1 process & ends the MPI job for $P>1$ (Section~\ref{sec:errors}) & none\\
+fault on 1 process after the checks of the input & ends the MPI job for $P>1$ (Section~\ref{sec:errors}) & none\\
+scaling & $D$ is symmetric. If the rows and the columns need different factors, for example $\Delta A_0\Delta^{-1}$ with $\Delta_{ii}$ between $10^{-3}$ and $10^3$, the error is up to 130\,$\varepsilon$ & scale the matrix before the solver\\
 EFIE & error grows with $\cond_2(A)$ & CFIE on closed bodies; smaller \code{eps}\\
 gap split & a leaf can be larger than \code{nleaf} & use it only for close sheets\\
 colours & 15 to 50 rounds for each level & fewer rounds: asynchronous tasks\\
-coarse levels & fewer boxes than $P\,n_\text{col}$ & threads in 1 box; larger leaves\\
+coarse levels & fewer boxes than $P\,n_\text{col}$; they limit the LU (Table~\ref{tab:replay}) & threads in 1 box; larger leaves\\
 root & 1D column tiles; the panel is serial; each step waits & 2D block-cyclic LU\\
 replicated data & $150\,N$ bytes for each process, \eqref{eq:replicated} & distributed mesh and tree for $N>10^8$\\
 \bottomrule

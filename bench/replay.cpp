@@ -234,7 +234,8 @@ int main(int argc, char** argv) {
   int lvl;
   MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &lvl);
   std::map<std::string, double> a = {{"n", 64000}, {"k", 1}, {"eps", 1e-4}, {"eta", 2}, {"nleaf", 50}, {"threads", 1},
-                                     {"alpha", 2e-6}, {"beta", 1e-10}, {"pmax", 256}};
+                                     {"alpha", 2e-6}, {"beta", 1e-10}, {"pmax", 256},
+                                     {"entry", 0}};  // entry > 0: s per matrix entry, for example 6e-6 for RWG
   for (int i = 1; i + 1 < argc; i += 2) a[argv[i]] = std::atof(argv[i + 1]);
   PointKernel ker(ellipsoid(int(a["n"]), {1, 0.6, 0.35}), a["k"]);
   Options o;
@@ -256,12 +257,13 @@ int main(int argc, char** argv) {
   m.id = v.at(6) * f / q.t_id;
   m.block = v.at(7) / (q.t_coup + q.t_near);
   m.recomp = v.at(8) / q.t_recomp;
+  if (a["entry"] > 0) m.sample = 1 / a["entry"], m.block = m.sample * (1 + 1e-9);
   m.rate = w.at(1) / (q.t_gram + q.t_panel + q.t_update);
   m.pivot = w.at(2) / q.t_pivot;
   m.level = w.count(3) ? w.at(3) / q.t_level : 1;
   m.root = 8.0 / 3 * std::pow(double(q.root_size), 3) / q.t_root;
-  std::printf("{\"N\":%d,\"k\":%g,\"eps\":%g,\"t_build\":%.3f,\"t_factor\":%.3f,\"f_sample\":%.2f,\"gflops\":%.2f,\"root\":%d,\"MB_factor\":%.0f,\"rows\":[", ker.size(),
-              a["k"], o.eps, tb, q.t_factor, f, m.rate / 1e9, q.root_size, q.b_factor / 1e6);
+  std::printf("{\"N\":%d,\"k\":%g,\"eps\":%g,\"t_build\":%.3f,\"t_factor\":%.3f,\"f_sample\":%.2f,\"gflops\":%.2f,\"c1\":%.0f,\"root\":%d,\"MB_factor\":%.0f,\"rows\":[", ker.size(),
+              a["k"], o.eps, tb, q.t_factor, f, m.rate / 1e9, m.rate / m.pivot, q.root_size, q.b_factor / 1e6);
   m.alpha = a["alpha"], m.beta = a["beta"], m.threads = int(a["threads"]);
   bool first = true;
   for (int p = 1; p <= int(a["pmax"]) && p <= c.tree.first(c.tree.depth); p *= 2) {
