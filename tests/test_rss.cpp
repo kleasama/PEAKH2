@@ -352,20 +352,24 @@ TEST(second_build_gives_the_same_bits) {
 
 TEST(same_bits_for_any_thread_count) {
   if (check::procs() > 1) return;
-  const auto a = body(400);
-  const Mat b = rhs(400, 2);
-  Mat x[2], y[2];
   const int before = omp_get_max_threads();
-  for (int t : {0, 1}) {
-    omp_set_num_threads(t ? 5 : 1);
-    Solver s(*a, options(1e-4, 16));
-    s.build();
-    y[t] = s.gather(s.apply(s.scatter(b)));
-    s.factor();
-    x[t] = s.gather(s.solve(s.scatter(b)));
+  for (const auto& [n, nleaf, large] : {std::array{400, 16, 0}, std::array{2000, 130, 1}}) {
+    const auto a = body(n);
+    const Mat b = rhs(n, 2);
+    Mat x[2], y[2];
+    for (int t : {0, 1}) {
+      omp_set_num_threads(t ? 5 : 1);
+      Solver s(*a, options(1e-4, nleaf));
+      s.build();
+      y[t] = s.gather(s.apply(s.scatter(b)));
+      s.factor();
+      x[t] = s.gather(s.solve(s.scatter(b)));
+      const auto& act = s.rss().active();
+      if (large) CHECK(*std::max_element(act.begin(), act.end()) > 100);  // these boxes split into tasks
+    }
+    CHECK(diff(x[1], x[0]) == 0 && diff(y[1], y[0]) == 0);
   }
   omp_set_num_threads(before);
-  CHECK(diff(x[1], x[0]) == 0 && diff(y[1], y[0]) == 0);
 }
 
 // The solver sends in its own communicator: an open message with its tag stays with the user.

@@ -68,7 +68,7 @@
   is: "equal bits for any P and t: 1 writer, fixed order, no sum of rounded parts across processes"
   doc: [prop:bits, tab:bits]
   src: [src/rss.cpp#Rss::eliminate, src/root.cpp#RootLu::factor]
-  uses: [par.writer, par.partition, rss.order, dense.blas_threads]
+  uses: [par.writer, par.partition, rss.order, dense.blas_threads, dense.tiles]
   tests: [test.bits]
 - id: par.hybrid
   is: MPI calls from the main thread only (FUNNELED); OpenMP tasks inside each round
@@ -92,7 +92,7 @@
   uses: [par.round]
 - id: par.model
   is: "replay model of build and LU: trace and 1 measured rate per phase, then the clocks of P processes"
-  doc: [sec:replay, tab:replaycost, tab:replay]
+  doc: [sec:replay, tab:replaycost, eq:wave, tab:replay]
   src: [bench/replay.cpp#replay, bench/replay.cpp#replay_build, src/rss.hpp#trace_, src/h2.hpp#trace]
-  uses: [par.round, par.root_lu, par.cost]
+  uses: [par.round, par.root_lu, par.cost, dense.tiles]
   tests: [test.rss]

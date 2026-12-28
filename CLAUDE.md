@@ -38,7 +38,7 @@ Entry nodes: `solver.facade`, `h2.build`, `rss.factor`, `par.round`.
 | order | the global elimination order (level, colour, node) is fixed (`rss.order`) |
 | scaling | `build_h2` sets D from the near field; ID, couplings, near blocks and LU see `D A D` only, through `Context::entries` (`h2.equilibrate`) |
 | errors | input checks run in `together` (exception on all); code that reads entries or sends blocks runs in `guarded` (a fault on 1 process ends the MPI job); there, throw `CollectiveError` only if all processes throw it (`par.errors`) |
-| threads | BLAS has 1 thread inside `pfor` (`dense.blas_threads`); MPI calls: main thread only |
+| threads | BLAS has 1 thread inside `pfor` (`dense.blas_threads`); a large box runs as tiles whose sizes do not depend on `t` (`dense.tiles`); no lock over an inner `pfor`; MPI calls: main thread only |
 | change | code, `docs/peakh2.tex` and `kg/` change together |
 | tests | coverage of `src/` >= 95 %; a fix has a test that fails on the old code; do not loosen a gate |
 | commit | `<area>: <summary>`, lower case; no co-author lines |

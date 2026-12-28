@@ -1,5 +1,7 @@
 #include "dense.hpp"
 
+#include <omp.h>
+
 #include <algorithm>
 #include <atomic>
 #include <climits>
@@ -20,6 +22,7 @@ void ztrsm_(const char*, const char*, const char*, const char*, const int*, cons
 void zgeqp3_(const int*, const int*, cplx*, const int*, int*, cplx*, cplx*, const int*, double*, int*);
 void zgeqrf_(const int*, const int*, cplx*, const int*, cplx*, cplx*, const int*, int*);
 void zungqr_(const int*, const int*, const int*, cplx*, const int*, const cplx*, cplx*, const int*, int*);
+void zlarft_(const char*, const char*, const int*, const int*, const cplx*, const int*, const cplx*, cplx*, const int*);
 void zheevd_(const char*, const char*, const int*, cplx*, const int*, double*, cplx*, const int*,
              double*, const int*, int*, const int*, int*);
 void zgesdd_(const char*, const int*, const int*, cplx*, const int*, double*, cplx*, const int*, cplx*, const int*,
@@ -43,6 +46,12 @@ void require(int info, const char* what) {
   if (info != 0) throw std::runtime_error(std::string(what) + ": info " + std::to_string(info));
 }
 int ld(const Mat& a) { return std::max(1, a.rows()); }
+
+constexpr double kTask = 8e6;  // least number of flops of a task: about 0.5 ms
+constexpr int kTile = 32;      // least tile side
+// Number of equal parts of n with at least w; begin of part i.
+int parts(int n, double w) { return std::max(1, int(n / std::max(w, double(kTile)))); }
+int part(int n, int count, int i) { return int(std::int64_t(n) * i / count); }
 }  // namespace
 
 namespace mem {
@@ -130,7 +139,15 @@ void gemm(char ta, char tb, cplx alpha, const Mat& a, const Mat& b, cplx beta, M
     zgemv_(&ta, &ma, &na, &alpha, a.data(), &la, b.data(), &one, &beta, c.data(), &one);
     return;
   }
-  zgemm_(&ta, &tb, &m, &n, &k, &alpha, a.data(), &la, b.data(), &lb, &beta, c.data(), &lc);
+  // Square tiles of c with kTask flops.
+  const double side = 8.0 * m * n * k < 2 * kTask ? INT_MAX : std::sqrt(kTask / (8.0 * k));
+  const int pm = parts(m, side), pn = parts(n, side);
+  pfor(std::int64_t(pm) * pn, [&](std::int64_t q) {
+    const int i = part(m, pm, int(q % pm)), j = part(n, pn, int(q / pm));
+    const int mi = part(m, pm, int(q % pm) + 1) - i, nj = part(n, pn, int(q / pm) + 1) - j;
+    zgemm_(&ta, &tb, &mi, &nj, &k, &alpha, ta == 'N' ? a.data() + i : a.col(i), &la, tb == 'N' ? b.col(j) : b.data() + j,
+           &lb, &beta, c.col(j) + i, &lc);
+  });
 }
 Mat mul(const Mat& a, const Mat& b, char ta, char tb) {
   Mat c(ta == 'N' ? a.rows() : a.cols(), tb == 'N' ? b.cols() : b.rows());
@@ -158,6 +175,20 @@ Mat unpack_herm(const Mat& v) {
   Mat a(n, n, false);
   const cplx* p = v.data();
   for (int j = 0; j < n; j++, p += n - j + 1) std::copy_n(p, n - j, a.col(j) + j);
+  hermitise(a);
+  return a;
+}
+
+Mat sum_herm(int n, const std::vector<const Mat*>& v) {
+  Mat a(n, n);
+  const int count = parts(n, kTile);
+  pfor(count, [&](std::int64_t q) {
+    for (const Mat* m : v)
+      for (int j = part(n, count, int(q)); j < part(n, count, int(q) + 1); j++) {
+        const cplx* p = m->rows() == n && m->cols() == n ? m->col(j) : m->data() + std::int64_t(j) * (2 * n - j - 1) / 2;
+        for (int i = j; i < n; i++) a(i, j) += p[i];
+      }
+  });
   hermitise(a);
   return a;
 }
@@ -242,36 +273,38 @@ void svd(const Mat& a, Mat& x, std::vector<double>& s, Mat& y) {
   }
 }
 
-namespace {
-// Householder QR in place; then q = the first nq columns of Q.
-void qr_form(Mat& a, int nq, Mat* r, Mat& q) {
-  const int m = a.rows(), n = a.cols(), k = std::min(m, n);
-  std::vector<cplx> tau(std::max(1, k)), w(std::size_t(64) * std::max({1, n, nq}));
-  int info = 0, lw = int(w.size());
-  const int la = ld(a);
-  if (k > 0) zgeqrf_(&m, &n, a.data(), &la, tau.data(), w.data(), &lw, &info);
+void qr_thin(const Mat& a, Mat& q, Mat& r) {
+  const int m = a.rows(), n = a.cols(), k = std::min(m, n), la = ld(a), lw = 64 * std::max(1, n);
+  std::vector<cplx> tau(std::max(1, k)), w(lw);
+  Mat t = a;
+  int info = 0;
+  if (k > 0) zgeqrf_(&m, &n, t.data(), &la, tau.data(), w.data(), &lw, &info);
   require(info, "zgeqrf");
-  if (r) {
-    *r = Mat(k, n);
-    for (int j = 0; j < n; j++) std::copy_n(a.col(j), std::min(j + 1, k), r->col(j));
-  }
-  q = Mat(m, nq);
-  q.set(0, 0, a.block(0, 0, m, k));
-  if (nq > 0) zungqr_(&m, &nq, &k, q.data(), &la, tau.data(), w.data(), &lw, &info);
+  r = Mat(k, n);
+  for (int j = 0; j < n; j++) std::copy_n(t.col(j), std::min(j + 1, k), r.col(j));
+  q = t.block(0, 0, m, k);
+  if (k > 0) zungqr_(&m, &k, &k, q.data(), &la, tau.data(), w.data(), &lw, &info);
   require(info, "zungqr");
 }
-}  // namespace
-
-void qr_thin(const Mat& a, Mat& q, Mat& r) {
-  Mat t = a;
-  qr_form(t, std::min(a.rows(), a.cols()), &r, q);
-}
+// Q = I - V T V^H of the Householder QR of q; the last n - k columns are E_2 - V (T V_2^H).
 Mat complement(const Mat& q) {
-  const int n = q.rows(), k = q.cols();
+  const int n = q.rows(), k = q.cols(), r = n - k, lw = 64 * std::max(1, k);
   if (k == 0) return Mat::identity(n);
-  Mat t = q, full;
-  qr_form(t, n, nullptr, full);
-  return full.block(0, k, n, n - k);
+  if (r == 0) return Mat(n, 0);
+  Mat v = q, t(k, k), w(k, r, false), out(n, r);
+  std::vector<cplx> tau(k), work(lw);
+  int info = 0;
+  zgeqrf_(&n, &k, v.data(), &n, tau.data(), work.data(), &lw, &info);
+  require(info, "zgeqrf");
+  zlarft_("F", "C", &n, &k, v.data(), &n, tau.data(), t.data(), &k);
+  for (int j = 0; j < k; j++) {
+    std::fill_n(v.col(j), j, cplx(0));
+    v(j, j) = 1.0;
+    for (int i = 0; i < r; i++) w(j, i) = std::conj(v(k + i, j));
+  }
+  for (int i = 0; i < r; i++) out(k + i, i) = 1.0;
+  gemm('N', 'N', -1.0, v, mul(t, w), 1.0, out);
+  return out;
 }
 
 bool lu(Mat& a, std::vector<int>& ipiv) {
@@ -287,14 +320,22 @@ void lu_left_lower(const Mat& f, const std::vector<int>& ipiv, Mat& b) {
   const int n = int(ipiv.size()), m = b.cols(), lb = ld(b), lf = ld(f), i1 = 1;
   if (n == 0 || m == 0) return;
   const cplx one = 1.0;
-  zlaswp_(&m, b.data(), &lb, &i1, &n, ipiv.data(), &i1);
-  ztrsm_("L", "L", "N", "U", &n, &m, &one, f.data(), &lf, b.data(), &lb);
+  const int count = parts(m, kTask / (4.0 * n * n));
+  pfor(count, [&](std::int64_t q) {
+    const int j = part(m, count, int(q)), w = part(m, count, int(q) + 1) - j;
+    zlaswp_(&w, b.col(j), &lb, &i1, &n, ipiv.data(), &i1);
+    ztrsm_("L", "L", "N", "U", &n, &w, &one, f.data(), &lf, b.col(j), &lb);
+  });
 }
 void lu_right_upper(const Mat& f, Mat& b) {
   const int n = b.cols(), m = b.rows(), lb = ld(b), lf = ld(f);
   if (n == 0 || m == 0) return;
   const cplx one = 1.0;
-  ztrsm_("R", "U", "N", "N", &m, &n, &one, f.data(), &lf, b.data(), &lb);
+  const int count = parts(m, kTask / (4.0 * n * n));
+  pfor(count, [&](std::int64_t q) {
+    const int i = part(m, count, int(q)), w = part(m, count, int(q) + 1) - i;
+    ztrsm_("R", "U", "N", "N", &w, &n, &one, f.data(), &lf, b.data() + i, &lb);
+  });
 }
 void lu_update(const Mat& pan, const std::vector<int>& ipiv, int r, Mat& a) {
   const int w = pan.cols(), m = pan.rows() - w, n = a.cols(), la = ld(a), lp = ld(pan), i1 = 1;
@@ -334,17 +375,31 @@ void set_blas_threads(int n) {
 }
 
 void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f) {
+  if (n <= 0) return;
+  if (n == 1) return f(0);  // a loop inside f can use all threads
   std::exception_ptr err;
-#pragma omp parallel for schedule(dynamic, 1) if (n > 1)
-  for (std::int64_t i = 0; i < n; i++) {
+  const auto run = [&](std::int64_t i) {
     try {
       f(i);
     } catch (...) {
 #pragma omp critical(ph2_pfor)
       if (!err) err = std::current_exception();
     }
+  };
+  if (omp_in_parallel()) {
+    // libgomp runs all tasks on 1 thread if more than 64 per thread are open.
+    const std::int64_t tasks = std::min<std::int64_t>(n, 8 * omp_get_num_threads());
+#pragma omp taskloop num_tasks(tasks) shared(run)
+    for (std::int64_t i = 0; i < n; i++) run(i);
+  } else {
+#pragma omp parallel for schedule(dynamic, 1)
+    for (std::int64_t i = 0; i < n; i++) run(i);
   }
   if (err) std::rethrow_exception(err);
+}
+void pdo(bool split, const std::vector<std::function<void()>>& f) {
+  if (split) return pfor(std::int64_t(f.size()), [&](std::int64_t i) { f[i](); });
+  for (const auto& g : f) g();
 }
 
 }  // namespace ph2

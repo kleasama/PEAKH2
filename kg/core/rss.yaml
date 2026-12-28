@@ -56,7 +56,7 @@
   is: "local work of box B: extend, pad, LU of A_RR, generators, Schur complement of A_SS"
   doc: [alg:pivot, eq:schur-skeleton]
   src: [src/rss.cpp#Rss::pivot]
-  uses: [rss.two_sided, rss.pad, rss.guard, rss.generators, dense.lu]
+  uses: [rss.two_sided, rss.pad, rss.guard, rss.generators, dense.lu, dense.tiles]
   tests: [test.rss]
 - id: rss.generators
   is: "record of box B: T^r, U, G_S for rows and T^c, V, H_S for columns"
@@ -72,7 +72,7 @@
   is: Schur update A_XY -= G_X H_Y into a near or fill block
   doc: [eq:schur]
   src: [src/rss.cpp#Panel]
-  uses: [rss.panel, dense.gemm]
+  uses: [rss.panel, dense.gemm, dense.tiles]
 - id: rss.screen
   is: skip an update with |G| |H| <= tau / screen
   doc: [eq:screen]

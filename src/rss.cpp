@@ -11,7 +11,7 @@ namespace {
 int node(std::uint64_t k) { return int((k >> 29) & 0x1fffffff); }
 int other(std::uint64_t k) { return int(k & 0x1fffffff); }
 Kind kind(std::uint64_t k) { return Kind(k >> 58); }
-
+constexpr int kSplit = 64;  // a box with more rows than this is split into parallel tasks
 }  // namespace
 
 void Rss::Split::move(int n) {  // the first n columns of r go to s
@@ -176,21 +176,23 @@ void Rss::pivot(int b, Split& u, Split& v) {
   Pivot& p = piv_[b];
   const int k = u.s.cols();
   const Mat as = mul(a, v.s);
-  a = mul(u.s, as, 'C');
-  p.tr = u.r.adjoint();
-  p.tc = std::move(v.r);
-  if (k < n) {
-    p.hs = mul(u.r, as, 'C');
-    p.gs = mul(u.s, ar, 'C');
-    lu_left_lower(f, ip, p.tr);
-    lu_left_lower(f, ip, p.hs);
-    lu_right_upper(f, p.tc);
-    lu_right_upper(f, p.gs);
-    gemm('N', 'N', -1.0, p.gs, p.hs, 1.0, a);
-  } else {
-    p.hs = Mat(0, k);
-    p.gs = Mat(k, 0);
-  }
+  Mat ss, tr = u.r.adjoint(), tc = std::move(v.r), hs(0, k), gs(k, 0);
+  pdo(n > kSplit, {[&] { ss = mul(u.s, as, 'C'); },
+                   [&] {
+                     if (k == n) return;
+                     hs = mul(u.r, as, 'C');
+                     lu_left_lower(f, ip, hs);
+                   },
+                   [&] {
+                     if (k == n) return;
+                     gs = mul(u.s, ar, 'C');
+                     lu_right_upper(f, gs);
+                   },
+                   [&] { if (k < n) lu_left_lower(f, ip, tr); },
+                   [&] { if (k < n) lu_right_upper(f, tc); }});
+  gemm('N', 'N', -1.0, gs, hs, 1.0, ss);
+  a = std::move(ss);
+  p.tr = std::move(tr), p.tc = std::move(tc), p.hs = std::move(hs), p.gs = std::move(gs);
   p.us = std::move(u.s);
   p.vs = std::move(v.s);
   const std::lock_guard<std::mutex> lock(mtx);
@@ -240,7 +242,6 @@ void Rss::eliminate(Level& lv, const std::vector<int>& boxes) {
     const Mat& f = fill_.at(name(Kind::Fill, s));
     if (f.empty() || f.norm() <= tau_ / 20) return;
     Mat g = s.row ? mul(f, f, 'N', 'C') : mul(f, f, 'C', 'N');
-    hermitise(g);
     gram[i] = c_.mine(s.b) ? std::move(g) : pack_herm(g);
   });
   BlockMap got;
@@ -264,17 +265,14 @@ void Rss::eliminate(Level& lv, const std::vector<int>& boxes) {
   std::vector<Split> sp(2 * mine.size());
   pfor(std::int64_t(sp.size()), [&](std::int64_t i) {
     const std::size_t q = mine[i / 2], half = (r0[q + 1] - r0[q]) / 2, a = r0[q] + (i % 2) * half;
-    Mat g;
+    std::vector<const Mat*> part;
     for (std::size_t j = a; j < a + half; j++) {
       const Slot& s = ring[j];
-      Mat m = std::move(gram[j]);
-      if (owner(s) != me) {
-        const Mat& w = got.at(name(s.row ? Kind::GramR : Kind::GramC, s));
-        if (!w.empty()) m = unpack_herm(w);
-      }
-      if (m.empty()) continue;
-      if (g.empty()) g = std::move(m); else g.add(0, 0, m);
+      const Mat& m = owner(s) == me ? gram[j] : got.at(name(s.row ? Kind::GramR : Kind::GramC, s));
+      if (!m.empty()) part.push_back(&m);
     }
+    const Mat g = part.empty() ? Mat() : sum_herm(n_[boxes[q]], part);
+    for (std::size_t j = a; j < a + half; j++) gram[j] = Mat();
     sp[i] = extend(std::move((i % 2 ? vb_ : ub_)[boxes[q]]), g, tau_);
   });
   pfor(std::int64_t(mine.size()), [&](std::int64_t i) { pivot(boxes[mine[i]], sp[2 * i], sp[2 * i + 1]); });
@@ -357,20 +355,22 @@ void Rss::eliminate(Level& lv, const std::vector<int>& boxes) {
   pfor(std::int64_t(rows.size()), [&](std::int64_t i) {
     const Panel& g = pan[rows[i]];
     const int b = near[rows[i]].b, x = near[rows[i]].x;
+    std::vector<std::function<void()>> todo;
     for (std::size_t j = first[i]; j < near.size() && near[j].b == b && near[j].row; j++) {
       const int y = near[j].x;
       if (o.own(x, y) != me) continue;
       const Panel& h = pan[j];
-      if (g.norm * h.norm <= cut) {
-        done[i][1]++;
-        continue;
-      }
-      done[i][0]++;
-      Mat& a = ls.is_near(x, y) ? near_.at(key(Kind::Near, x, y)) : fill_.at(key(Kind::Fill, x, y));
-      if (a.empty()) a = Mat(g.m->rows(), h.m->cols());
-      gemm('N', 'N', -1.0, *g.m, *h.m, 1.0, a);
+      const bool skip = g.norm * h.norm <= cut;
+      done[i][skip]++;
+      if (skip) continue;
+      todo.push_back([&, x, y] {
+        Mat& a = ls.is_near(x, y) ? near_.at(key(Kind::Near, x, y)) : fill_.at(key(Kind::Fill, x, y));
+        if (a.empty()) a = Mat(g.m->rows(), h.m->cols());
+        gemm('N', 'N', -1.0, *g.m, *h.m, 1.0, a);
+      });
       if (c_.opt.trace) log[i].push_back({b, x, y});
     }
+    pdo(n_[b] > kSplit, todo);
   });
   for (const auto& d : done) c_.st.updates += d[0], c_.st.skipped += d[1];
   for (const auto& v : log) trace_.insert(trace_.end(), v.begin(), v.end());

@@ -41,9 +41,9 @@
   uses: [dense.mat]
   tests: [test.rss]
 - id: dense.qr
-  is: thin QR and orthonormal complement from Householder factors
-  doc: [tab:lapack]
-  src: [src/dense.cpp#qr_thin, src/dense.cpp#complement, src/dense.cpp#qr_form]
+  is: thin QR and orthonormal complement from Householder factors (complement in the compact WY form)
+  doc: [tab:lapack, eq:wy]
+  src: [src/dense.cpp#qr_thin, src/dense.cpp#complement]
   uses: [dense.mat]
   tests: [test.dense]
 - id: dense.lu
@@ -60,10 +60,18 @@
   uses: [dense.gemm]
   tests: [test.dense]
 - id: dense.pfor
-  is: parallel loop over tasks, dynamic schedule; the first exception goes to the caller
+  is: parallel loop over tasks; an inner pfor feeds the free threads; the first exception goes on
   doc: [sec:threads]
   src: [src/dense.cpp#pfor]
   tests: [test.dense]
+- id: dense.tiles
+  is: "threads in 1 box: large products, solves and sums run as tiles; the tiles depend on the sizes only"
+  doc: [sec:boxthreads, eq:tiles, tab:boxthreads, tab:chain]
+  src: [src/dense.cpp#parts, src/dense.cpp#gemm, src/dense.cpp#lu_left_lower, src/dense.cpp#lu_right_upper,
+        src/dense.cpp#sum_herm, src/dense.cpp#pdo, src/rss.cpp#kSplit]
+  uses: [dense.pfor, dense.gemm, dense.lu, dense.pack]
+  tests: [test.dense, test.rss, test.bits]
+  val: {task: 2.0e+6 flops, side: 32, box: 64}
 - id: dense.blas_threads
   is: BLAS has 1 thread; the task loop holds all threads
   doc: [sec:threads]
