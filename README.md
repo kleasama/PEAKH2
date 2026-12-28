@@ -76,13 +76,17 @@ ph2::Mat full = s.gather(x);         // small problems
 
 ## Results
 
-4 cores of 1 node, ellipsoid, `k` 10, `eps` 1e-4, `OMP_NUM_THREADS=1`:
+4 cores of 1 virtual machine, ellipsoid, `k` 10, `eps` 1e-4; P processes, t threads:
 
-| N | P | build (s) | LU (s) | solve (s) | residual | largest peak of 1 process (MB) |
-|---:|---:|---:|---:|---:|---:|---:|
-| 32 000 | 1 | 5.7 | 3.4 | 0.11 | 8e-5 | 439 |
-| 128 000 | 4 | 6.6 | 3.4 | 0.16 | 8e-5 | 380 |
-| 512 000 | 4 | 27.9 | 15.8 | 0.94 | 7e-5 | 1355 |
+| N | P | t | build (s) | LU (s) | solve (s) | residual | largest memory of 1 process (MB) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 32 000 | 1 | 1 | 6.7 | 4.1 | 0.14 | 8e-5 | 536 |
+| 32 000 | 1 | 4 | 2.2 | 1.4 | 0.06 | 8e-5 | 517 |
+| 128 000 | 4 | 1 | 8.6 | 5.7 | 0.24 | 9e-5 | 481 |
+| 512 000 | 1 | 4 | 30.3 | 20.6 | 1.23 | 6e-5 | 6098 |
+| 512 000 | 4 | 1 | 29.1 | 16.1 | 0.97 | 6e-5 | 1719 |
+
+Sphere against the Mie series (RWG, CFIE, N = 12 000, `k` 10): far-field error 0.6 %.
 
 No run on more than 1 node exists. The replay model shows the limit of the LU with many processes: section "Scaling".
 

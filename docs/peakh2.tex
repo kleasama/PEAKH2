@@ -1366,7 +1366,7 @@ K3 & $8r\sum_X\sum_Yn_Xn_Y$ & $8\,\nu_B^2rn^2$\\
 \bottomrule
 \end{tabular}
 \end{table}
-$c_1$ is an estimate from the operation counts. The measured time of K1 is that of 115 to $144\,n^3$ flops at the rate of K0, K2 and K3 (\code{ph2_replay}, $N=128\,000$, $t=1$): eigenvalues and LU of small blocks are slower than products. With $\nu_B=10$, $\delta_B=20$ (Table~\ref{tab:lists}) and $k=r=n/2$: K0 $320\,n^3$, K1 $62\,n^3$, K2 $200\,n^3+160\,n^3$, K3 $400\,n^3$. With $n_X\le n_{\max}$ and \eqref{eq:leaves}:
+$c_1$ is an estimate from the operation counts. The measured time of K1 is that of 93 to $134\,n^3$ flops at the rate of K0, K2 and K3 (\code{ph2_replay}, $t=1$): eigenvalues and LU of small blocks are slower than products. With $\nu_B=10$, $\delta_B=20$ (Table~\ref{tab:lists}) and $k=r=n/2$: K0 $320\,n^3$, K1 $62\,n^3$, K2 $200\,n^3+160\,n^3$, K3 $400\,n^3$. With $n_X\le n_{\max}$ and \eqref{eq:leaves}:
 \begin{equation}
 F\le c(\nu,\delta)\,n_{\max}^3\sum_{\ell\le L}2^\ell\le c(\nu,\delta)\,n_{\max}^3\,2^{L+1}<\frac{4c(\nu,\delta)\,n_{\max}^3}{n_\text{leaf}}\,N .
 \label{eq:flops-total}
@@ -1436,7 +1436,7 @@ Task $j$ has the time $T_j$ and the chain $S_j=\sigma_jT_j$. With $t$ threads a 
 \max\Big(\max_jS_j,\ \frac1t\sum_jT_j+\frac12\Big(1-\frac1t\Big)\max_jS_j\Big).
 \label{eq:wave}
 \end{equation}
-Products: $\sigma=\min(1,F/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+26/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. Option \code{entry} sets the time of 1 matrix entry, for example $6\cdot10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
+Products: $\sigma=\min(1,F/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+37/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. Option \code{entry} sets the time of 1 matrix entry, for example $6\cdot10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
 
 %======================================================================================
 \chapter{Data structures}
@@ -1572,7 +1572,7 @@ A coarse level has fewer boxes for each colour than threads. If 1 box is 1 task,
 \begin{table}[H]
 \centering
 \caption{Split of the work of 1 box.}\label{tab:boxthreads}
-\begin{tabular}{@{}lll@{}}
+\begin{tabular}{@{}L{52mm}L{66mm}L{38mm}@{}}
 \toprule
 work & tasks & condition\\
 \midrule
@@ -1607,11 +1607,11 @@ The chain of a task is the longest sequence of its inner tasks that must run in 
 \toprule
 level & $\bar n_B$ & K0 & K1, 1 basis & K1, LU and solves & K2 & K3\\
 \midrule
-4 & 192 & 0.23 & 0.67 & 0.27 & 0.25 & 0.05\\
-5 & 149 & 0.32 & 0.78 & 0.43 & 0.42 & 0.08\\
-6 & 110 & 0.59 & 0.88 & 0.57 & 0.71 & 0.15\\
-7 & 82 & 1.00 & 0.95 & 0.71 & 0.99 & 0.20\\
-8 & 60 & 0.99 & 0.98 & 0.91 & 0.99 & 0.77\\
+4 & 192 & 0.48 & 0.77 & 0.41 & 0.59 & 0.09\\
+5 & 149 & 0.82 & 0.92 & 0.63 & 0.92 & 0.14\\
+6 & 110 & 1.00 & 0.93 & 0.70 & 1.00 & 0.15\\
+7 & 82 & 1.00 & 0.95 & 0.71 & 1.00 & 0.19\\
+8 & 60 & 0.99 & 0.98 & 0.90 & 0.99 & 0.75\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1872,6 +1872,57 @@ first \eqref{eq:first} & error & $5.3\cdot10^{-7}$ & $4.6\cdot10^{-8}$ & $6.8\cd
 \end{table}
 The error follows $\varepsilon$ down to $10^{-12}$. \code{test_rss} checks the first kind with $N=600$ for $10^{-9}$, $10^{-10}$ and $10^{-12}$: error at most $2\,\varepsilon$.
 
+\section{Sphere against the Mie series}
+\label{sec:mie}
+PEC sphere, radius 1\,m, plane wave along $+z$, polarised along $x$, CFIE with $\alpha=0.5$, $\varepsilon=10^{-4}$. The radar cross section $\sigma(\theta)$ is compared with the Mie series on the E-plane ($\varphi=0$) and the H-plane ($\varphi=90^\circ$).
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[name=a,width=96mm,height=66mm,xlabel={$\theta$ ($0^\circ$: forward)},title={$\sigma/\pi a^2$ (dB), $N=12\,000$, $\kappa=10$},grid=major,grid style={gray!25},xmin=0,xmax=180,xtick={0,45,90,135,180},
+ legend pos=north east,legend style={font=\scriptsize,draw=none},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
+\addplot[blue!70!black,thick] coordinates {(0,20.23)(2,20.11)(4,19.73)(6,19.10)(8,18.23)(10,17.11)(12,15.76)(14,14.18)(16,12.32)(18,10.14)(20,7.47)(22,3.96)(24,-1.13)(26,-6.86)(28,-2.82)(30,1.33)(32,3.59)(34,4.64)(36,4.76)(38,4.01)(40,2.25)(42,-0.92)(44,-6.47)(46,-9.89)(48,-3.78)(50,-0.08)(52,1.83)(54,2.60)(56,2.47)(58,1.52)(60,-0.23)(62,-2.56)(64,-4.17)(66,-3.24)(68,-1.18)(70,0.45)(72,1.37)(74,1.63)(76,1.29)(78,0.46)(80,-0.70)(82,-1.77)(84,-2.10)(86,-1.50)(88,-0.51)(90,0.36)(92,0.89)(94,1.04)(96,0.83)(98,0.34)(100,-0.31)(102,-0.88)(104,-1.14)(106,-0.98)(108,-0.53)(110,-0.01)(112,0.41)(114,0.63)(116,0.65)(118,0.47)(120,0.15)(122,-0.21)(124,-0.53)(126,-0.69)(128,-0.66)(130,-0.46)(132,-0.17)(134,0.11)(136,0.33)(138,0.45)(140,0.46)(142,0.38)(144,0.23)(146,0.04)(148,-0.13)(150,-0.26)(152,-0.31)(154,-0.27)(156,-0.18)(158,-0.04)(160,0.09)(162,0.19)(164,0.25)(166,0.26)(168,0.22)(170,0.14)(172,0.03)(174,-0.08)(176,-0.18)(178,-0.24)(180,-0.27)};
+\addplot[orange!90!black,thick] coordinates {(0,20.23)(2,20.08)(4,19.61)(6,18.82)(8,17.69)(10,16.18)(12,14.24)(14,11.85)(16,9.04)(18,6.17)(20,4.31)(22,4.17)(24,4.74)(26,5.10)(28,5.02)(30,4.54)(32,3.80)(34,2.98)(36,2.33)(38,1.97)(40,1.86)(42,1.88)(44,1.89)(46,1.82)(48,1.68)(50,1.49)(52,1.28)(54,1.09)(56,0.92)(58,0.80)(60,0.71)(62,0.67)(64,0.65)(66,0.65)(68,0.64)(70,0.60)(72,0.54)(74,0.44)(76,0.33)(78,0.24)(80,0.19)(82,0.18)(84,0.21)(86,0.24)(88,0.27)(90,0.27)(92,0.23)(94,0.17)(96,0.10)(98,0.04)(100,0.01)(102,0.01)(104,0.04)(106,0.07)(108,0.11)(110,0.12)(112,0.11)(114,0.08)(116,0.04)(118,-0.01)(120,-0.04)(122,-0.05)(124,-0.04)(126,-0.01)(128,0.02)(130,0.05)(132,0.07)(134,0.07)(136,0.06)(138,0.04)(140,0.00)(142,-0.03)(144,-0.06)(146,-0.07)(148,-0.06)(150,-0.04)(152,-0.02)(154,0.01)(156,0.04)(158,0.07)(160,0.08)(162,0.07)(164,0.05)(166,0.01)(168,-0.04)(170,-0.09)(172,-0.14)(174,-0.19)(176,-0.23)(178,-0.26)(180,-0.27)};
+\addplot[black,only marks,mark=o,mark size=1pt,each nth point=3] coordinates {(0,20.27)(2,20.14)(4,19.76)(6,19.13)(8,18.26)(10,17.14)(12,15.79)(14,14.21)(16,12.36)(18,10.19)(20,7.54)(22,4.04)(24,-1.01)(26,-6.62)(28,-2.66)(30,1.45)(32,3.71)(34,4.75)(36,4.86)(38,4.09)(40,2.31)(42,-0.90)(44,-6.57)(46,-9.84)(48,-3.59)(50,0.09)(52,1.98)(54,2.72)(56,2.57)(58,1.60)(60,-0.19)(62,-2.56)(64,-4.17)(66,-3.15)(68,-1.05)(70,0.58)(72,1.49)(74,1.72)(76,1.37)(78,0.50)(80,-0.69)(82,-1.78)(84,-2.08)(86,-1.43)(88,-0.41)(90,0.47)(92,0.99)(94,1.12)(96,0.88)(98,0.36)(100,-0.31)(102,-0.90)(104,-1.15)(106,-0.96)(108,-0.48)(110,0.06)(112,0.47)(114,0.69)(116,0.69)(118,0.49)(120,0.15)(122,-0.23)(124,-0.56)(126,-0.71)(128,-0.67)(130,-0.45)(132,-0.15)(134,0.14)(136,0.36)(138,0.47)(140,0.48)(142,0.38)(144,0.22)(146,0.02)(148,-0.16)(150,-0.28)(152,-0.32)(154,-0.28)(156,-0.16)(158,-0.02)(160,0.12)(162,0.23)(164,0.28)(166,0.29)(168,0.23)(170,0.14)(172,0.02)(174,-0.11)(176,-0.22)(178,-0.29)(180,-0.32)};
+\addplot[black,only marks,mark=o,mark size=1pt,each nth point=3] coordinates {(0,20.27)(2,20.11)(4,19.65)(6,18.86)(8,17.73)(10,16.22)(12,14.29)(14,11.91)(16,9.11)(18,6.25)(20,4.40)(22,4.24)(24,4.80)(26,5.16)(28,5.09)(30,4.62)(32,3.89)(34,3.09)(36,2.43)(38,2.05)(40,1.93)(42,1.93)(44,1.93)(46,1.87)(48,1.74)(50,1.56)(52,1.36)(54,1.16)(56,0.99)(58,0.86)(60,0.77)(62,0.72)(64,0.70)(66,0.70)(68,0.70)(70,0.67)(72,0.60)(74,0.50)(76,0.39)(78,0.30)(80,0.25)(82,0.24)(84,0.27)(86,0.31)(88,0.33)(90,0.32)(92,0.28)(94,0.22)(96,0.15)(98,0.09)(100,0.06)(102,0.06)(104,0.09)(106,0.13)(108,0.16)(110,0.17)(112,0.16)(114,0.12)(116,0.07)(118,0.03)(120,-0.00)(122,-0.01)(124,-0.00)(126,0.03)(128,0.06)(130,0.09)(132,0.11)(134,0.11)(136,0.10)(138,0.07)(140,0.03)(142,-0.01)(144,-0.03)(146,-0.04)(148,-0.04)(150,-0.03)(152,0.00)(154,0.03)(156,0.06)(158,0.08)(160,0.08)(162,0.07)(164,0.04)(166,-0.00)(168,-0.06)(170,-0.12)(172,-0.18)(174,-0.23)(176,-0.28)(178,-0.31)(180,-0.32)};
+\legend{PEAKH2 E-plane,PEAKH2 H-plane,Mie}
+\end{axis}
+\begin{loglogaxis}[at={(a.outer south east)},anchor=outer south west,width=66mm,height=66mm,xlabel={$N$},title={far-field error, $\kappa=3$},grid=major,grid style={gray!25},
+ legend pos=south west,legend style={font=\scriptsize,draw=none},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
+\addplot[blue!70!black,mark=*,thick] coordinates {(750,0.03054)(1470,0.01556)(3000,0.007607)(5880,0.003872)(12000,0.001892)};
+\addplot[black,dashed,domain=750:12000] {16/x};
+\legend{PEAKH2,slope $-1$}
+\end{loglogaxis}
+\end{tikzpicture}
+\caption{Left: radar cross section. Right: relative $\ell_2$ error of the far field on both planes. The flat triangles give the slope $O(h^2)=O(1/N)$.}
+\label{fig:mie}
+\end{figure}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item $N=12\,000$, $\kappa=10$: far-field error 0.61\,\%, residual $7.5\cdot10^{-5}$.
+\item The residual is the backward error times $\norm{\tilde x}/\norm{\tilde b}$, with $\tilde x=D^{-1}x$, $\tilde b=Db$ (Section~\ref{sec:equilibrate}). For the EFIE part $D_{mm}\sim(\kappa/h)^{1/2}$ and $b_m\sim h^2$, so
+\begin{equation}
+\frac{\norm{\tilde x}}{\norm{\tilde b}}\sim\frac{(h/\kappa)^{1/2}}{h^2(\kappa/h)^{1/2}}=\frac1{\kappa h}.
+\label{eq:dense-mesh}
+\end{equation}
+Table~\ref{tab:densemesh} agrees: the ratio is proportional to $1/\kappa$, and the backward error stays below $\varepsilon$. On a mesh much finer than the wavelength use a smaller $\varepsilon$.
+\end{itemize}
+\begin{table}[H]
+\centering
+\caption{Residual and backward error on the sphere, plane wave, $\varepsilon=10^{-4}$.}\label{tab:densemesh}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+$\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm{\tilde x}/\norm{\tilde b}$ & backward error$/\varepsilon$\\
+\midrule
+0.5 & 750 & 3 & 0.38 & 1.16 & 0.32\\
+0.5 & 3\,000 & 3 & 1.14 & 2.25 & 0.51\\
+0.5 & 12\,000 & 3 & 2.55 & 4.47 & 0.57\\
+0.5 & 3\,000 & 1 & 3.89 & 7.93 & 0.49\\
+0.5 & 3\,000 & 10 & 0.29 & 0.70 & 0.42\\
+0 & 750 & 3 & 0.22 & 0.71 & 0.31\\
+0 & 3\,000 & 3 & 0.53 & 0.70 & 0.76\\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{Backward error of the LU}
 \label{sec:backward-check}
 Direct check of \eqref{eq:backward}. $F$ is the exact product of the factors: the inverse of the solution operator, applied to the identity. $E=F-A_{\mathcal H^2}$ with $A_{\mathcal H^2}$ from \code{Solver::apply}. The diagonals are constant here, so $D$ is a multiple of $I$ and changes no ratio of the table.
@@ -1950,39 +2001,71 @@ max/mean & 1.00 & 1.01 & 1.10 & 1.01 & 1.12 & 1.13 & 1.20\\
 Machine: 4 cores of a virtual Xeon, 2.6\,GHz, 1 node, no other load. Ellipsoid \eqref{eq:second}, $\varepsilon=10^{-4}$. The residual (200 rows), $n_0$ and the factor memory are equal for all $P$ and $t$ of 1 problem.
 \begin{table}[H]
 \centering
-\caption{Measured scaling. $N=32\,000$, $\kappa=10$: best of 2 runs; other rows: 1 run. Peak: \code{Mat} data, sum over the processes and largest process.}\label{tab:scaling}
-\begin{tabular}{@{}rrrrrrrrrr@{}}
+\caption{Measured scaling. $\kappa=10$, $t=4$, $N\le128\,000$ and $N=32\,000$, $\kappa=10$: best of 2 or more runs; other rows: 1 run. Peak: \code{Mat} data, sum over the processes and largest process. RSS: largest memory of 1 process as the system reports it.}\label{tab:scaling}
+\begin{tabular}{@{}rrrrrrrrrrr@{}}
 \toprule
- & & & & \multicolumn{3}{c}{time (s)} & \multicolumn{3}{c}{memory (MB)}\\
-\cmidrule(lr){5-7}\cmidrule(lr){8-10}
-$N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum of peaks & largest peak\\
+ & & & & \multicolumn{3}{c}{time (s)} & \multicolumn{4}{c}{memory (MB)}\\
+\cmidrule(lr){5-7}\cmidrule(lr){8-11}
+$N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum of peaks & largest peak & RSS\\
 \midrule
-32\,000 & 10 & 1 & 1 & 5.73 & 3.37 & 0.113 & 338 & 439 & 439\\
- & & 1 & 2 & 3.45 & 2.21 & 0.072 & 338 & 439 & 439\\
- & & 2 & 1 & 3.08 & 1.84 & 0.062 & 338 & 446 & 223\\
- & & 1 & 4 & 1.71 & 1.37 & 0.048 & 338 & 439 & 439\\
- & & 2 & 2 & 2.30 & 1.33 & 0.053 & 338 & 446 & 223\\
- & & 4 & 1 & 2.29 & 1.53 & 0.046 & 338 & 456 & 115\\
+32\,000 & 10 & 1 & 1 & 6.65 & 4.14 & 0.140 & 338 & 439 & 439 & 536\\
+ & & 1 & 2 & 4.39 & 2.60 & 0.082 & 338 & 439 & 439 & 533\\
+ & & 2 & 1 & 4.38 & 2.75 & 0.089 & 338 & 446 & 223 & 283\\
+ & & 1 & 4 & 2.19 & 1.37 & 0.055 & 338 & 439 & 439 & 517\\
+ & & 2 & 2 & 2.35 & 1.48 & 0.061 & 338 & 446 & 223 & 276\\
+ & & 4 & 1 & 2.44 & 1.48 & 0.052 & 338 & 456 & 115 & 155\\
 \midrule
-64\,000 & 10 & 2 & 1 & 5.45 & 3.44 & 0.152 & 649 & 809 & 407\\
-128\,000 & 10 & 1 & 4 & 7.27 & 5.12 & 0.247 & 1241 & 1506 & 1506\\
- & & 2 & 2 & 7.69 & 4.65 & 0.214 & 1241 & 1509 & 758\\
- & & 4 & 1 & 6.60 & 3.43 & 0.163 & 1241 & 1514 & 380\\
-512\,000 & 10 & 1 & 4 & 23.4 & 17.3 & 1.05 & 4600 & 5406 & 5406\\
- & & 4 & 1 & 27.9 & 15.8 & 0.94 & 4600 & 5411 & 1355\\
+128\,000 & 10 & 1 & 1 & 20.3 & 13.4 & 0.68 & 1\,240 & 1\,506 & 1\,506 & 1\,807\\
+ & & 1 & 2 & 15.9 & 10.2 & 0.39 & 1\,240 & 1\,506 & 1\,506 & 1\,775\\
+ & & 2 & 1 & 15.7 & 8.17 & 0.37 & 1\,240 & 1\,509 & 758 & 922\\
+ & & 1 & 4 & 8.39 & 5.64 & 0.25 & 1\,240 & 1\,506 & 1\,506 & 1\,724\\
+ & & 2 & 2 & 8.70 & 5.81 & 0.29 & 1\,240 & 1\,509 & 758 & 920\\
+ & & 4 & 1 & 8.56 & 5.72 & 0.24 & 1\,240 & 1\,514 & 380 & 481\\
 \midrule
-32\,000 & 22 & 1 & 1 & 7.47 & 6.45 & 0.136 & 435 & 581 & 581\\
- & & 1 & 4 & 2.33 & 2.13 & 0.061 & 435 & 581 & 581\\
- & & 4 & 1 & 2.86 & 2.52 & 0.057 & 435 & 600 & 151\\
-128\,000 & 44 & 4 & 1 & 13.7 & 13.7 & 0.213 & 1946 & 2530 & 637\\
+512\,000 & 10 & 1 & 4 & 30.3 & 20.6 & 1.23 & 4\,600 & 5\,406 & 5\,406 & 6\,098\\
+ & & 4 & 1 & 29.1 & 16.1 & 0.97 & 4\,600 & 5\,411 & 1\,355 & 1\,719\\
+\midrule
+32\,000 & 22 & 1 & 1 & 9.37 & 5.89 & 0.155 & 435 & 581 & 581 & 743\\
+ & & 1 & 4 & 3.10 & 2.25 & 0.066 & 435 & 581 & 581 & 682\\
+ & & 4 & 1 & 3.21 & 2.61 & 0.062 & 435 & 600 & 151 & 209\\
+\midrule
+128\,000 & 44 & 1 & 4 & 13.2 & 11.9 & 0.32 & 1\,946 & 2\,495 & 2\,495 & 3\,012\\
+ & & 4 & 1 & 14.1 & 14.5 & 0.26 & 1\,946 & 2\,530 & 637 & 839\\
 \bottomrule
 \end{tabular}
 \end{table}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{loglogaxis}[name=a,width=82mm,height=66mm,xlabel={$N$},title={time (s), $t=4$},grid=major,grid style={gray!25},ymin=0.005,ymax=1e6,
+ legend pos=north east,legend style={font=\scriptsize,draw=none,fill=none},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
+\addplot[blue!70!black,mark=*,thick] coordinates {(4000,0.351)(8000,0.688)(16000,1.296)(32000,2.193)(64000,4.396)(128000,8.392)(256000,15.78)(512000,30.35)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,0.225)(8000,0.439)(16000,0.811)(32000,1.372)(64000,2.83)(128000,5.645)(256000,10.62)(512000,20.58)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4000,0.0079)(8000,0.0151)(16000,0.0283)(32000,0.0554)(64000,0.1167)(128000,0.2508)(256000,0.5403)(512000,1.229)};
+\addplot[black,mark=diamond*,thick] coordinates {(4000,1.462)(8000,11.12)(12000,38.15)};
+\addplot[black,dashed,domain=4000:512000] {4e-5*x};
+\legend{build,LU,1 solve,dense LU,slope 1}
+\end{loglogaxis}
+\begin{loglogaxis}[at={(a.outer south east)},anchor=outer south west,width=82mm,height=66mm,xlabel={$N$},title={memory (MB), $P=1$},grid=major,grid style={gray!25},
+ legend pos=north west,legend style={font=\scriptsize,draw=none,fill=none},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
+\addplot[blue!70!black,mark=*,thick] coordinates {(4000,50.7)(8000,96.8)(16000,180)(32000,337.8)(64000,649.4)(128000,1240)(256000,2361)(512000,4600)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,100.8)(8000,165.9)(16000,285.6)(32000,517.2)(64000,932.1)(128000,1724)(256000,3237)(512000,6098)};
+\addplot[black,dashed,domain=4000:512000] {16e-6*x*x};
+\legend{factors,RSS,dense matrix $16N^2$}
+\end{loglogaxis}
+\end{tikzpicture}
+\caption{Time and memory against $N$. Ellipsoid, $\kappa=10$, $\varepsilon=10^{-4}$.}
+\label{fig:cost}
+\end{figure}
+
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item Limit of the machine: 4 independent copies of the run with $N=32\,000$ need 1.3 times the build time of 1 copy, so about 3.1 is the limit of the speedup of the build. The code gets 2.5 ($P=4$) to 3.3 ($t=4$). The LU time of the 4 copies is the same as for 1 copy; the code gets 2.2 ($P=4$) to 2.5 ($t=4$). 2 runs of the same problem differ by up to 50\,\%.
-\item Weak scaling with 32\,000 unknowns for each process, $P=1,2,4$: build 5.7, 5.4, 6.6\,s; LU 3.4, 3.4, 3.4\,s.
-\item Processes against threads on 4 cores, $N=512\,000$: LU 15.8\,s with $P=4$ and 17.3\,s with $t=4$; build 27.9\,s and 23.4\,s.
-\item Memory: $P=4$ needs 4\,\% more in sum at $N=32\,000$, 0.5\,\% more at $N=128\,000$ and 0.1\,\% more at $N=512\,000$. The largest process has $1/3.8$ to $1/4.0$ of the peak of 1 process. The replicated data \eqref{eq:replicated} and the MPI buffers are not in the table.
+\item The times grow by 86 (build) and 91 (LU) from $N=4000$ to $512\,000$: 128 times more unknowns. The memory of the factors grows by 91.
+\item Speedup on 4 cores, $N=32\,000$: build 2.7 ($P=4$) to 3.0 ($t=4$), LU 2.8 ($P=4$) to 3.0 ($t=4$). 4 independent copies of 1 run need 1.3 times the build time of 1 copy, so 3.1 is the limit for the build.
+\item The machine is virtual. The same run differs by up to 30\,\% between runs and between days.
+\item Weak scaling with 32\,000 unknowns for each process, $P=1,2,4$: build 6.7, 8.6, 8.6\,s; LU 4.1, 5.3, 5.7\,s.
+\item Processes against threads on 4 cores, $N=512\,000$: LU 16.1\,s with $P=4$ and 20.6\,s with $t=4$; build 29.1\,s and 30.3\,s.
+\item The RSS is 1.1 to 1.3 times the peak of the \code{Mat} data for $N\ge32\,000$: programs, MPI buffers, maps and replicated data \eqref{eq:replicated}.
+\item Memory: $P=4$ needs 4\,\% more in sum at $N=32\,000$, 0.5\,\% more at $N=128\,000$ and 0.1\,\% more at $N=512\,000$. The largest process has $1/3.8$ to $1/4.0$ of the peak of 1 process.
 \item Constant number of points per wavelength ($N=32\,000$, $\kappa=22$; $N=128\,000$, $\kappa=44$): $n_0$ grows from 175 to 375 and the memory for each unknown from 13.6 to 15.2\,kB.
 \end{itemize}
 \begin{table}[H]
@@ -2002,6 +2085,30 @@ $10^{-6}$ & 1 & 4 & 58.3 & 3.14 & 0.032 & $3.7\cdot10^{-7}$\\
 \end{table}
 The build needs 97\,\% of the time: about 5\,$\mu$s for each entry. 4 independent copies ($N=2430$) need 1.4 times the time of 1 copy: limit 2.9. The code gets 2.0 ($P=4$) to 2.5 ($t=4$) here and 2.6 to 3.1 for $N=2430$.
 
+\paragraph{Threads in 1 box.}
+Table~\ref{tab:boxspeed} compares 1 task for each box with Section~\ref{sec:boxthreads}. Up to 4 threads the difference is inside the noise. The gain comes from the chain: it is the least time of the loops for any $t$.
+\begin{table}[H]
+\centering
+\caption{LU time (s): 1 task for each box (old) and threads in 1 box (new). The rows with $t=32$ are \textbf{model values} of 1 pair of runs at the same time.}\label{tab:boxspeed}
+\begin{tabular}{@{}lrrrll@{}}
+\toprule
+quantity & $N$ & $\kappa$ & $P\times t$ & old & new\\
+\midrule
+median (range) of 2 runs & 32\,000 & 44 & $1\times1$ & 14.8 (12.8 to 16.7) & 14.1 (13.9 to 14.2)\\
+median (range) of 3 runs & 32\,000 & 44 & $1\times2$ & 8.0 (7.6 to 8.6) & 7.4 (6.7 to 7.5)\\
+median (range) of 4 runs & 32\,000 & 44 & $1\times4$ & 5.2 (4.4 to 5.2) & 4.6 (4.4 to 4.8)\\
+chain of all loops & 128\,000 & 44 & & 1.27 & 0.90\\
+\midrule
+model & 64\,000 & 44 & $1\times32$ & 2.75 & 1.45\\
+model & 64\,000 & 44 & $4\times32$ & 2.39 & 1.05\\
+model & 64\,000 & 44 & $64\times32$ & 2.36 & 1.00\\
+model & 128\,000 & 10 & $1\times32$ & 0.89 & 0.74\\
+model & 128\,000 & 10 & $4\times32$ & 0.51 & 0.36\\
+model & 128\,000 & 10 & $64\times32$ & 0.42 & 0.27\\
+\bottomrule
+\end{tabular}
+\end{table}
+
 The next table is a model, no measurement.
 \begin{table}[H]
 \centering
@@ -2012,19 +2119,19 @@ The next table is a model, no measurement.
 \cmidrule(lr){2-4}\cmidrule(lr){5-8}
 $P$ & 32\,000 & 128\,000 & 512\,000 & 32\,000 & 128\,000 & 512\,000 & 128\,000, $\kappa=44$\\
 \midrule
-4 & 0.98 & 0.99 & 0.99 & 0.79 & 0.87 & 0.92 & 0.70\\
-16 & 0.92 & 0.94 & 0.95 & 0.44 & 0.57 & 0.70 & 0.32\\
-64 & 0.66 & 0.70 & 0.72 & 0.19 & 0.28 & 0.41 & 0.12\\
+4 & 0.98 & 0.99 & 0.99 & 0.79 & 0.87 & 0.92 & 0.71\\
+16 & 0.92 & 0.94 & 0.95 & 0.44 & 0.58 & 0.70 & 0.32\\
+64 & 0.66 & 0.70 & 0.73 & 0.19 & 0.29 & 0.41 & 0.12\\
 256 & 0.43 & 0.59 & 0.64 & 0.06 & 0.12 & 0.21 & 0.04\\
-1024 & 0.27 & 0.40 & 0.55 & 0.02 & 0.04 & 0.08 & \\
+1024 & 0.26 & 0.40 & 0.55 & 0.02 & 0.04 & 0.08 & 0.01\\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item Model against measurement, $N=512\,000$, $P=4$: build 20.6 against 27.9\,s, LU 12.0 against 15.8\,s. The factor 1.3 is the machine limit of the build. For the LU the cause is not known.
+\item Model against measurement, $N=512\,000$, $P=4$: build 21.2 against 29.1\,s, LU 13.4 against 16.1\,s. The model does not contain the memory bandwidth that 4 processes share.
 \item The build scales: its tasks are independent on each level, and a sample moves between the processes of 1 group only.
 \item With RWG entries (6\,$\mu$s) the build efficiency for $N=32\,000$ is 0.94, 0.76, 0.64 for $P=16$, 64, 256.
-\item The LU does not scale in the strong sense. A coarse level has fewer boxes than $P\,n_\text{col}$, and 1 box is 1 task. For $N=128\,000$ the LU time does not go below 0.3\,s, also with $t=32$ threads for each process.
+\item The LU does not scale in the strong sense. A coarse level has fewer boxes than $P\,n_\text{col}$. For $N=128\,000$ the LU time does not go below 0.27\,s, also with $t=32$ (Table~\ref{tab:boxspeed}). The chain of 1 box is the QR and the eigenvalue solver of K1.
 \item Weak scaling of the LU, 32\,000 unknowns for each process: efficiency 1, 0.87, 0.70 for $P=1$, 4, 16. With 8000 unknowns for each process: 0.79, 0.57, 0.41 for $P=4$, 16, 64.
 \end{itemize}
 
@@ -2070,9 +2177,10 @@ pivots & rounding amplified up to $2.5\cdot10^4$ times after the remedy, \eqref{
 fault on 1 process after the checks of the input & ends the MPI job for $P>1$ (Section~\ref{sec:errors}) & none\\
 scaling & $D$ is symmetric. If the rows and the columns need different factors, for example $\Delta A_0\Delta^{-1}$ with $\Delta_{ii}$ between $10^{-3}$ and $10^3$, the error is up to 130\,$\varepsilon$ & scale the matrix before the solver\\
 EFIE & error grows with $\cond_2(A)$ & CFIE on closed bodies; smaller \code{eps}\\
+EFIE, CFIE on a mesh much finer than the wavelength & residual grows as $1/\kappa h$, \eqref{eq:dense-mesh} & smaller \code{eps}\\
 gap split & a leaf can be larger than \code{nleaf} & use it only for close sheets\\
 colours & 15 to 50 rounds for each level & fewer rounds: asynchronous tasks\\
-coarse levels & fewer boxes than $P\,n_\text{col}$; they limit the LU (Table~\ref{tab:replay}) & threads in 1 box; larger leaves\\
+coarse levels & fewer boxes than $P\,n_\text{col}$; they limit the LU (Tables~\ref{tab:replay}, \ref{tab:boxspeed}) & asynchronous tasks; larger leaves\\
 root & 1D column tiles; the panel is serial; each step waits & 2D block-cyclic LU\\
 replicated data & $150\,N$ bytes for each process, \eqref{eq:replicated} & distributed mesh and tree for $N>10^8$\\
 \bottomrule

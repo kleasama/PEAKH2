@@ -2,12 +2,12 @@
 - id: bench.run
   is: "ph2_run: build, factor, solve 1 case; 1 JSON line with times, bytes, ranks and errors"
   src: [bench/run.cpp]
-  doc: [tab:build, tab:accuracy]
+  doc: [tab:build, tab:accuracy, tab:scaling, fig:cost]
   uses: [solver.facade, solver.residual, kernel.point, kernel.rwg]
 - id: bench.replay
   is: "ph2_replay: fits the flop rate on 1 process, prints the model time for P = 1, 2, 4, ..."
   src: [bench/replay.cpp#main]
-  doc: [sec:replay]
+  doc: [sec:replay, tab:replay, tab:boxspeed]
   uses: [par.model]
 - id: bench.show
   is: table of selected keys from the JSON lines of ph2_run
