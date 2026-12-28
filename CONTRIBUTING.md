@@ -22,5 +22,5 @@ Handbook: `docs/peakh2.pdf` (source `docs/peakh2.tex`). Commands: `Makefile`, `C
 
 1. Branch from `main`. 1 commit per step. 1 PR per subject.
 2. Before each push: `make build test graph`. After a change of memory or index code: `make asan`.
-3. PR CI must pass: `linux`, `coverage`, `docs`.
+3. The CI job `check` (`make ci`) must pass. Before a push, run the local gates: `make coverage graph`, `ruff check .`, `make docs`.
 4. Ask the owner first for a change of maths, defaults, elimination order or public API.

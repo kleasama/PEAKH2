@@ -23,6 +23,7 @@ Entry nodes: `solver.facade`, `h2.build`, `rss.factor`, `par.round`.
 | 1 suite | `ctest --test-dir build/release -R '^test_solver' --output-on-failure` |
 | 1 case | `mpirun -n 3 build/release/tests/test_solver <case>` |
 | run | `mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4` |
+| CI | `make ci` (graph, build without PEAKMOM, suites on 2 cores); coverage, lint, RWG, P > 2, PDF: local only |
 | coverage | `make coverage` |
 | lint, graph | `ruff check . && make graph` |
 | handbook | `make docs` |
