@@ -12,4 +12,4 @@ skills: [kg, build-test, handbook, ship]
 | start | `kg` read: `tree.*`, `h2.*`, `rss.*` in scope and their `uses` |
 | done when | error <= 10 eps in `test_solver`; equal bits for each P and t; coverage >= 95 %; handbook and `kg/` updated; ship |
 
-Rules: an absolute threshold is relative to `h2.scale`; entries come from `Context::entries`; keep the order (level, colour, node); each sum runs in ascending node order; no dead code.
+Rules: an absolute threshold is relative to `h2.scale`; entries come from `Context::entries`; the size `|lambda|` selects eigenvectors of a Gram; keep the order (level, colour, node); each sum runs in ascending node order; no dead code.

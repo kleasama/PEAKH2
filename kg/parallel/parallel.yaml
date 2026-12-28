@@ -48,9 +48,10 @@
   doc: [sec:exchange]
   src: [src/h2_build.cpp#MPI_Comm_dup, src/h2_build.cpp#MPI_Comm_free]
 - id: par.errors
-  is: "guarded(comm, f): a fault on 1 of several processes ends the job; CollectiveError goes to the caller"
+  is: "together: wrong input on 1 process throws on all; guarded: a later fault on 1 ends the job"
   doc: [sec:errors, tab:errors]
-  src: [src/comm.cpp#guarded, src/solver.cpp#guarded, src/comm.hpp#CollectiveError, src/root.cpp#CollectiveError]
+  src: [src/comm.cpp#guarded, src/comm.cpp#together, src/solver.cpp#Solver::check, src/h2_build.cpp#Context::set_up,
+        src/comm.hpp#CollectiveError, src/root.cpp#CollectiveError]
   tests: [test.abort, test.root, test.input]
 - id: par.wires
   is: only skeletons, packed Grams, generators and panels travel, never dense products
@@ -90,8 +91,8 @@
   doc: [sec:cost, tab:flops, eq:time, eq:memory]
   uses: [par.round]
 - id: par.model
-  is: "replay model: trace of 1 run, then task and message costs of the rounds for P processes"
-  doc: [sec:replay]
-  src: [bench/replay.cpp#replay, src/rss.hpp#trace_, src/h2.hpp#trace]
+  is: "replay model of build and LU: trace and 1 measured rate per phase, then the clocks of P processes"
+  doc: [sec:replay, tab:replaycost, tab:replay]
+  src: [bench/replay.cpp#replay, bench/replay.cpp#replay_build, src/rss.hpp#trace_, src/h2.hpp#trace]
   uses: [par.round, par.root_lu, par.cost]
   tests: [test.rss]

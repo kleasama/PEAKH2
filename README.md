@@ -47,7 +47,7 @@ Output: 1 JSON line. `python3 scripts/show.py N,P,t_build,t_factor,residual` pri
 | `gap` | 0 | > 0: cut the tree at coordinate gaps (multi-sheet bodies) |
 | `sample` | 1 | scale of the first far-field sample; larger for a sparse far field |
 | `check` | 16 | near and random far columns (each) that test the ID; a box that fails keeps its columns and gets 1.5 x the sample; 0: no test |
-| `equilibrate` | 1 | scale A to D A D, D from the leaf diagonal blocks, for meshes with small and large elements; 0: off |
+| `equilibrate` | 1 | scale A to D A D, D from the near field, for meshes with small and large elements; 0: off |
 | `id` | 20 | ID tolerance = eps / id |
 | `guard` | 2e-5 | smallest pivot ratio (at least 1e-12); weaker directions go to the skeleton |
 | `screen` | 200 | skip updates below eps x scale / screen; 0: never |
@@ -70,12 +70,20 @@ ph2::Mat full = s.gather(x);         // small problems
 | item | rule |
 |---|---|
 | kernel | entries finite; relative noise below `eps` / 20, else the build is slow |
-| error on 1 of several processes | 1 line on `stderr`, then the MPI job ends; on 1 process: exception |
+| wrong input on 1 of several processes | exception on all |
+| later error on 1 of several processes | 1 line on `stderr`, then the MPI job ends; on 1 process: exception |
+| singular matrix | `Stats::root_pivot` below 1e-9 |
 
 ## Results
 
-| topic | table |
-|---|---|
-| accuracy, scaling, memory | see `docs/peakh2.pdf` |
+4 cores of 1 node, ellipsoid, `k` 10, `eps` 1e-4, `OMP_NUM_THREADS=1`:
+
+| N | P | build (s) | LU (s) | solve (s) | residual | largest peak of 1 process (MB) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 32 000 | 1 | 5.7 | 3.4 | 0.11 | 8e-5 | 439 |
+| 128 000 | 4 | 6.6 | 3.4 | 0.16 | 8e-5 | 380 |
+| 512 000 | 4 | 27.9 | 15.8 | 0.94 | 7e-5 | 1355 |
+
+No run on more than 1 node exists. The replay model shows the limit of the LU with many processes: section "Scaling".
 
 Handbook: `docs/peakh2.pdf`. Contributors: `CONTRIBUTING.md`. AI sessions: `CLAUDE.md`.

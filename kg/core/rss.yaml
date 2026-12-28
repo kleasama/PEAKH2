@@ -41,11 +41,11 @@
   src: [src/rss.cpp#Rss::child_block]
   uses: [rss.pad]
 - id: rss.guard
-  is: "small pivot ratio: weak singular directions of A_RR go to the skeleton; 2nd try: all"
-  doc: [sec:guard, eq:guard, eq:guardbound]
+  is: "pivots below guard x max(A_RR, A_BB, s): weak directions go to the skeleton; 2nd try: all"
+  doc: [sec:guard, eq:guard, eq:guardbound, tab:twofields]
   src: [src/rss.cpp#Rss::pivot, src/h2.hpp#guard]
-  uses: [rss.extend, dense.svd]
-  tests: [test.rss]
+  uses: [rss.extend, dense.svd, h2.scale]
+  tests: [test.rss, test.scaling]
   val: {ratio: 2.0e-5, least: 1.0e-12, cut: 2 x guard, amplification: 2.5e+4}
 - id: rss.two_sided
   is: "A_BB in the new coordinates: 1 product per side for all 4 blocks, 16 n^3 flops"

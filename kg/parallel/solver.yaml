@@ -8,7 +8,7 @@
 - id: solver.vector
   is: local vector rows = contiguous tree positions, checked; scatter and gather change to DoF order
   doc: [sec:use, tab:errors]
-  src: [src/solver.cpp#Solver::local, src/solver.cpp#Solver::scatter, src/solver.cpp#Solver::gather,
+  src: [src/solver.cpp#Solver::check, src/solver.cpp#Solver::scatter, src/solver.cpp#Solver::gather,
         src/h2_build.cpp#Context::local_range]
   uses: [conv.numbering, par.partition, par.errors]
   tests: [test.input]

@@ -76,10 +76,10 @@
   src: [tests/test_rss.cpp]
   uses: [test.harness, test.reference]
 - id: test.scaling
-  is: "scaling: rows and columns about 1; zero, tiny or empty diagonal; graded mesh"
-  doc: [tab:tests, eq:maxscaling]
+  is: "scaling: rows and columns about 1; zero, tiny or empty diagonal; tiny diagonal blocks; graded mesh"
+  doc: [tab:tests, eq:maxscaling, tab:twofields]
   src: [tests/test_h2.cpp#scale_makes_each_row_and_column_about_1, tests/test_h2.cpp#product_on_a_graded_mesh,
-        tests/test_rss.cpp#small_elements_of_a_graded_mesh, tests/test_rss.cpp#tiny_diagonal_entry]
+        tests/test_rss.cpp#small_elements_of_a_graded_mesh, tests/test_rss.cpp#tiny_diagonal_entry, tests/test_rss.cpp#tiny_diagonal_blocks]
   uses: [test.harness, test.reference]
 - id: test.id
   is: "test of the ID: columns against an independent rule; first sample of any size; high wave number"
@@ -105,14 +105,15 @@
   src: [tests/test_h2.cpp#memory_of_the_recompression, tests/test_h2.cpp#memory_of_the_build]
   uses: [test.harness, test.reference]
 - id: test.input
-  is: "wrong input throws: options, entries that are not finite, vector sizes, build() that fails"
+  is: "wrong input throws, also on 1 process only: options, points, entries, vectors, failed build()"
   doc: [tab:tests, tab:errors]
   src: [tests/test_h2.cpp#options_are_checked, tests/test_h2.cpp#far_entry_that_is_not_finite,
         tests/test_rss.cpp#entries_that_are_not_finite, tests/test_rss.cpp#vectors_of_a_wrong_size,
+        tests/test_rss.cpp#wrong_input_on_1_process,
         tests/test_rss.cpp#build_that_fails_after_a_good_one]
   uses: [test.harness, test.reference]
 - id: test.abort
-  is: "a fault on 1 of 3 processes ends the job with its message: 2 kernel errors, no std::exception, size"
+  is: "a fault on 1 of 3 processes ends the job with its message: 2 kernel errors, no std::exception"
   doc: [tab:tests, tab:errors]
   src: [tests/test_abort.cpp, tests/solver.cmake]
 - id: test.solver
