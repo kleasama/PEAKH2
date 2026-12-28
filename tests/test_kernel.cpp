@@ -2,12 +2,15 @@
 #include <algorithm>
 #include <map>
 #include <numbers>
+#include <random>
 #include <set>
 
 #include "check.hpp"
 #include "kernel.hpp"
 #ifdef PEAKH2_WITH_PEAKMOM
 #include <peakmom.h>
+
+#include "far_pairs.hpp"
 #endif
 
 using namespace ph2;
@@ -279,12 +282,13 @@ TEST(rwg_reports_a_peakmom_error) {
 }
 
 TEST(efie_is_symmetric) {
-  for (const Mesh& m : {icosphere(2, {1, 0.6, 0.35}), plate(5, 5, 1, 1)}) {
-    const Mat z = full(RwgKernel(m, cplx(2, 0.1), 1));
-    Mat t = z.adjoint();
-    for (std::int64_t i = 0; i < t.size(); i++) t.data()[i] = std::conj(t.data()[i]);
-    CHECK_LE(max_diff(z, t) / max_abs(z), 1e-6);  // PEAKMOM contract
-  }
+  for (const Mesh& m : {icosphere(2, {1, 0.6, 0.35}), plate(5, 5, 1, 1)})
+    for (const cplx k : {cplx(2, 0.1), cplx(2)}) {
+      const Mat z = full(RwgKernel(m, k, 1));
+      Mat t = z.adjoint();
+      for (std::int64_t i = 0; i < t.size(); i++) t.data()[i] = std::conj(t.data()[i]);
+      CHECK_LE(max_diff(z, t) / max_abs(z), 1e-6);  // PEAKMOM contract
+    }
 }
 
 TEST(loop_currents_have_no_charge) {
@@ -309,14 +313,128 @@ TEST(loop_currents_have_no_charge) {
 }
 
 TEST(block_entries_do_not_depend_on_the_request) {
-  const RwgKernel a(icosphere(2, {1, 0.6, 0.35}), 2, 0.5);
+  const RwgKernel a(icosphere(4, {1, 0.6, 0.35}), 4, 0.5);  // near pairs and the 3 rules for far pairs
   const Mat z = full(a);
-  const std::vector<int> r = {17, 3, 99, 3, 50}, c = {64, 0, 17, 118};
-  Mat b(5, 4);
-  b(2, 2) = 7;  // old content must vanish
-  a.block(r, c, b);
-  for (int i = 0; i < 5; i++)
-    for (int j = 0; j < 4; j++) CHECK(b(i, j) == z(r[i], c[j]));
+  const std::vector<int> r = {17, 3, 99, 3, 50, 477}, c = {64, 0, 17, 118, 301, 222, 415, 9, 350, 77, 263};
+  for (int n : {1, 4, 11}) {
+    const std::vector<int> cn(c.begin(), c.begin() + n);
+    Mat b(6, n);
+    b(2, 0) = 7;  // old content must vanish
+    a.block(r, cn, b);
+    for (int i = 0; i < 6; i++)
+      for (int j = 0; j < n; j++) CHECK(b(i, j) == z(r[i], c[j]));
+  }
+}
+
+namespace {
+// Random triangle with the centroid near o, size h, height / longest edge about 1 / thin.
+std::array<double, 9> random_triangle(std::mt19937& g, const V3& o, double h, double thin) {
+  std::uniform_real_distribution<double> u(-1, 1);
+  const auto dir = [&] {
+    V3 d;
+    do d = {u(g), u(g), u(g)};
+    while (len(d) > 1 || len(d) < 0.1);
+    return 1 / len(d) * d;
+  };
+  const V3 e = dir(), f = cross(e, dir()), top = 0.3 * u(g) * h * e + h / (thin * len(f)) * f;
+  const V3 v[3] = {o - 0.5 * h * e, o + 0.5 * h * e, o + top};
+  std::array<double, 9> t;
+  for (int i = 0; i < 9; i++) t[i] = v[i / 3][i % 3];
+  return t;
+}
+struct FarError {
+  double l = 0, nk = 0;  // largest error / largest entry of the block
+  int pairs = 0;
+};
+// Rule q (0: the rule of each pair) against order 32 of PEAKMOM, triangles of size 1 at the centroid distance dist.
+std::map<int, FarError> far_errors(double k, double dist, double thin, int q) {
+  std::mt19937 g(11);
+  std::map<int, FarError> out;
+  for (int s = 0; s < 12; s++) {
+    const auto vt = random_triangle(g, {3, 2, 1}, 1, thin);
+    const TestTri t = test_tri(vt.data());
+    std::array<std::array<double, 9>, kLanes> vs;
+    SourceTris src;
+    for (int i = 0; i < kLanes; i++) {
+      const V3 d = {std::cos(1.7 * i + s), std::sin(1.7 * i + s), std::cos(2.3 * i)};
+      vs[i] = random_triangle(g, V3{3, 2, 1} + dist / len(d) * d, 0.9, thin);
+      set_lane(src, i, test_tri(vs[i].data()));
+    }
+    auto points = far_rule(t, src, k);
+    if (q) points.fill(q);
+    for (int p : {7, 12, 16}) {
+      FarBlock z[2];
+      for (int op : {0, 1}) far_pairs(t, src, k, 1 - op, p, z[op]);
+      for (int i = 0; i < kLanes; i++) {
+        if (points[i] != p) continue;
+        cplx r[2][9];
+        double i4[9], top[2] = {}, err[2] = {};
+        CHECK(peakmom_eval_tested_pair(vt.data(), vs[i].data(), k, 0, PEAKMOM_RWG, PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr,
+                                       nullptr, nullptr, nullptr, nullptr, PEAKMOM_OP_L | PEAKMOM_OP_NK, 32, r[0], nullptr,
+                                       nullptr, r[1], nullptr, i4) == PEAKMOM_OK);
+        for (int op : {0, 1})
+          for (int e = 0; e < 9; e++) {
+            top[op] = std::max(top[op], std::abs(r[op][e]));
+            err[op] = std::max(err[op], std::abs(cplx(z[op].re[e][i], z[op].im[e][i]) - r[op][e]));
+          }
+        FarError& f = out[p];
+        f.l = std::max(f.l, err[0] / top[0]), f.nk = std::max(f.nk, err[1] / top[1]), f.pairs++;
+      }
+    }
+  }
+  return out;
+}
+}  // namespace
+
+TEST(far_pairs_have_the_accuracy_of_peakmom) {
+  for (double thin : {1.2, 5.0}) {
+    const auto a = far_errors(0.9, 4.6, thin, 0), b = far_errors(1.8, 4.6, thin, 0), c = far_errors(1.8, 3.0, thin, 0);
+    CHECK(a.at(7).pairs > 50 && b.at(12).pairs > 50 && c.at(16).pairs > 50);
+    for (const FarError& f : {a.at(7), b.at(12), c.at(16)}) {
+      CHECK_LE(f.l, 1e-6);
+      CHECK_LE(f.nk, 1e-5);
+    }
+  }
+  // Small k d, large distance: each rule has only its rounding error left.
+  for (int q : {7, 12, 16}) {
+    const FarError f = far_errors(0.02, 60, 1.2, q).at(q);
+    CHECK_LE(f.l, 1e-9);
+    CHECK_LE(f.nk, 1e-9);
+  }
+}
+
+TEST(far_rule_leaves_all_other_pairs_to_peakmom) {
+  const double v[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};  // diameter sqrt(2), radius sqrt(5) / 3
+  const TestTri t = test_tri(v);
+  const double d = std::sqrt(2.0), rad = std::sqrt(5.0) / 3, nan = std::nan("");
+  const auto at_gap = [&](double gap, double k) {
+    double w[9];
+    for (int i = 0; i < 9; i++) w[i] = v[i] + (i % 3 == 2 ? gap * d + 2 * rad : 0);
+    SourceTris s;
+    for (int i = 0; i < kLanes; i++) set_lane(s, i, test_tri(i == 5 ? w : v));
+    const auto p = far_rule(t, s, k / d);
+    for (int i = 0; i < kLanes; i++) CHECK(i == 5 || p[i] == 0);  // the same triangle
+    return p[5];
+  };
+  CHECK(at_gap(1.49, 0.5) == 0 && at_gap(1.51, 0.5) == 16 && at_gap(2.99, 1.9) == 16);
+  CHECK(at_gap(3.01, 0.99) == 7 && at_gap(3.01, 1.01) == 12 && at_gap(50, 1.99) == 12);
+  CHECK(at_gap(50, 2.01) == 0 && at_gap(nan, 0.5) == 0 && at_gap(50, nan) == 0);
+}
+
+TEST(blocks_of_far_pairs_against_peakmom_alone) {
+  // The smallest imaginary part of k sends each pair to PEAKMOM and does not change the integrals.
+  const Mesh m = icosphere(4, {1, 0.6, 0.35});
+  for (double alpha : {1.0, 0.0, 0.3}) {
+    const Mat z = full(RwgKernel(m, 4, alpha)), r = full(RwgKernel(m, cplx(4, 1e-300), alpha));
+    double diff = 0;
+    int other = 0;
+    for (std::int64_t i = 0; i < z.size(); i++) {
+      diff = std::max(diff, std::abs(z.data()[i] - r.data()[i]));
+      other += z.data()[i] != r.data()[i];
+    }
+    CHECK_LE(diff / max_abs(r), 1e-7);
+    CHECK(other > z.size() / 4);  // the blocks are in use
+  }
 }
 
 TEST(pec_sphere_against_the_mie_series) {

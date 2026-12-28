@@ -8,7 +8,7 @@ Parallel direct solver for electromagnetic surface integral equations. The matri
 | factor | RS-S LU (recursive strong skeletonisation), colour by colour |
 | solve | forward and backward sweep, many right-hand sides |
 | parallel | MPI + OpenMP, 1 owner per block; equal bits for any process and thread count on 1 CPU type |
-| entries | RWG functions on perfect conductors (no dielectrics): EFIE, MFIE, CFIE; integrals from the library [PEAKMOM](https://github.com/kleasama/peakmom). Or synthetic point kernels, or your own matrix |
+| entries | RWG functions on perfect conductors (no dielectrics): EFIE, MFIE, CFIE; integrals from the library [PEAKMOM](https://github.com/kleasama/peakmom), far triangle pairs in SIMD blocks of 8. Or synthetic point kernels, or your own matrix |
 
 ## Build
 

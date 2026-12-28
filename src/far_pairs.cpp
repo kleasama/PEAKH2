@@ -1,0 +1,152 @@
+#include "far_pairs.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <vector>
+
+namespace ph2 {
+
+namespace {
+struct Vec {
+  Lanes x, y, z;
+};
+Vec vec(const double* v) { return {v[0], v[1], v[2]}; }
+Vec vec(const Lanes* v) { return {v[0], v[1], v[2]}; }
+Vec operator+(const Vec& a, const Vec& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+Vec operator-(const Vec& a, const Vec& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+Vec operator*(const Lanes& s, const Vec& a) { return {s * a.x, s * a.y, s * a.z}; }
+void add(Vec& s, const Lanes& w, const Vec& a) { s.x += w * a.x, s.y += w * a.y, s.z += w * a.z; }
+Lanes dot(const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec cross(const Vec& a, const Vec& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+
+// 0 <= x < 1e6: x = q pi/2 + r, |r| <= pi/4; pi/2 in 3 parts, polynomials of fdlibm.
+void sincos(const Lanes& x, Lanes& s, Lanes& c) {
+  const Lanes n = round(x * (2 / std::numbers::pi)), q = n - 4.0 * floor(0.25 * n);
+  const Lanes r = ((x - n * 1.57079632673412561417e+00) - n * 6.07710050630396597660e-11) - n * 2.02226624879595063154e-21;
+  const Lanes z = r * r;
+  const Lanes sr = r + r * z * (-1.66666666666666324348e-01 + z * (8.33333333332248946124e-03 + z * (-1.98412698298579493134e-04 +
+                   z * (2.75573137070700676789e-06 + z * (-2.50507602534068634195e-08 + z * 1.58969099521155010221e-10)))));
+  const Lanes cr = 1.0 - 0.5 * z + z * z * (4.16666666666666019037e-02 + z * (-1.38888888888741095749e-03 +
+                   z * (2.48015872894767294178e-05 + z * (-2.75573143513906633035e-07 + z * (2.08757232129817482790e-09 -
+                   z * 1.13596475577881948265e-11)))));
+  s = sr, c = cr;
+  where(q == 1.0 || q == 3.0, s) = cr;
+  where(q == 1.0 || q == 3.0, c) = sr;
+  where(q >= 2.0, s) = -s;
+  where(q == 1.0 || q == 2.0, c) = -c;
+}
+
+// Symmetric triangle rules: 3 barycentric coordinates and the weight; the weights have the sum 1.
+constexpr int kMaxPoints = 16;
+using Rule = std::vector<std::array<double, 4>>;
+void orbit3(Rule& r, double w, double b) {
+  const double a = 1 - 2 * b;
+  r.insert(r.end(), {{a, b, b, w}, {b, a, b, w}, {b, b, a, w}});
+}
+void orbit6(Rule& r, double w, double a, double b, double c) {
+  r.insert(r.end(), {{a, b, c, w}, {b, c, a, w}, {c, a, b, w}, {a, c, b, w}, {c, b, a, w}, {b, a, c, w}});
+}
+const Rule& rule(int points) {
+  static const std::array<Rule, 3> all = [] {
+    std::array<Rule, 3> r;
+    const double s = std::sqrt(15.0);
+    r[0].push_back({1. / 3, 1. / 3, 1. / 3, 9. / 40});  // degree 5
+    orbit3(r[0], (155 - s) / 1200, (6 - s) / 21);
+    orbit3(r[0], (155 + s) / 1200, (6 + s) / 21);
+    orbit3(r[1], 0.116786275726379, 0.249286745170910);  // degree 6
+    orbit3(r[1], 0.050844906370207, 0.063089014491502);
+    orbit6(r[1], 0.082851075618374, 0.053145049844817, 0.310352451033784, 0.636502499121399);
+    r[2].push_back({1. / 3, 1. / 3, 1. / 3, 0.144315607677787});  // degree 8
+    orbit3(r[2], 0.095091634267285, 0.459292588292723);
+    orbit3(r[2], 0.103217370534718, 0.170569307751760);
+    orbit3(r[2], 0.032458497623198, 0.050547228317031);
+    orbit6(r[2], 0.027230314174435, 0.008394777409958, 0.263112829634638, 0.728492392955404);
+    return r;
+  }();
+  return all[points == 7 ? 0 : points == 12 ? 1 : 2];
+}
+}  // namespace
+
+TestTri test_tri(const double* v) {
+  TestTri t;
+  double e[3][3];
+  t.diam = t.rad = 0;
+  for (int c = 0; c < 3; c++) t.c[c] = (v[c] + v[3 + c] + v[6 + c]) / 3;
+  for (int a = 0; a < 3; a++) {
+    for (int c = 0; c < 3; c++) t.p[a][c] = v[3 * a + c] - t.c[c], e[a][c] = v[3 * ((a + 2) % 3) + c] - v[3 * ((a + 1) % 3) + c];
+    t.len[a] = std::hypot(e[a][0], e[a][1], e[a][2]);
+    t.diam = std::max(t.diam, t.len[a]), t.rad = std::max(t.rad, std::hypot(t.p[a][0], t.p[a][1], t.p[a][2]));
+  }
+  for (int c = 0; c < 3; c++) t.n[c] = e[0][(c + 1) % 3] * e[1][(c + 2) % 3] - e[0][(c + 2) % 3] * e[1][(c + 1) % 3];
+  const double a2 = std::hypot(t.n[0], t.n[1], t.n[2]);
+  for (double& x : t.n) x /= a2;
+  return t;
+}
+
+void set_lane(SourceTris& s, int lane, const TestTri& t) {
+  for (int c = 0; c < 3; c++) {
+    s.c[c][lane] = t.c[c], s.len[c][lane] = t.len[c];
+    for (int a = 0; a < 3; a++) s.p[a][c][lane] = t.p[a][c];
+  }
+  s.diam[lane] = t.diam, s.rad[lane] = t.rad;
+}
+
+std::array<int, kLanes> far_rule(const TestTri& t, const SourceTris& s, double k) {
+  const Vec e = vec(t.c) - vec(s.c);
+  const Lanes d = max(Lanes(t.diam), s.diam), gap = (sqrt(dot(e, e)) - t.rad - s.rad) / d, kd = k * d;
+  std::array<int, kLanes> out;
+  for (int i = 0; i < kLanes; i++) {
+    const bool far = gap[i] >= 1.5 && kd[i] <= 2;  // false for NaN
+    out[i] = !far ? 0 : gap[i] < 3 ? 16 : kd[i] > 1 ? 12 : 7;
+  }
+  return out;
+}
+
+void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, int points, FarBlock& out) {
+  const Rule& ru = rule(points);
+  const Vec d = vec(t.c) - vec(s.c), n = vec(t.n), sp[3] = {vec(s.p[0]), vec(s.p[1]), vec(s.p[2])};
+  Vec y[kMaxPoints];
+  for (int j = 0; j < points; j++) y[j] = ru[j][0] * sp[0] + ru[j][1] * sp[1] + ru[j][2] * sp[2];
+  // Moments over both triangles of g and of h = (ikR - 1) g / R^2, grad g = h (x - y); [0]: real, [1]: imaginary part.
+  const Lanes o(0.0);
+  const Vec v0 = {o, o, o};
+  Lanes a0[2] = {o, o}, a3[2] = {o, o}, b0[2] = {o, o};
+  Vec a1[2] = {v0, v0}, a2[2] = {v0, v0}, b1[2] = {v0, v0}, b2[2] = {v0, v0}, b3[2] = {v0, v0};
+  for (int i = 0; i < points; i++) {
+    const Vec x = ru[i][0] * vec(t.p[0]) + ru[i][1] * vec(t.p[1]) + ru[i][2] * vec(t.p[2]), z = d + x, nx = cross(n, x);
+    Lanes g[2] = {o, o}, h[2] = {o, o};
+    Vec gy[2] = {v0, v0}, hy[2] = {v0, v0};
+    for (int j = 0; j < points; j++) {
+      const Vec e = z - y[j];
+      const Lanes r2 = dot(e, e), ri = 1.0 / sqrt(r2), ph = k * (r2 * ri), w = ru[j][3] * ri, v = ri * ri;
+      Lanes sn, cs;
+      sincos(ph, sn, cs);
+      const Lanes gr = w * cs, gi = w * sn, hr = -v * (gr + ph * gi), hi = v * (ph * gr - gi);
+      g[0] += gr, g[1] += gi, h[0] += hr, h[1] += hi;
+      add(gy[0], gr, y[j]), add(gy[1], gi, y[j]), add(hy[0], hr, y[j]), add(hy[1], hi, y[j]);
+    }
+    const Lanes w(ru[i][3]);
+    for (int q = 0; q < 2; q++) {
+      a0[q] += w * g[q], add(a1[q], w, gy[q]), add(a2[q], w * g[q], x), a3[q] += w * dot(x, gy[q]);
+      const Vec p = cross(z, hy[q]), e = h[q] * z - hy[q];
+      b0[q] += w * dot(nx, p), add(b1[q], w, p), add(b2[q], w, cross(e, nx)), add(b3[q], w, e);
+    }
+  }
+  for (int a = 0; a < 3; a++) {
+    const Vec pa = vec(t.p[a]), na = cross(n, pa);
+    for (int b = 0; b < 3; b++) {
+      const Lanes f = t.len[a] / (16 * std::numbers::pi) * s.len[b], pp = dot(pa, sp[b]) - 4 / (k * k);
+      const Vec m = cross(na, sp[b]);
+      Lanes l[2], nk[2];
+      for (int q = 0; q < 2; q++) {
+        l[q] = a3[q] - dot(pa, a1[q]) - dot(sp[b], a2[q]) + pp * a0[q];
+        nk[q] = b0[q] - dot(na, b1[q]) + dot(sp[b], b2[q]) - dot(m, b3[q]);
+      }
+      out.re[a + 3 * b] = f * (alpha * k * l[1] + (1 - alpha) * nk[0]);  // L has the factor -ik
+      out.im[a + 3 * b] = f * ((1 - alpha) * nk[1] - alpha * k * l[0]);
+    }
+  }
+}
+
+}  // namespace ph2
