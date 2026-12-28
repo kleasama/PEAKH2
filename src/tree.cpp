@@ -1,0 +1,184 @@
+#include "tree.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <stdexcept>
+
+namespace ph2 {
+
+double diam(const Box3& a) {
+  double s = 0;
+  for (int c = 0; c < 3; c++) s += (a.hi[c] - a.lo[c]) * (a.hi[c] - a.lo[c]);
+  return std::sqrt(s);
+}
+double dist(const Box3& a, const Box3& b) {
+  double s = 0;
+  for (int c = 0; c < 3; c++) {
+    const double d = std::max({0.0, a.lo[c] - b.hi[c], b.lo[c] - a.hi[c]});
+    s += d * d;
+  }
+  return std::sqrt(s);
+}
+bool admissible(const Box3& a, const Box3& b, double eta) {
+  const double d = dist(a, b);
+  return d > 0 && std::max(diam(a), diam(b)) <= eta * d;
+}
+int level_of(int node) {
+  int l = 0;
+  while (node >>= 1) l++;
+  return l;
+}
+
+Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
+  Tree t;
+  t.n = std::int64_t(x.size() / 3);
+  if (t.n < 1 || opt.nleaf < 1) throw std::invalid_argument("build_tree: empty input");
+  while (((t.n - 1) >> t.depth) + 1 > opt.nleaf) t.depth++;
+  t.perm.resize(t.n);
+  std::iota(t.perm.begin(), t.perm.end(), 0);
+  t.beg.assign(t.nodes(), 0);
+  t.end.assign(t.nodes(), 0);
+  t.box.assign(t.nodes(), Box3{});
+  t.end[1] = int(t.n);
+  for (int i = 1; i < t.nodes(); i++) {
+    int* p = t.perm.data() + t.beg[i];
+    const int n = t.size(i);
+    Box3 b{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}};
+    for (int k = 0; k < n; k++)
+      for (int c = 0; c < 3; c++) {
+        b.lo[c] = std::min(b.lo[c], x[3 * std::size_t(p[k]) + c]);
+        b.hi[c] = std::max(b.hi[c], x[3 * std::size_t(p[k]) + c]);
+      }
+    t.box[i] = b;
+    int ax = 0;
+    for (int c = 1; c < 3; c++)
+      if (b.hi[c] - b.lo[c] > b.hi[ax] - b.lo[ax]) ax = c;
+    // Strict total order (coordinate, DoF number): the tree is unique.
+    std::sort(p, p + n, [&](int u, int v) {
+      const double a = x[3 * std::size_t(u) + ax], c = x[3 * std::size_t(v) + ax];
+      return a < c || (a == c && u < v);
+    });
+    if (i >= t.first(t.depth)) continue;
+    int m = n / 2;
+    if (opt.gap > 0) {
+      double g = opt.gap * (b.hi[ax] - b.lo[ax]);
+      for (int k = std::max(1, 3 * n / 8); k <= 5 * n / 8 && k < n; k++) {
+        const double d = x[3 * std::size_t(p[k]) + ax] - x[3 * std::size_t(p[k - 1]) + ax];
+        if (d > g) g = d, m = k;
+      }
+    }
+    t.beg[2 * i] = t.beg[i];
+    t.end[2 * i] = t.beg[2 * i + 1] = t.beg[i] + m;
+    t.end[2 * i + 1] = t.end[i];
+  }
+  return t;
+}
+
+namespace {
+// Dual tree traversal: each inadmissible pair goes to near and, above the leaves, to its 4 child pairs.
+void traverse(const Tree& t, Lists& l, int s, int r) {
+  if (admissible(t.box[s], t.box[r], l.eta)) {
+    l.far[s].push_back(r);
+    return;
+  }
+  l.near[s].push_back(r);
+  if (s >= t.first(t.depth)) return;
+  for (int a = 0; a < 2; a++)
+    for (int b = 0; b < 2; b++) traverse(t, l, 2 * s + a, 2 * r + b);
+}
+}  // namespace
+
+bool Lists::is_near(int s, int t) const {
+  return std::binary_search(near[s].begin(), near[s].end(), t);
+}
+
+Lists build_lists(const Tree& t, double eta) {
+  Lists l;
+  l.eta = eta;
+  l.near.resize(t.nodes());
+  l.far.resize(t.nodes());
+  l.ring.resize(t.nodes());
+  traverse(t, l, 1, 1);
+  l.top = t.depth + 1;
+  std::vector<int> seen(t.nodes(), 0);
+  for (int i = t.nodes() - 1; i >= 1; i--) {
+    std::sort(l.near[i].begin(), l.near[i].end());
+    std::sort(l.far[i].begin(), l.far[i].end());
+    if (!l.far[i].empty()) l.top = std::min(l.top, level_of(i));
+  }
+  for (int i = 1; i < t.nodes(); i++) {
+    for (int z : l.near[i]) seen[z] = i;
+    for (int z : l.near[i])
+      for (int y : l.near[z])
+        if (seen[y] != i) seen[y] = i, l.ring[i].push_back(y);
+    std::sort(l.ring[i].begin(), l.ring[i].end());
+  }
+  return l;
+}
+
+std::vector<std::vector<int>> colour_level(const Tree& t, const Lists& l, int level) {
+  std::vector<std::vector<int>> cls;
+  std::vector<int> col(t.count(level), -1), used;
+  const int f = t.first(level);
+  for (int b = f; b < 2 * f; b++) {
+    used.assign(cls.size() + 1, 0);
+    for (const auto* v : {&l.near[b], &l.ring[b]})
+      for (int y : *v)
+        if (col[y - f] >= 0) used[col[y - f]] = 1;
+    const int c = int(std::find(used.begin(), used.end(), 0) - used.begin());
+    if (c == int(cls.size())) cls.emplace_back();
+    cls[c].push_back(b);
+    col[b - f] = c;
+  }
+  return cls;
+}
+
+std::vector<int> bit_reversed(int n, int count) {
+  std::vector<int> out;
+  int bits = 0;
+  while ((1 << bits) < n) bits++;
+  count = std::min(count, n);
+  out.reserve(count);
+  for (int i = 0; int(out.size()) < count; i++) {
+    int r = 0;
+    for (int b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
+    if (r < n) out.push_back(r);
+  }
+  return out;
+}
+
+namespace {
+void sample_group(const Tree& t, const std::vector<int>& g, int want, std::vector<int>& out) {
+  std::int64_t total = 0;
+  for (int c : g) total += t.size(c);
+  int left = int(std::min<std::int64_t>(want, total));
+  // Even share; small clusters give all they have and pass the rest on.
+  std::vector<int> take(g.size(), 0);
+  while (left > 0) {
+    int open = 0;
+    for (std::size_t k = 0; k < g.size(); k++) open += take[k] < t.size(g[k]);
+    const int share = std::max(1, left / open);
+    for (std::size_t k = 0; k < g.size() && left > 0; k++) {
+      const int a = std::min({share, t.size(g[k]) - take[k], left});
+      take[k] += a;
+      left -= a;
+    }
+  }
+  for (std::size_t k = 0; k < g.size(); k++)
+    for (int p : bit_reversed(t.size(g[k]), take[k])) out.push_back(t.beg[g[k]] + p);
+}
+}  // namespace
+
+std::vector<int> far_sample(const Tree& t, const Lists& l, int node, int count) {
+  std::vector<int> upper, out;
+  for (int a = node >> 1; a >= 1; a >>= 1) upper.insert(upper.end(), l.far[a].begin(), l.far[a].end());
+  const auto& same = l.far[node];
+  // Half of the sample from the own list, half from the far field of the ancestors.
+  const int a = upper.empty() ? count : same.empty() ? 0 : count / 2;
+  sample_group(t, same, a, out);
+  sample_group(t, upper, count - a, out);
+  return out;
+}
+
+}  // namespace ph2

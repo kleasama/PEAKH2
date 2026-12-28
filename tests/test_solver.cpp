@@ -1,0 +1,60 @@
+// Contract of the solver: accuracy against dense LU, and equal bits for any process and thread count.
+#include "check.hpp"
+#include "solver.hpp"
+
+using namespace ph2;
+
+namespace {
+Mat rhs(int n, int nr) {
+  Mat b(n, nr);
+  for (int j = 0; j < nr; j++)
+    for (int i = 0; i < n; i++) b(i, j) = std::polar(1.0 + 0.1 * j, 0.7 * i * (j + 1));
+  return b;
+}
+Mat dense_solve(const Kernel& a, const Mat& b) {
+  std::vector<int> all(a.size()), ip;
+  for (int i = 0; i < a.size(); i++) all[i] = i;
+  Mat f(a.size(), a.size()), x = b;
+  a.block(all, all, f);
+  lu(f, ip);
+  lu_solve(f, ip, x);
+  return x;
+}
+double diff(const Mat& a, const Mat& b) {
+  Mat d = a;
+  for (std::int64_t i = 0; i < d.size(); i++) d.data()[i] -= b.data()[i];
+  return d.norm() / b.norm();
+}
+double error(const Kernel& a, const Options& o, MPI_Comm c = MPI_COMM_WORLD) {
+  Solver s(a, o, c);
+  s.build();
+  s.factor();
+  const Mat b = rhs(a.size(), 2);
+  return diff(s.gather(s.solve(s.scatter(b))), dense_solve(a, b));
+}
+}  // namespace
+
+TEST(error_follows_the_tolerance) {
+  const PointKernel a(ellipsoid(1500, {1, 0.6, 0.35}), 5);
+  for (double eps : {1e-3, 1e-5, 1e-7}) {
+    Options o;
+    o.eps = eps, o.nleaf = 32;
+    CHECK_LE(error(a, o), 10 * eps);
+  }
+}
+
+TEST(same_bits_as_one_process) {
+  const PointKernel a(ellipsoid(1500, {1, 0.6, 0.35}), 5);
+  Options o;
+  o.nleaf = 32;
+  const Mat b = rhs(a.size(), 1);
+  Mat x[2];
+  int i = 0;
+  for (MPI_Comm c : {MPI_COMM_WORLD, MPI_COMM_SELF}) {
+    Solver s(a, o, c);
+    s.build();
+    s.factor();
+    x[i++] = s.gather(s.solve(s.scatter(b)));
+  }
+  CHECK(diff(x[0], x[1]) == 0);
+}

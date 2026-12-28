@@ -1,0 +1,54 @@
+// Cluster tree (rank-median split), dual tree traversal lists, distance-2 colours.
+// Nodes use heap numbers: root 1, children 2i and 2i+1, level l = nodes [2^l, 2^(l+1)).
+#pragma once
+#include <cstdint>
+#include <vector>
+
+namespace ph2 {
+
+struct Box3 {
+  double lo[3], hi[3];
+};
+double diam(const Box3& a);
+double dist(const Box3& a, const Box3& b);
+
+struct TreeOptions {
+  int nleaf = 64;
+  double gap = 0;  // > 0: cut at a coordinate gap above gap * side in the middle 25 % (multi-sheet bodies)
+};
+
+struct Tree {
+  std::int64_t n = 0;
+  int depth = 0;                  // leaf level L
+  std::vector<int> perm;          // tree position -> DoF
+  std::vector<int> beg, end;      // DoF range of a node (tree positions)
+  std::vector<Box3> box;
+  int first(int level) const { return 1 << level; }
+  int count(int level) const { return 1 << level; }
+  int nodes() const { return 2 << depth; }
+  int size(int t) const { return end[t] - beg[t]; }
+};
+int level_of(int node);
+
+// points: 3 x n coordinates.  The order is a pure function of the coordinates and the DoF numbers.
+Tree build_tree(const std::vector<double>& points, const TreeOptions& opt);
+
+struct Lists {
+  double eta = 1;
+  std::vector<std::vector<int>> near, far, ring;  // N (with the node itself), I, D2; sorted
+  int top = 0;             // coarsest level with a far pair; depth + 1 if there is none
+  bool is_near(int s, int t) const;
+};
+bool admissible(const Box3& a, const Box3& b, double eta);
+Lists build_lists(const Tree& t, double eta);
+
+// Greedy colours of the squared neighbour graph, in node order: classes[c] = nodes of colour c.
+std::vector<std::vector<int>> colour_level(const Tree& t, const Lists& l, int level);
+
+// Local positions 0..n-1 in bit-reversed order (positions >= n are skipped).
+std::vector<int> bit_reversed(int n, int count);
+
+// Far-field sample of a node: tree positions, dense near the node, bit-reversed inside each far cluster.
+std::vector<int> far_sample(const Tree& t, const Lists& l, int node, int count);
+
+}  // namespace ph2

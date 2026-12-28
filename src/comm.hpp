@@ -1,0 +1,60 @@
+// Ownership map and the one exchange primitive of the solver.
+#pragma once
+#include <mpi.h>
+
+#include <cstdint>
+#include <functional>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "dense.hpp"
+#include "tree.hpp"
+
+namespace ph2 {
+
+// Owner of box rows and blocks.  Level >= cut: the process of the cut-level ancestor of the row box.
+// Level < cut: the blocks of row x go round robin to the processes below x (its group).
+struct Owner {
+  int procs = 1, cut = 0;
+  std::vector<int> cut_rank;  // process of each cut-level box, ascending
+  int own(int x, int y) const;
+  int home(int x) const { return own(x, x); }
+  std::pair<int, int> group(int x) const;  // first and last process
+  bool in_group(int rank, int x) const;
+};
+Owner build_owner(const Tree& t, const Lists& l, int procs);
+
+enum class Kind : std::uint64_t {
+  Near, Fill, Coup, GramR, GramC, Tr, Us, Gs, Tc, Vs, Hs, G, H, SkelU, SkelV, Chunk, WorkU, WorkV, Vec, Aux
+};
+std::uint64_t key(Kind k, int x, int y = 0);
+
+using BlockMap = std::unordered_map<std::uint64_t, Mat>;
+
+struct CommStats {
+  std::int64_t bytes = 0, messages = 0, rounds = 0;
+  double seconds = 0;
+};
+
+// A set of block copies.  Each process adds the same items (or at least all items it sends or
+// receives); own copies are dropped.  run() sends 1 packed message per destination.
+class Exchange {
+ public:
+  explicit Exchange(MPI_Comm c);
+  void add(std::uint64_t k, int src, int dst);
+  void run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap& into, CommStats& st);
+
+ private:
+  MPI_Comm comm_;
+  int rank_ = 0, size_ = 1;
+  std::vector<std::pair<int, std::uint64_t>> out_, in_;
+};
+
+Mat pack_ints(const std::vector<int>& v);
+std::vector<int> unpack_ints(const Mat& m);
+
+// Element-wise maximum over the processes: shares per-node integers (unset entries are -1 or 0).
+void share_max(MPI_Comm c, std::vector<int>& v);
+
+}  // namespace ph2

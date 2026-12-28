@@ -1,0 +1,27 @@
+# ph2_test(<file> [PROCS 1 3 ...] [THREADS n]): 1 program, 1 ctest entry per process count.
+function(ph2_test name)
+  cmake_parse_arguments(T "" "THREADS" "PROCS" ${ARGN})
+  if(NOT T_PROCS)
+    set(T_PROCS 1)
+  endif()
+  if(NOT T_THREADS)
+    set(T_THREADS 1)
+  endif()
+  if(NOT TARGET ${name})
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE peakh2)
+    target_compile_options(${name} PRIVATE -Wall -Wextra)
+  endif()
+  foreach(p ${T_PROCS})
+    set(id ${name}.p${p}t${T_THREADS})
+    add_test(NAME ${id} COMMAND ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG} ${p} $<TARGET_FILE:${name}>)
+    math(EXPR cores "${p} * ${T_THREADS}")
+    set_tests_properties(${id} PROPERTIES PROCESSORS ${cores} TIMEOUT 300 ENVIRONMENT
+      "OMP_NUM_THREADS=${T_THREADS};OPENBLAS_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1;OMPI_MCA_rmaps_base_oversubscribe=1;OMPI_MCA_hwloc_base_binding_policy=none")
+  endforeach()
+endfunction()
+set(PEAKH2_MPIEXEC_FLAGS "" CACHE STRING "Extra mpiexec options")
+
+# The solver suite is the contract; the unit suites are in the files below.
+ph2_test(test_solver PROCS 1 2 3 5)
+ph2_test(test_solver PROCS 1 2 THREADS 2)
