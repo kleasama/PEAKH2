@@ -1,0 +1,88 @@
+// Dense column-major complex matrix with a byte account, and the BLAS/LAPACK calls of the solver.
+#pragma once
+#include <complex>
+#include <cstdint>
+#include <functional>
+#include <stdexcept>
+#include <vector>
+
+namespace ph2 {
+
+using cplx = std::complex<double>;
+
+namespace mem {
+std::int64_t current();
+std::int64_t peak();
+void reset_peak();
+}  // namespace mem
+
+class Mat {
+ public:
+  Mat() = default;
+  Mat(int m, int n, bool zero = true);
+  Mat(const Mat& o);
+  Mat(Mat&& o) noexcept { swap(o); }
+  Mat& operator=(Mat o) noexcept { swap(o); return *this; }
+  ~Mat();
+  int rows() const { return m_; }
+  int cols() const { return n_; }
+  std::int64_t size() const { return std::int64_t(m_) * n_; }
+  bool empty() const { return size() == 0; }
+  cplx* data() { return p_; }
+  const cplx* data() const { return p_; }
+  cplx* col(int j) { return p_ + std::int64_t(m_) * j; }
+  const cplx* col(int j) const { return p_ + std::int64_t(m_) * j; }
+  cplx& operator()(int i, int j) { return col(j)[i]; }
+  const cplx& operator()(int i, int j) const { return col(j)[i]; }
+
+  static Mat identity(int n);
+  Mat block(int i, int j, int m, int n) const;            // copy
+  void set(int i, int j, const Mat& b);                   // *this(i.., j..) = b
+  void add(int i, int j, const Mat& b);                   // *this(i.., j..) += b
+  Mat adjoint() const;
+  double norm() const;                                    // Frobenius
+
+ private:
+  void swap(Mat& o) noexcept;
+  int m_ = 0, n_ = 0;
+  cplx* p_ = nullptr;
+};
+
+Mat hcat(const Mat& a, const Mat& b);
+Mat vcat(const Mat& a, const Mat& b);
+
+// c = alpha op(a) op(b) + beta c;  op: 'N' or 'C'.
+void gemm(char ta, char tb, cplx alpha, const Mat& a, const Mat& b, cplx beta, Mat& c);
+Mat mul(const Mat& a, const Mat& b, char ta = 'N', char tb = 'N');
+
+// Row interpolative decomposition a ~= p a(piv, :), |R_ii| > tol |R_00|.
+struct RowId {
+  std::vector<int> piv;
+  Mat p;
+};
+RowId row_id(const Mat& a, double tol);
+
+// Hermitian eigen-decomposition a = w diag(lam) w^H, lam ascending.
+void herm_eig(const Mat& a, std::vector<double>& lam, Mat& w);
+
+// Thin QR a = q r (rows >= cols).
+void qr_thin(const Mat& a, Mat& q, Mat& r);
+
+// Orthonormal complement (n x (n - k)) of the span of q (n x k, orthonormal columns).
+Mat complement(const Mat& q);
+
+// In-place LU with partial pivoting; false if a pivot is exactly 0.
+bool lu(Mat& a, std::vector<int>& ipiv);
+void lu_solve(const Mat& f, const std::vector<int>& ipiv, Mat& b);
+// b = L^-1 P b (unit lower) and b = b U^-1 of a square LU factor.
+void lu_left_lower(const Mat& f, const std::vector<int>& ipiv, Mat& b);
+void lu_right_upper(const Mat& f, Mat& b);
+
+double norm2(const Mat& a);  // largest singular value, power iteration, 1 % level
+
+void set_blas_threads(int n);
+
+// Parallel loop over tasks with dynamic schedule; the first exception is thrown after the loop.
+void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f);
+
+}  // namespace ph2

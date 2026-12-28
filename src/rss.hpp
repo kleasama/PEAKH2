@@ -1,0 +1,58 @@
+// Recursive strong skeletonisation LU of an H2-matrix, colour by colour, owner computes.
+#pragma once
+#include <array>
+#include <memory>
+#include <vector>
+
+#include "h2.hpp"
+#include "root.hpp"
+
+namespace ph2 {
+
+class Rss {
+ public:
+  // Consumes the near and coupling blocks of h (a copy is made if keep_h2).
+  Rss(Context& c, H2& h);
+  // Local rows (Context::local_range) of the right-hand sides in, of the solution out.
+  void solve(Mat& b);
+  // Active size and skeleton size per node: input of the scaling model.
+  const std::vector<int>& active() const { return n_; }
+  const std::vector<int>& kept() const { return k_; }
+  // Schur updates {pivot box, row box, column box} in the order of the elimination (Options::trace).
+  const std::vector<std::array<int, 3>>& trace() const { return trace_; }
+
+ private:
+  struct Pivot {  // factors of 1 box, at home
+    Mat tr, us, gs, tc, vs, hs;
+  };
+  struct Level {
+    int level;
+    std::vector<std::vector<int>> colours;   // boxes that touch this process, per colour
+    BlockMap g, h;                           // panels G(X, B), H(B, Y) at the block owner
+  };
+  void eliminate(Level& lv, const std::vector<int>& boxes);
+  void pivot(int b, const Mat* gr, const Mat* gc);
+  void assemble_parent(int level);
+  void assemble_root(int level);
+  void visit_children(int level, bool root, Exchange& ex,
+                      const std::function<void(int, int, int, int)>& f) const;
+  Mat child_block(int x, int y);
+  void update_vector(const std::vector<std::pair<int, int>>& jobs, bool forward, Level& lv, BlockMap& yr);
+
+  Context& c_;
+  H2& h_;
+  double tau_ = 0;                  // absolute fill threshold eps * scale
+  std::vector<int> n_, k_;          // active size, skeleton size (k_ shared at the level end)
+  std::vector<Pivot> piv_;
+  std::vector<Mat> ub_, vb_;        // bases in active coordinates, at home
+  BlockMap near_, fill_;            // working blocks of the current level
+  std::vector<Level> levels_;
+  std::unique_ptr<RootLu> root_;
+  std::vector<int> root_off_;
+  int root_level_ = 0;
+  std::vector<std::array<int, 3>> trace_;
+  std::int64_t guarded_ = 0, added_ = 0;
+  double min_pivot_ = 1;
+};
+
+}  // namespace ph2

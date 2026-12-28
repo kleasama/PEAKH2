@@ -1,0 +1,32 @@
+// Facade: build, factor, solve.
+#pragma once
+#include <memory>
+
+#include "rss.hpp"
+
+namespace ph2 {
+
+class Solver {
+ public:
+  Solver(const Kernel& a, const Options& opt, MPI_Comm comm = MPI_COMM_WORLD);
+  void build();    // H2 build and recompression
+  void factor();   // RS-S LU
+  // Distributed form: rows = local_range() in tree order.
+  Mat solve(const Mat& local) const;
+  Mat apply(const Mat& local);  // H2 product; after factor() only with keep_h2
+  // DoF-order helpers for small problems: the full vector on all processes.
+  Mat scatter(const Mat& full) const;
+  Mat gather(const Mat& local) const;
+  // Relative residual on `count` rows of the true matrix (bit-reversed row sample).
+  double sampled_residual(const Mat& x_local, const Mat& b_local, int count) const;
+  Context& context() { return c_; }
+  const H2& h2() const { return h_; }
+  const Rss& rss() const { return *f_; }
+
+ private:
+  mutable Context c_;
+  H2 h_;
+  std::unique_ptr<Rss> f_;
+};
+
+}  // namespace ph2

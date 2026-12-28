@@ -1,0 +1,79 @@
+// Matrix entry providers.  Any process and any thread can compute any entry.
+#pragma once
+#include <array>
+#include <memory>
+#include <vector>
+
+#include "dense.hpp"
+
+namespace ph2 {
+
+class Kernel {
+ public:
+  virtual ~Kernel() = default;
+  virtual int size() const = 0;
+  virtual std::vector<double> points() const = 0;  // 3 x size, one point per DoF
+  // out(a, b) = A(rows[a], cols[b]); DoF numbers.  Must be reentrant.
+  virtual void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const = 0;
+};
+
+// Synthetic Nystrom matrices on an ellipsoid (Fibonacci lattice) with semi-axes s.
+// Second kind: A_ii = 1/2, A_ij = w (dG/dn_j - i k G): complex, non-symmetric if the axes differ.
+// First kind: A_ij = w G, A_ii = w / (4 pi 0.3 h): ill-conditioned.
+struct PointCloud {
+  std::vector<double> x, n;  // 3 x size: points, unit normals
+  double w = 1;              // quadrature weight
+};
+PointCloud ellipsoid(int n, std::array<double, 3> s);
+PointCloud two_plates(int n, double gap);  // unit plates at z = 0 and z = gap
+class PointKernel : public Kernel {
+ public:
+  PointKernel(PointCloud c, double k, bool first_kind = false);
+  int size() const override { return int(c_.x.size() / 3); }
+  std::vector<double> points() const override { return c_.x; }
+  void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override;
+
+ private:
+  PointCloud c_;
+  double k_;
+  bool first_;
+  double diag_;
+};
+
+struct Mesh {
+  std::vector<double> v;  // 3 x vertices
+  std::vector<int> t;     // 3 x triangles, outward normal by the right-hand rule
+};
+Mesh icosphere(int divisions, std::array<double, 3> semi_axes);  // 20 divisions^2 triangles
+Mesh plate(int nx, int ny, double lx, double ly);                // z = 0, normal +z
+
+#ifdef PEAKH2_WITH_PEAKMOM
+// PEC surface integral equation on RWG functions, entries from PEAKMOM, rows divided by eta.
+// alpha 1: EFIE; 0: MFIE; between: CFIE = alpha EFIE + (1 - alpha) MFIE.
+class RwgKernel : public Kernel {
+ public:
+  RwgKernel(Mesh m, cplx k, double alpha, int order = 0);
+  int size() const override { return int(half_.size() / 2); }
+  std::vector<double> points() const override;
+  void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override;
+  // Tested plane wave E = pol exp(i k dir.r) with the same combination (n x 1).
+  Mat plane_wave(const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
+  // Far-field moment sum_n x_n int f_n . pol exp(-i k dir.r) dS.
+  cplx far_moment(const Mat& x, const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
+
+ private:
+  struct Half {
+    int tri, loc;
+    double sign;
+  };
+  std::vector<cplx> moments(const std::array<double, 3>& u, const std::array<double, 3>& d, bool rot) const;
+  Mesh m_;
+  cplx k_;
+  double alpha_;
+  int order_;
+  std::vector<Half> half_;          // 2 per DoF
+  std::vector<double> tv_;          // 9 per triangle
+};
+#endif
+
+}  // namespace ph2

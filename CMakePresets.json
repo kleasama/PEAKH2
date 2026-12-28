@@ -1,0 +1,16 @@
+{
+  "version": 4,
+  "configurePresets": [
+    {"name": "release", "generator": "Ninja", "binaryDir": "${sourceDir}/build/release",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "CMAKE_PREFIX_PATH": "${sourceDir}/deps/peakmom"}},
+    {"name": "coverage", "inherits": "release", "binaryDir": "${sourceDir}/build/coverage",
+     "cacheVariables": {"PEAKH2_COVERAGE": "ON", "PEAKH2_BENCH": "OFF"}},
+    {"name": "asan", "inherits": "release", "binaryDir": "${sourceDir}/build/asan",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo", "PEAKH2_SANITIZE": "ON", "PEAKH2_BENCH": "OFF"}}
+  ],
+  "buildPresets": [
+    {"name": "release", "configurePreset": "release"},
+    {"name": "coverage", "configurePreset": "coverage"},
+    {"name": "asan", "configurePreset": "asan"}
+  ]
+}
