@@ -6,6 +6,10 @@
   is: solution error is eps times the conditioning; EFIE and first-kind errors are above eps
   doc: [eq:solution-error, tab:limits]
   uses: [int.efie, int.nystrom]
+- id: limit.fine_mesh
+  is: "EFIE, CFIE on a mesh much finer than the wavelength: residual grows as 1/(k h), backward error not"
+  doc: [eq:dense-mesh, tab:densemesh, sec:mie]
+  uses: [int.efie, h2.equilibrate]
 - id: limit.sample
   is: a pseudo-random test can miss a sparse far field, a residual of some rows too; use a larger sample
   doc: [tab:limits, sec:idtest, tab:sparse]

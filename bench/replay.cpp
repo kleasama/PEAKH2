@@ -104,7 +104,7 @@ Result replay(const Context& c, const Rss& f, int p, const Machine& m) {
       for (int b : boxes) {
         const double nb = n[b];
         // Measured chain of 1 box (row and column basis in parallel; QR and eigenvalues are serial).
-        w.work(o.home(b), nb * nb * nb, m.pivot, std::min(0.6, 0.2 + 26 / nb));
+        w.work(o.home(b), nb * nb * nb, m.pivot, std::min(0.6, 0.2 + 37.0 / nb));
       }
       w.run();
       for (int b : boxes) {
