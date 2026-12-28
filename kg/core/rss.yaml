@@ -17,7 +17,7 @@
 - id: rss.slots
   is: "slot = (pivot box, partner, side): 1 array per colour round, 1 parallel loop per step"
   doc: [sec:round]
-  src: [src/rss.cpp#Slot]
+  src: [src/rss.cpp#Slot, src/rss.cpp#Round]
   uses: [rss.open_level, dense.pfor]
 - id: rss.closure
   is: each update goes to a near or fill block; the parent pair is again in N or D2
@@ -27,7 +27,7 @@
 - id: rss.extend
   is: "basis extension: eigenvectors of the fill Gram in the complement with |eigenvalue| > tau^2"
   doc: [sec:extension, eq:fillgram, eq:dropped, tab:smalleps]
-  src: [src/rss.cpp#extend]
+  src: [src/rss.cpp#Rss::extend, src/rss.cpp#Rss::fill_grams, src/rss.cpp#Rss::extend_and_pivot]
   uses: [rss.scale, rss.fill, dense.eig, dense.qr]
   tests: [test.rss, test.small_eps]
 - id: rss.pad
@@ -66,12 +66,12 @@
 - id: rss.panel
   is: panels H = T^r A_BY and G = A_XB T^c; projection of row and column B to the skeleton
   doc: [eq:panels]
-  src: [src/rss.cpp#Rss::eliminate, src/rss.hpp#Level]
+  src: [src/rss.cpp#Rss::panels, src/rss.hpp#Level]
   uses: [rss.generators, rss.slots]
 - id: rss.update
   is: Schur update A_XY -= G_X H_Y into a near or fill block
   doc: [eq:schur]
-  src: [src/rss.cpp#Panel]
+  src: [src/rss.cpp#Rss::updates]
   uses: [rss.panel, dense.gemm, dense.tiles]
 - id: rss.screen
   is: skip an update with |G| |H| <= tau / screen
@@ -106,7 +106,7 @@
 - id: rss.solve
   is: forward sweep in elimination order, root solve, backward sweep in reverse order
   doc: [alg:solve, eq:forward, eq:backward-sweep]
-  src: [src/rss.cpp#Rss::solve]
+  src: [src/rss.cpp#Rss::solve, src/rss.cpp#Rss::apply_panels]
   uses: [rss.factor, par.exchange]
   tests: [test.accuracy, test.rss]
 - id: rss.unitary

@@ -10,7 +10,7 @@ Handbook: `docs/peakh2.pdf` (source `docs/peakh2.tex`). Commands: `Makefile`, `C
 | C++ | C++20, namespace `ph2`; 1 contract comment per non-trivial function; no warnings with `-Wall -Wextra -Wpedantic` |
 | blocks | 1 owner and 1 writer per block; sums in ascending node order |
 | bits | equal bits for any process count P and thread count t: no reduction of rounded sums across processes, no order that depends on P or t |
-| messages | `Exchange` only; send generators, never dense products |
+| messages | blocks through `Exchange` or `share_*`; in a colour round send Grams, records and panels, never a product G H |
 | threads | `pfor` over tasks, inner `pfor` for the tiles of a large box; BLAS has 1 thread; MPI calls from the main thread |
 | tests | each fix adds a case in `tests/` that fails on the old code; coverage of `src/` >= 95 % (`make coverage`) |
 | results | no loss of accuracy; give N, k, eps, P, t and the machine for each time |

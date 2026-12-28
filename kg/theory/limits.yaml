@@ -28,7 +28,7 @@
 - id: limit.boxes
   is: a node number has 29 bits in a block key
   doc: [sec:types, eq:key]
-  src: [src/h2_build.cpp#Context::Context, src/comm.cpp#key]
+  src: [src/h2_build.cpp#Context::set_up, src/comm.cpp#key]
 - id: limit.shared_tree
   is: each process holds points, tree and lists of the full problem
   doc: [eq:replicated, tab:limits]

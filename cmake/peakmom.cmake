@@ -1,5 +1,5 @@
 # PEAKMOM: the installed package, else fetch, build and install in the build tree.
-find_package(peakmom 1.1 QUIET)
+find_package(peakmom 1.1 QUIET HINTS ${PROJECT_SOURCE_DIR}/deps/peakmom)
 if(NOT peakmom_FOUND)
   include(FetchContent)
   FetchContent_Declare(peakmom

@@ -8,7 +8,7 @@
 - id: par.writer
   is: in each compute step a block has at most 1 writer task, at its owner; no locks
   doc: [prop:writer]
-  src: [src/rss.cpp#Rss::eliminate]
+  src: [src/rss.cpp#Rss::extend_and_pivot, src/rss.cpp#Rss::panels, src/rss.cpp#Rss::updates]
   uses: [par.owner, tree.colour]
   tests: [test.bits]
 - id: par.cut
@@ -18,15 +18,15 @@
   uses: [tree.cluster]
   tests: [test.comm]
 - id: par.partition
-  is: contiguous runs of cut boxes with the smallest maximum near-field weight (bisection)
-  doc: [sec:ownership, tab:partition]
+  is: "contiguous runs of cut boxes, smallest maximum weight; weight: near-field size plus its mean"
+  doc: [eq:cutweight, tab:partition]
   src: [src/comm.cpp#build_owner]
   uses: [par.cut, tree.lists]
   tests: [test.comm]
 - id: par.key
   is: "64-bit block key: kind, row node, column node"
   doc: [eq:key, tab:kinds]
-  src: [src/comm.hpp#Kind, src/comm.cpp#key, src/comm.hpp#BlockMap]
+  src: [src/comm.hpp#Kind, src/comm.cpp#key, src/comm.hpp#kind_of, src/comm.hpp#BlockMap]
   uses: [dense.mat]
   tests: [test.comm]
 - id: par.exchange
@@ -54,12 +54,13 @@
         src/comm.hpp#CollectiveError, src/root.cpp#CollectiveError]
   tests: [test.abort, test.root, test.input]
 - id: par.wires
-  is: only skeletons, packed Grams, generators and panels travel, never dense products
+  is: "colour round: packed Grams, records, panels, never a product G H; level and root: skeleton blocks"
   doc: [tab:messages, tab:buildmessages]
-  src: [src/rss.cpp#Rss::eliminate]
+  src: [src/rss.cpp#Rss::fill_grams, src/rss.cpp#Rss::panels, src/rss.cpp#Rss::send_panels,
+        src/rss.cpp#Rss::assemble_parent, src/rss.cpp#Rss::assemble_root]
   uses: [par.exchange, dense.pack, rss.generators]
 - id: par.round
-  is: "colour round: Gram, pivot, panel, update; an exchange before each of the last 3"
+  is: "colour round: K0 Grams, K1 pivot, K2 panels, K3 updates; W1 to W3: the messages between them"
   doc: [sec:round, fig:round]
   src: [src/rss.cpp#Rss::eliminate]
   uses: [par.owner, par.wires, rss.pivot, rss.panel, rss.update, rss.screen, dense.pfor]
@@ -92,7 +93,8 @@
   uses: [par.round]
 - id: par.model
   is: "replay model of build and LU: trace and 1 measured rate per phase, then the clocks of P processes"
-  doc: [sec:replay, tab:replaycost, eq:wave, tab:replay]
-  src: [bench/replay.cpp#replay, bench/replay.cpp#replay_build, src/rss.hpp#trace_, src/h2.hpp#trace]
+  doc: [sec:replay, tab:replaycost, eq:wave, fig:replay]
+  src: [bench/replay.cpp#replay, bench/replay.cpp#replay_build, bench/replay.cpp#Phase, src/rss.hpp#trace_,
+        src/h2.hpp#trace]
   uses: [par.round, par.root_lu, par.cost, dense.tiles]
   tests: [test.rss]

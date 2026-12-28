@@ -1,9 +1,11 @@
 // Scaling model: build and factor on 1 process with a trace, then replay the waves for many processes.
 // Every task and message gets a cost; the wave clocks follow the real message graph.
 // The run with 1 thread gives 1 rate for each phase.  Not in the model: memory bandwidth, network load.
+// (sec:replay, tab:replaycost)
 #include <omp.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -15,9 +17,22 @@
 using namespace ph2;
 
 namespace {
+// Phases with their unit of work.
+enum Phase {
+  kSample,   // build: entries of the samples
+  kId,       //   n m k of the row IDs
+  kBlock,    //   entries of coupling and near blocks
+  kRecomp,   //   flops
+  kProduct,  // LU: flops of K0, K2, K3
+  kPivot,    //   n^3 of K1
+  kLevel,    //   entries of the parent blocks
+  kPhases
+};
+using PerPhase = std::array<double, kPhases>;
+
 struct Machine {
-  // Rates of 1 thread.  Factor: flop/s, n^3/s, entries/s, flop/s.  Build: entries/s, n m r/s, entries/s, flop/s.
-  double rate = 1, pivot = 2, level = 3, root = 4, sample = 5, id = 6, block = 7, recomp = 8;
+  PerPhase rate;               // work per second of 1 thread
+  double root = 1;             // flop/s of the root LU
   double alpha = 0, beta = 0;  // s per message, s per byte
   double task = 1e-6;          // s per task
   double tile = 8e6;           // flops of a tile: a product is not split below this
@@ -25,21 +40,21 @@ struct Machine {
 };
 
 // Clock of each process.  A wave: local work (list-schedule bound), then messages.  big: the longest chain of a
-// task, which is a part `chain` of its work, because the threads split a large box.
+// task, which is a part `chain` of its work, because the threads split a large box.  (eq:wave)
 struct Clock {
   const Machine& m;
-  std::vector<double> t, sum, big, out, in;
+  std::vector<double> t, sum, big;
   std::map<std::pair<int, int>, double> msg;
-  std::map<double, double> total;  // amount of work for each rate
+  PerPhase total{};  // work
   double bytes = 0, count = 0;
   Clock(int p, const Machine& mm) : m(mm), t(p), sum(p), big(p) {}
-  void work(int p, double amount, double rate, double chain = 1) {
-    const double s = amount / rate + m.task;
-    total[rate] += amount;
+  void work(int p, double amount, Phase f, double chain = 1) {
+    const double s = amount / m.rate[f] + m.task;
+    total[f] += amount;
     sum[p] += s;
     big[p] = std::max(big[p], s * chain);
   }
-  void product(int p, double flops) { work(p, flops, m.rate, std::min(1.0, m.tile / flops)); }
+  void product(int p, double flops) { work(p, flops, kProduct, std::min(1.0, m.tile / flops)); }
   void send(int a, int b, double by) {
     if (a != b) msg[{a, b}] += by;
   }
@@ -76,8 +91,9 @@ double root_time(double n, int p, const Machine& m, double nb) {
 
 struct Result {
   double time, bytes, messages;
-  std::map<double, double> total;
+  PerPhase total;
 };
+// LU: the waves of fig:round.
 Result replay(const Context& c, const Rss& f, int p, const Machine& m) {
   const Tree& t = c.tree;
   const Lists& ls = c.lists;
@@ -104,7 +120,7 @@ Result replay(const Context& c, const Rss& f, int p, const Machine& m) {
       for (int b : boxes) {
         const double nb = n[b];
         // Measured chain of 1 box (row and column basis in parallel; QR and eigenvalues are serial).
-        w.work(o.home(b), nb * nb * nb, m.pivot, std::min(0.6, 0.2 + 37.0 / nb));
+        w.work(o.home(b), nb * nb * nb, kPivot, std::min(0.6, 0.2 + 37.0 / nb));
       }
       w.run();
       for (int b : boxes) {
@@ -165,7 +181,7 @@ Result replay(const Context& c, const Rss& f, int p, const Machine& m) {
               if (have || !ls.is_near(a, b)) w.send(o.own(a, b), o.own(x, y), have ? z * k[a] * k[b] : 0);
             }
           if (any && v == &ls.ring[x]) up[key(Kind::Fill, x, y)] = 1;
-          if (any) w.work(o.own(x, y), double(k[2 * x] + k[2 * x + 1]) * (k[2 * y] + k[2 * y + 1]), m.level);
+          if (any) w.work(o.own(x, y), double(k[2 * x] + k[2 * x + 1]) * (k[2 * y] + k[2 * y + 1]), kLevel);
         }
     w.deliver();
     w.run();
@@ -190,10 +206,10 @@ Result replay_build(const Context& c, const H2& h, int p, const Machine& m, doub
           const double n = l == t.depth ? t.size(x) : rank(s, 2 * x) + rank(s, 2 * x + 1);
           const double cols = f * std::max(2 * n, n + 64);
           const auto [a, b] = o.group(x);
-          if (pass) w.work(o.home(x), n * cols * rank(s, x), m.id);
+          if (pass) w.work(o.home(x), n * cols * rank(s, x), kId);
           for (int i = 0; !pass && i * 64 < cols; i++) {
             const double e = n * std::min(64.0, cols - i * 64);
-            w.work(a + i % (b - a + 1), e, m.sample);
+            w.work(a + i % (b - a + 1), e, kSample);
             w.send(a + i % (b - a + 1), o.home(x), z * e);
           }
         }
@@ -204,14 +220,14 @@ Result replay_build(const Context& c, const H2& h, int p, const Machine& m, doub
   }
   for (int l = ls.top; l <= t.depth; l++)
     for (int x = t.first(l); x < 2 * t.first(l); x++)
-      for (int y : ls.far[x]) w.work(o.own(x, y), rank(0, x) * rank(1, y), m.block);
+      for (int y : ls.far[x]) w.work(o.own(x, y), rank(0, x) * rank(1, y), kBlock);
   w.run();
   for (int l = ls.top; l <= t.depth; l++) {
     for (int x = t.first(l); x < 2 * t.first(l); x++)
       for (int y : ls.far[x]) {
         const double a = rank(0, x), b = rank(1, y);
         const int q = o.own(x, y);
-        w.work(q, 8 * a * b * (a + b), m.recomp);
+        w.work(q, 8 * a * b * (a + b), kRecomp);
         w.send(o.home(x), q, z * a * a / 2);
         w.send(o.home(y), q, z * b * b / 2);
       }
@@ -224,11 +240,11 @@ Result replay_build(const Context& c, const H2& h, int p, const Machine& m, doub
       }
     w.deliver();
     for (int x = t.first(l); x < 2 * t.first(l); x++)
-      for (int s : {0, 1}) w.work(o.home(x), 100 * std::pow(rank(s, x), 3), m.recomp);  // QR, eigenvalues, products
+      for (int s : {0, 1}) w.work(o.home(x), 100 * std::pow(rank(s, x), 3), kRecomp);  // QR, eigenvalues, products
     w.run();
   }
   for (int x = t.first(t.depth); x < t.nodes(); x++)
-    for (int y : ls.near[x]) w.work(o.own(x, y), double(t.size(x)) * t.size(y), m.block);
+    for (int y : ls.near[x]) w.work(o.own(x, y), double(t.size(x)) * t.size(y), kBlock);
   w.run();
   return {*std::max_element(w.t.begin(), w.t.end()), w.bytes, w.count, w.total};
 }
@@ -240,7 +256,14 @@ int main(int argc, char** argv) {
   std::map<std::string, double> a = {{"n", 64000}, {"k", 1}, {"eps", 1e-4}, {"eta", 2}, {"nleaf", 50}, {"threads", 1},
                                      {"alpha", 2e-6}, {"beta", 1e-10}, {"pmax", 256},
                                      {"entry", 0}};  // entry > 0: s per matrix entry, for example 6e-6 for RWG
-  for (int i = 1; i + 1 < argc; i += 2) a[argv[i]] = std::atof(argv[i + 1]);
+  for (int i = 1; i < argc; i += 2) {
+    if (i + 1 == argc || !a.count(argv[i])) {
+      std::fprintf(stderr, "ph2_replay: unknown option or no value: %s\n", argv[i]);
+      MPI_Finalize();
+      return 2;
+    }
+    a[argv[i]] = std::atof(argv[i + 1]);
+  }
   PointKernel ker(ellipsoid(int(a["n"]), {1, 0.6, 0.35}), a["k"]);
   Options o;
   o.eps = a["eps"], o.eta = a["eta"], o.nleaf = int(a["nleaf"]), o.trace = true;
@@ -252,22 +275,22 @@ int main(int argc, char** argv) {
   s.factor();
   const Context& c = s.context();
   const Stats& q = c.st;
-  Machine m;  // different rates: the total amount of each phase
-  m.threads = 1;
-  const auto w = replay(c, s.rss(), 1, m).total;
-  const auto v = replay_build(c, s.h2(), 1, m, 1).total;
-  const double f = (double(q.entries) - v.at(7)) / v.at(5);
-  m.sample = v.at(5) * f / q.t_sample;
-  m.id = v.at(6) * f / q.t_id;
-  m.block = v.at(7) / (q.t_coup + q.t_near);
-  m.recomp = v.at(8) / q.t_recomp;
-  if (a["entry"] > 0) m.sample = 1 / a["entry"], m.block = m.sample * (1 + 1e-9);
-  m.rate = w.at(1) / (q.t_gram + q.t_panel + q.t_update);
-  m.pivot = w.at(2) / q.t_pivot;
-  m.level = w.count(3) ? w.at(3) / q.t_level : 1;
+  Machine m;
+  m.rate.fill(1);  // the first replay counts the work; then rate = work / measured time
+  const PerPhase lu = replay(c, s.rss(), 1, m).total, build = replay_build(c, s.h2(), 1, m, 1).total;
+  const auto rate = [](double work, double time) { return work > 0 ? work / time : 1; };
+  const double f = build[kSample] > 0 ? (double(q.entries) - build[kBlock]) / build[kSample] : 1;
+  m.rate[kSample] = rate(build[kSample] * f, q.t_sample);
+  m.rate[kId] = rate(build[kId] * f, q.t_id);
+  m.rate[kBlock] = rate(build[kBlock], q.t_coup + q.t_near);
+  m.rate[kRecomp] = rate(build[kRecomp], q.t_recomp);
+  if (a["entry"] > 0) m.rate[kSample] = m.rate[kBlock] = 1 / a["entry"];
+  m.rate[kProduct] = rate(lu[kProduct], q.t_gram + q.t_panel + q.t_update);
+  m.rate[kPivot] = rate(lu[kPivot], q.t_pivot);
+  m.rate[kLevel] = rate(lu[kLevel], q.t_level);
   m.root = 8.0 / 3 * std::pow(double(q.root_size), 3) / q.t_root;
   std::printf("{\"N\":%d,\"k\":%g,\"eps\":%g,\"t_build\":%.3f,\"t_factor\":%.3f,\"f_sample\":%.2f,\"gflops\":%.2f,\"c1\":%.0f,\"root\":%d,\"MB_factor\":%.0f,\"rows\":[", ker.size(),
-              a["k"], o.eps, tb, q.t_factor, f, m.rate / 1e9, m.rate / m.pivot, q.root_size, q.b_factor / 1e6);
+              a["k"], o.eps, tb, q.t_factor, f, m.rate[kProduct] / 1e9, m.rate[kProduct] / m.rate[kPivot], q.root_size, q.b_factor / 1e6);
   m.alpha = a["alpha"], m.beta = a["beta"], m.threads = int(a["threads"]);
   bool first = true;
   for (int p = 1; p <= int(a["pmax"]) && p <= c.tree.first(c.tree.depth); p *= 2) {

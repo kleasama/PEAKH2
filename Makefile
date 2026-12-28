@@ -49,7 +49,7 @@ test:
 ci: graph
 	cmake --preset release -B $(D)/ci -DPEAKH2_PEAKMOM=OFF
 	cmake --build $(D)/ci -j $(JOBS)
-	ctest --test-dir $(D)/ci --output-on-failure --no-tests=error -j $(JOBS) -R '\.p(1t1|1t2|2t1)$$'
+	ctest --test-dir $(D)/ci --output-on-failure --no-tests=error -j $(JOBS) -R '^ph2_|\.p(1t1|1t2|2t1)$$'
 
 coverage: | reports
 	find $(D)/coverage -name '*.gcda' -delete 2>/dev/null || true

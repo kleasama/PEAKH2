@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 3,
   "configurePresets": [
     {"name": "release", "generator": "Ninja", "binaryDir": "${sourceDir}/build/release",
      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "CMAKE_PREFIX_PATH": "${sourceDir}/deps/peakmom"}},

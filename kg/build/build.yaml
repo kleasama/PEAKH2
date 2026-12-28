@@ -1,6 +1,6 @@
 # Build, gates, CI.
 - id: build.cmake
-  is: library peakh2, programs ph2_run and ph2_replay, options PEAKH2_*
+  is: library peakh2, programs ph2_run, ph2_replay and ph2_blocks, options PEAKH2_*
   src: [CMakeLists.txt, CMakePresets.json]
   doc: [sec:build]
   uses: [build.peakmom]
