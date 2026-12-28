@@ -87,7 +87,7 @@ double replay(const Context& c, const Rss& f, int p, const Machine& m, double* b
             if (!fill.count(row ? key(Kind::Fill, b, x) : key(Kind::Fill, x, b))) continue;
             const int a = row ? o.own(b, x) : o.own(x, b);
             w.work(a, 8.0 * n[b] * n[b] * n[x]);
-            w.send(a, o.home(b), z * n[b] * n[b]);
+            w.send(a, o.home(b), z * n[b] * (n[b] + 1) / 2);
           }
       w.run();
       w.deliver();

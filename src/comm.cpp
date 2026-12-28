@@ -139,14 +139,11 @@ void share_max(MPI_Comm c, std::vector<int>& v) {
   MPI_Allreduce(MPI_IN_PLACE, v.data(), int(v.size()), MPI_INT, MPI_MAX, c);
 }
 
-namespace {
-constexpr std::int64_t chunk = 1 << 28;  // entries of 1 collective call
-}
-void share_sum(MPI_Comm c, Mat& m) {
+void share_sum(MPI_Comm c, Mat& m, std::int64_t chunk) {
   for (std::int64_t i = 0; i < m.size(); i += chunk)
     MPI_Allreduce(MPI_IN_PLACE, m.data() + i, int(2 * std::min(chunk, m.size() - i)), MPI_DOUBLE, MPI_SUM, c);
 }
-void share_from(MPI_Comm c, int root, Mat& m) {
+void share_from(MPI_Comm c, int root, Mat& m, std::int64_t chunk) {
   for (std::int64_t i = 0; i < m.size(); i += chunk)
     MPI_Bcast(m.data() + i, int(std::min(chunk, m.size() - i)), MPI_C_DOUBLE_COMPLEX, root, c);
 }
