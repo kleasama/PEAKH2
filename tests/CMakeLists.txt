@@ -1,6 +1,6 @@
-# ph2_test(<file> [PROCS 1 3 ...] [THREADS n]): 1 program, 1 ctest entry per process count.
+# ph2_test(<file> [PROCS 1 3 ...] [THREADS n] [ARG a]): 1 program, 1 ctest entry per process count.
 function(ph2_test name)
-  cmake_parse_arguments(T "" "THREADS" "PROCS" ${ARGN})
+  cmake_parse_arguments(T "" "THREADS;ARG" "PROCS" ${ARGN})
   if(NOT T_PROCS)
     set(T_PROCS 1)
   endif()
@@ -14,7 +14,10 @@ function(ph2_test name)
   endif()
   foreach(p ${T_PROCS})
     set(id ${name}.p${p}t${T_THREADS})
-    add_test(NAME ${id} COMMAND ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG} ${p} $<TARGET_FILE:${name}>)
+    if(T_ARG)
+      set(id ${name}.${T_ARG}.p${p}t${T_THREADS})
+    endif()
+    add_test(NAME ${id} COMMAND ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG} ${p} $<TARGET_FILE:${name}> ${T_ARG})
     math(EXPR cores "${p} * ${T_THREADS}")
     set_tests_properties(${id} PROPERTIES PROCESSORS ${cores} TIMEOUT 300 ENVIRONMENT
       "OMP_NUM_THREADS=${T_THREADS};OPENBLAS_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1;OMPI_MCA_rmaps_base_oversubscribe=1;OMPI_MCA_hwloc_base_binding_policy=none")

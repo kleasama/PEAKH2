@@ -239,3 +239,51 @@ TEST(far_sample_is_in_the_far_field) {
     }
   }
 }
+
+TEST(columns_that_test_the_id) {
+  const auto pts = ellipsoid(900, {1, 0.6, 0.35}).x;
+  const Tree t = tree(pts, 16);
+  const Lists l = build_lists(t, 2);
+  std::vector<double> x(pts.size());
+  for (int i = 0; i < t.n; i++) std::copy_n(&pts[3 * t.perm[i]], 3, &x[3 * i]);
+  const auto off = [&](int s, int i) {
+    double d = 0;
+    for (int a = 0; a < 3; a++) d += std::pow(std::max({0.0, t.box[s].lo[a] - x[3 * i + a], x[3 * i + a] - t.box[s].hi[a]}), 2);
+    return d;
+  };
+  for (int s = t.first(l.top); s < t.nodes(); s++) {
+    std::vector<int> smp = far_sample(t, l, s, 40);
+    const auto near = far_nearest(t, l, x, s, 6, smp);
+    // Independent rule: the 6 nearest boxes, from each the nearest point that is not in the sample.
+    std::vector<std::pair<double, int>> box;
+    for (int y : l.far[s]) box.emplace_back(dist(t.box[s], t.box[y]), y);
+    std::sort(box.begin(), box.end());
+    std::size_t k = 0;
+    for (std::size_t b = 0; b < std::min<std::size_t>(6, box.size()); b++) {
+      double best = 1e300;
+      for (int i = t.beg[box[b].second]; i < t.end[box[b].second]; i++)
+        if (std::find(smp.begin(), smp.end(), i) == smp.end()) best = std::min(best, off(s, i));
+      if (best == 1e300) continue;
+      CHECK(k < near.size() && std::find(smp.begin(), smp.end(), near[k]) == smp.end());
+      CHECK(t.beg[box[b].second] <= near[k] && near[k] < t.end[box[b].second]);
+      CHECK_LE(std::abs(off(s, near[k]) - best), 1e-14);
+      k++;
+    }
+    CHECK(k == near.size());
+
+    std::set<int> far;
+    for (int a = s; a >= 1; a >>= 1)
+      for (int y : l.far[a])
+        for (int i = t.beg[y]; i < t.end[y]; i++) far.insert(i);
+    const auto r = far_random(t, l, s, 4000, 3);
+    CHECK(r == far_random(t, l, s, 4000, 3) && (far.empty() || r != far_random(t, l, s, 4000, 4)));
+    CHECK(r.size() == (far.empty() ? 0 : 4000));
+    const std::set<int> q(r.begin(), r.end());
+    CHECK(std::includes(far.begin(), far.end(), q.begin(), q.end()));
+    CHECK(q.size() > 0.95 * far.size() || far.empty());  // no part of the far field is left out
+  }
+  CHECK(far_random(t, l, 1, 10, 0).empty() && far_nearest(t, l, x, 1, 10, {}).empty());
+  std::vector<int> v{5, 1};
+  add_new(v, {1, 7, 5, 7, 2});
+  CHECK((v == std::vector<int>{5, 1, 7, 2}));
+}

@@ -84,8 +84,14 @@ TEST(small_elements_of_a_graded_mesh) {
   CHECK(e[0] > 300);  // the case needs the scale
 }
 
+// 1 diagonal entry of rounding size in a matrix of small condition.
+TEST(tiny_diagonal_entry) {
+  const auto g = body(n2);
+  for (double v : {1e-14, 1e-6, 0.0}) check_solve("diagonal " + std::to_string(v), Spoiled(g, 7, 7, v), options(1e-4), 3);
+}
+
 TEST(small_tolerances_are_reached) {
-  for (int d : {9, 10}) check_solve("first kind, eps 1e-" + std::to_string(d), *body(n2, 5, true), options(std::pow(10, -d)), 2);
+  for (int d : {9, 10, 12}) check_solve("first kind, eps 1e-" + std::to_string(d), *body(n2, 5, true), options(std::pow(10, -d)), 2);
 }
 
 // The condition number is 1.4, but A_RR of some boxes is weak or only rounding noise (its pivots have equal size).
@@ -293,13 +299,18 @@ TEST(second_build_gives_the_same_bits) {
   const Mat b = rhs(n2, 1);
   Solver s(*a, levels2(1e-4));
   Mat x[2];
+  std::int64_t count[2];
+  int i = 0;
   for (Mat& y : x) {
     s.build();
     CHECK_THROWS(s.solve(s.scatter(b)), std::logic_error);  // no old LU after build()
     s.factor();
+    const Stats& q = s.context().st;
+    count[i++] = q.entries + q.updates + q.c_build.bytes + q.c_factor.bytes;  // totals since build()
     y = s.gather(s.solve(s.scatter(b)));
   }
   CHECK(diff(x[0], x[1]) == 0);
+  CHECK(count[0] > 0 && count[0] == count[1]);
 }
 
 TEST(same_bits_for_any_thread_count) {
@@ -407,6 +418,47 @@ TEST(errors) {
   Solver z(zero, options(1e-4, 100));
   z.build();
   CHECK_THROWS(z.factor(), CollectiveError);
+}
+
+TEST(vectors_of_a_wrong_size) {
+  const auto a = body(100);
+  Options o = options(1e-4);
+  o.keep_h2 = true;
+  Solver s(*a, o, MPI_COMM_SELF);
+  s.build();
+  s.factor();
+  const Mat b = rhs(100, 1);
+  for (int n : {0, 99, 101}) {
+    const Mat w = rhs(n, 1);
+    CHECK_THROWS(s.solve(w), std::invalid_argument);
+    CHECK_THROWS(s.apply(w), std::invalid_argument);
+    CHECK_THROWS(s.gather(w), std::invalid_argument);
+    CHECK_THROWS(s.scatter(w), std::invalid_argument);
+    CHECK_THROWS(s.sampled_residual(w, b, 10), std::invalid_argument);
+    CHECK_THROWS(s.sampled_residual(b, w, 10), std::invalid_argument);
+  }
+}
+
+// The blocks of the first build() are gone when the second one fails.
+TEST(build_that_fails_after_a_good_one) {
+  struct Late : Derived {
+    using Derived::Derived;
+    bool bad = false;
+    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
+      if (bad) throw 5;  // not a std::exception
+      g_->block(r, c, m);
+    }
+  } a(body(n2));
+  Solver s(a, levels2(1e-4), MPI_COMM_SELF);
+  s.build();
+  a.bad = true;
+  CHECK_THROWS(s.build(), int);
+  CHECK_THROWS(s.factor(), std::logic_error);
+  CHECK_THROWS(s.apply(rhs(n2, 1)), std::logic_error);
+  a.bad = false;
+  s.build();
+  s.factor();
+  CHECK_LE(s.sampled_residual(s.solve(rhs(n2, 1)), rhs(n2, 1), n2), 2e-4);
 }
 
 // An entry that is not finite is an error, not a wrong solution.

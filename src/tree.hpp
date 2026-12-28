@@ -50,5 +50,13 @@ std::vector<int> bit_reversed(int n, int count);
 
 // Far-field sample of a node: tree positions, dense near the node, bit-reversed inside each far cluster.
 std::vector<int> far_sample(const Tree& t, const Lists& l, int node, int count);
+// Columns for the test of the ID.  far_nearest: from each of the `count` nearest far boxes of the node the
+// nearest point that is not in `skip` (x: coordinates in tree order).  far_random: `count` pseudo-random
+// points of the full far field.
+std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<double>& x, int node, int count,
+                             const std::vector<int>& skip);
+std::vector<int> far_random(const Tree& t, const Lists& l, int node, int count, std::uint64_t seed);
+// Appends the elements of w that v does not have.
+void add_new(std::vector<int>& v, const std::vector<int>& w);
 
 }  // namespace ph2

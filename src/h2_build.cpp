@@ -19,10 +19,11 @@ Context::Context(const Kernel& k, const Options& o, MPI_Comm c) : a(k), opt(o) {
   need(o.sample > 0, "sample");
   need(o.check >= 0, "check");
   need(o.gap >= 0, "gap");
-  need(o.guard >= 0 && o.guard <= 1, "guard");
+  need(o.guard >= 1e-12 && o.guard <= 1, "guard");
   need(o.screen >= 0, "screen");
   need(o.root_tile >= 1, "root_tile");
   const double t0 = MPI_Wtime();
+  // The data are equal on all processes, thus also an error: no kernel entry is read here.
   tree = build_tree(a.points(), {o.nleaf, o.gap});
   if (tree.nodes() >= 1 << 29) throw std::invalid_argument("Context: too many boxes");
   lists = build_lists(tree, o.eta);
@@ -31,26 +32,6 @@ Context::Context(const Kernel& k, const Options& o, MPI_Comm c) : a(k), opt(o) {
   scale.assign(tree.n, 1.0);
   MPI_Comm_dup(c, &comm);
   MPI_Comm_rank(comm, &rank);
-  if (o.equilibrate) {
-    std::fill(scale.begin(), scale.end(), 0.0);
-    const auto b = homes(tree.depth);
-    pfor(std::int64_t(b.size()), [&](std::int64_t i) {
-      for (int j = tree.beg[b[i]]; j < tree.end[b[i]]; j++) {
-        const std::vector<int> q{tree.perm[j]};
-        Mat m(1, 1);
-        a.block(q, q, m);
-        const double v = std::abs(m(0, 0));
-        if (v > 0 && std::isfinite(v)) scale[j] = 1 / std::sqrt(v);
-      }
-    });
-    MPI_Allreduce(MPI_IN_PLACE, scale.data(), int(tree.n), MPI_DOUBLE, MPI_SUM, comm);
-    // A zero on the diagonal gets the factor of the largest one.
-    double lo = 0;
-    for (double v : scale)
-      if (v > 0) lo = lo > 0 ? std::min(lo, v) : v;
-    for (double& v : scale)
-      if (v == 0) v = lo > 0 ? lo : 1;
-  }
   st.t_symbolic = MPI_Wtime() - t0;
 }
 Context::~Context() {
@@ -82,9 +63,12 @@ Mat Context::entries(const std::vector<int>& rows, const std::vector<int>& cols,
   Mat m(int(r.size()), int(q.size()));
   if (m.empty()) return m;
   a.block(r, q, m);
-  if (scaled)
-    for (int j = 0; j < m.cols(); j++)
-      for (int i = 0; i < m.rows(); i++) m(i, j) *= scale[rows[i]] * scale[cols[j]];
+  for (int j = 0; j < m.cols(); j++)
+    for (int i = 0; i < m.rows(); i++) {
+      if (!std::isfinite(m(i, j).real()) || !std::isfinite(m(i, j).imag()))
+        throw std::runtime_error("entry (" + std::to_string(r[i]) + ", " + std::to_string(q[j]) + ") is not finite");
+      if (scaled) m(i, j) *= scale[rows[i]] * scale[cols[j]];
+    }
   return m;
 }
 
@@ -107,8 +91,54 @@ const Mat& at(const BlockMap& m, std::uint64_t k) {
   return it->second;
 }
 
-// Nested ID of one level: samples by the group, pivoted QR at home.
-void id_level(Context& c, H2& h2, int level, std::atomic<std::int64_t>& count) {
+// D from the leaf diagonal blocks: the largest entry of each row and column of D A D is about 1 there.
+// The diagonal entry alone is not safe: it can be 0 or tiny.
+void equilibrate(Context& c, const std::vector<int>& leaves, BlockMap& near) {
+  const auto block = [&](std::int64_t i) -> Mat& { return near.at(key(Kind::Near, leaves[i], leaves[i])); };
+  std::vector<double>& d = c.scale;
+  std::fill(d.begin(), d.end(), 0.0);
+  pfor(std::int64_t(leaves.size()), [&](std::int64_t b) {
+    const Mat& m = block(b);
+    const int n = m.rows();
+    std::vector<double> s(n, 1.0), g(n);
+    for (int step = 0; step < 6; step++) {
+      std::fill(g.begin(), g.end(), 0.0);
+      for (int j = 0; j < n; j++)
+        for (int i = 0; i < n; i++) {
+          const double v = s[i] * std::abs(m(i, j)) * s[j];
+          g[i] = std::max(g[i], v), g[j] = std::max(g[j], v);
+        }
+      for (int i = 0; i < n; i++)
+        if (g[i] > 0) s[i] /= std::sqrt(g[i]);
+    }
+    for (int i = 0; i < n; i++) d[c.tree.beg[leaves[b]] + i] = g[i] > 0 ? s[i] : 0;
+  });
+  MPI_Allreduce(MPI_IN_PLACE, d.data(), int(d.size()), MPI_DOUBLE, MPI_SUM, c.comm);
+  // An empty row and column gets the factor of the largest one.
+  double lo = 0;
+  for (double v : d)
+    if (v > 0) lo = lo > 0 ? std::min(lo, v) : v;
+  for (double& v : d)
+    if (v == 0) v = lo > 0 ? lo : 1;
+  pfor(std::int64_t(leaves.size()), [&](std::int64_t b) {
+    Mat& m = block(b);
+    const double* s = &d[c.tree.beg[leaves[b]]];
+    for (int j = 0; j < m.cols(); j++)
+      for (int i = 0; i < m.rows(); i++) m(i, j) *= s[i] * s[j];
+  });
+}
+
+// Coordinates in tree order.
+std::vector<double> tree_points(const Context& c) {
+  const auto p = c.a.points();
+  std::vector<double> x(p.size());
+  for (std::int64_t i = 0; i < c.tree.n; i++) std::copy_n(&p[3 * std::size_t(c.tree.perm[i])], 3, &x[3 * std::size_t(i)]);
+  return x;
+}
+
+// Nested ID of one level: samples by the group, pivoted QR at home.  Each ID is tested on far columns
+// that are not in its sample; a box that fails keeps all its columns and gets 1.5 x the sample.
+void id_level(Context& c, H2& h2, int level, const std::vector<double>& x, std::atomic<std::int64_t>& count) {
   constexpr int tile = 64;         // sample columns per task
   constexpr double id_margin = 10; // test error of the ID in units of its cut
   const Tree& t = c.tree;
@@ -117,7 +147,6 @@ void id_level(Context& c, H2& h2, int level, std::atomic<std::int64_t>& count) {
   BlockMap got;
   if (!leaf) {
     Exchange ex(c.comm);
-    std::vector<Mat> own;
     BlockMap src;
     for (int s : boxes) {
       const auto [a, b] = c.owner.group(s);
@@ -138,8 +167,11 @@ void id_level(Context& c, H2& h2, int level, std::atomic<std::int64_t>& count) {
   struct Work {
     int s;
     bool col;
-    int want;                   // sample size
-    std::vector<int> cand, smp;
+    int want;               // size of the next sample
+    std::vector<int> cand;
+    std::vector<int> smp;   // sample, then the test columns
+    int fit = 0, near = 0;  // sizes of the sample and of the near part of the test
+    std::vector<int> cut;   // first column of each tile
   };
   struct Task {
     int w, i;
@@ -148,7 +180,7 @@ void id_level(Context& c, H2& h2, int level, std::atomic<std::int64_t>& count) {
   std::vector<Work> work;
   for (int s : boxes)
     for (bool col : {false, true}) {
-      Work w{s, col, 0, {}, {}};
+      Work w{s, col, 0, {}, {}, 0, 0, {0}};
       if (leaf) {
         w.cand = range(t.beg[s], t.end[s]);
       } else {
@@ -157,73 +189,77 @@ void id_level(Context& c, H2& h2, int level, std::atomic<std::int64_t>& count) {
           w.cand.insert(w.cand.end(), v.begin(), v.end());
         }
       }
-      const int n = int(w.cand.size());
-      w.want = std::max(1, int(c.opt.sample * std::max(2 * n, n + 64)));
+      const double n = double(w.cand.size());
+      w.want = int(std::clamp(c.opt.sample * std::max(2 * n, n + 64), 1.0, double(t.n)));
       work.push_back(std::move(w));
     }
   const double tol = c.opt.eps / c.opt.id_factor, floor = 0.02 * tol * c.st.scale;
   const auto kind = [](bool col) { return col ? Kind::WorkV : Kind::WorkU; };
   const auto flag = [&](const Work& w) { return 2 * (w.s - t.first(level)) + w.col; };
   std::vector<int> again(2 * t.count(level), 1);
+  BlockMap tiles;  // columns of the open boxes, |cand| x tile
   for (bool open = true; open;) {
     double t0 = MPI_Wtime();
+    std::vector<std::size_t> old(work.size());
     pfor(std::int64_t(work.size()), [&](std::int64_t i) {
       Work& w = work[i];
-      if (again[flag(w)]) w.smp = far_sample(t, c.lists, w.s, w.want);
+      if (!again[flag(w)]) return;
+      old[i] = w.cut.size() - 1;
+      add_new(w.smp, far_sample(t, c.lists, w.s, w.want));
+      w.fit = int(w.smp.size());
+      add_new(w.smp, far_nearest(t, c.lists, x, w.s, c.opt.check, w.smp));
+      w.near = int(w.smp.size()) - w.fit;
+      add_new(w.smp, far_random(t, c.lists, w.s, c.opt.check, 2 * w.want + w.col));
+      while (w.cut.back() < int(w.smp.size())) w.cut.push_back(std::min(w.cut.back() + tile, int(w.smp.size())));
     });
-    // Tile i of a sample goes to group member i mod size.  Both sides are |cand| x tile.
-    BlockMap tiles;
+    // Tile i of a sample goes to group member i mod size.
     std::vector<Task> tasks;
+    BlockMap sent;
     Exchange ex(c.comm);
     for (std::size_t q = 0; q < work.size(); q++) {
       const Work& w = work[q];
       if (!again[flag(w)]) continue;
       const auto [a, b] = c.owner.group(w.s);
-      for (int i = 0; i * tile < int(w.smp.size()); i++) {
-        const int r = a + i % (b - a + 1);
-        const auto k = key(kind(w.col), w.s, i);
-        if (r == c.rank) tasks.push_back({int(q), i, &tiles[k]});
+      for (std::size_t i = old[q]; i + 1 < w.cut.size(); i++) {
+        const int r = a + int(i) % (b - a + 1);
+        const auto k = key(kind(w.col), w.s, int(i));
+        if (r == c.rank) tasks.push_back({int(q), int(i), &(c.mine(w.s) ? tiles : sent)[k]});
         ex.add(k, r, c.owner.home(w.s));
       }
     }
     pfor(std::int64_t(tasks.size()), [&](std::int64_t i) {
       const Task& k = tasks[i];
       const Work& w = work[k.w];
-      const auto b = w.smp.begin() + std::int64_t(k.i) * tile;
-      const std::vector<int> j(b, std::min(b + tile, w.smp.end()));
+      const std::vector<int> j(w.smp.begin() + w.cut[k.i], w.smp.begin() + w.cut[k.i + 1]);
       *k.out = w.col ? c.entries(j, w.cand).adjoint() : c.entries(w.cand, j);
       count += k.out->size();
     });
-    ex.run([&](std::uint64_t k) -> const Mat& { return at(tiles, k); }, tiles, c.st.c_build);
+    ex.run([&](std::uint64_t k) -> const Mat& { return at(sent, k); }, tiles, c.st.c_build, &sent);
     c.st.t_sample += MPI_Wtime() - t0;
     t0 = MPI_Wtime();
     std::vector<int> fail(again.size(), 0);
     pfor(std::int64_t(work.size()), [&](std::int64_t q) {
       const Work& w = work[q];
       if (!again[flag(w)] || !c.mine(w.s)) return;
-      const int n = int(w.cand.size()), m = int(w.smp.size());
-      // Every stride-th column tests the ID, except if the sample is the full far field.
-      const int h = m < w.want ? 0 : std::min(c.opt.check, m / 4), stride = h ? m / h : m + 1;
-      Mat fit(n, m - h, false), chk(n, h, false);
-      for (int j = 0, a = 0, b = 0; j < m; j++) {
-        const Mat& s = at(tiles, key(kind(w.col), w.s, j / tile));
-        const bool out = j % stride == stride / 2 && b < h;
-        std::copy_n(s.col(j % tile), n, out ? chk.col(b++) : fit.col(a++));
-      }
-      RowId id = row_id(fit, tol, floor);
+      const int n = int(w.cand.size()), m = w.fit, h = int(w.smp.size()) - m;
+      Mat f(n, m + h, false);
+      for (std::size_t i = 0; i + 1 < w.cut.size(); i++) f.set(0, w.cut[i], at(tiles, key(kind(w.col), w.s, int(i))));
+      RowId id = row_id(f.block(0, 0, n, m), tol, floor);
       const int r = int(id.piv.size());
       if (h > 0 && n > r) {
-        Mat sk(r, h, false);
+        Mat e = f.block(0, m, n, h), sk(r, h, false);
         for (int j = 0; j < h; j++)
-          for (int i = 0; i < r; i++) sk(i, j) = chk(id.piv[i], j);
-        gemm('N', 'N', -1.0, id.p, sk, 1.0, chk);
+          for (int i = 0; i < r; i++) sk(i, j) = e(id.piv[i], j);
+        gemm('N', 'N', -1.0, id.p, sk, 1.0, e);
+        // The random columns stand for the whole far field, the near columns only for themselves.
+        const double rest = h > w.near ? double(m) / (h - w.near) : 0;
         double worst = 0;
         for (int i = 0; i < n; i++) {
-          double e = 0;
-          for (int j = 0; j < h; j++) e += std::norm(chk(i, j));
-          worst = std::max(worst, e);
+          double v = 0;
+          for (int j = 0; j < h; j++) v += (j < w.near ? 1 : rest) * std::norm(e(i, j));
+          worst = std::max(worst, v);
         }
-        fail[flag(w)] = std::sqrt(worst * (m - h) / h) > id_margin * id.cut;
+        fail[flag(w)] = std::sqrt(worst) > id_margin * id.cut;
       }
       auto& sk = (w.col ? h2.sv : h2.su)[w.s];
       sk.clear();
@@ -235,8 +271,14 @@ void id_level(Context& c, H2& h2, int level, std::atomic<std::int64_t>& count) {
     const int nf = int(std::count(again.begin(), again.end(), 1));
     open = nf > 0;
     c.st.resampled += nf;
-    for (Work& w : work)
-      if (again[flag(w)]) w.want *= 2;
+    for (Work& w : work) {
+      if (again[flag(w)]) {
+        w.want = int(std::min<std::int64_t>(w.want + w.want / 2 + 1, t.n));
+        continue;
+      }
+      for (std::size_t i = 0; i + 1 < w.cut.size(); i++) tiles.erase(key(kind(w.col), w.s, int(i)));
+      w.cut = {0};
+    }
     c.st.t_id += MPI_Wtime() - t0;
   }
 }
@@ -284,14 +326,17 @@ H2 build_h2(Context& c) {
   std::vector<BlockTask> tasks;
   for (int x : leaves) tasks.push_back({x, x, &h.near[key(Kind::Near, x, x)]});
   const auto dofs = [&](int x) { return range(t.beg[x], t.end[x]); };
+  std::fill(c.scale.begin(), c.scale.end(), 1.0);
   fill_blocks(c, tasks, dofs, dofs, count);
   std::vector<double> nrm(leaves.size());
+  if (c.opt.equilibrate) equilibrate(c, leaves, h.near);
   pfor(std::int64_t(leaves.size()), [&](std::int64_t i) { nrm[i] = norm2(*tasks[i].out); });
   c.st.scale = 0;
   for (double v : nrm) c.st.scale = std::max(c.st.scale, v);
   MPI_Allreduce(MPI_IN_PLACE, &c.st.scale, 1, MPI_DOUBLE, MPI_MAX, c.comm);
   tasks.clear();
-  for (int l = t.depth; l >= c.lists.top; l--) id_level(c, h, l, count);
+  const auto x = tree_points(c);
+  for (int l = t.depth; l >= c.lists.top; l--) id_level(c, h, l, x, count);
   h.ru.assign(t.nodes(), 0);
   h.rv.assign(t.nodes(), 0);
   for (int x = 1; x < t.nodes(); x++) h.ru[x] = int(h.su[x].size()), h.rv[x] = int(h.sv[x].size());
@@ -407,16 +452,19 @@ void recompress(Context& c, H2& h) {
     for (auto& e : m) v.push_back(&e.second);
     pfor(std::int64_t(v.size()), [&](std::int64_t i) { *v[i] = unpack_herm(*v[i]); });
   };
-  const auto to_owner = [&](std::vector<Mat>* val, BlockMap& got, bool herm) {
+  const auto to_owner = [&](int from, int to, std::vector<Mat>* val, BlockMap& got, bool herm) {
     if (c.procs == 1) return;
     std::vector<Mat> half[2];
     if (herm) {
       for (auto& v : half) v.resize(t.nodes());
-      pfor(2 * std::int64_t(t.nodes()), [&](std::int64_t i) { half[i % 2][i / 2] = pack_herm(val[i % 2][i / 2]); });
+      pfor(2 * std::int64_t(t.nodes()), [&](std::int64_t i) {
+        const int x = int(i / 2);
+        if (x > 0 && level_of(x) >= from && level_of(x) <= to) half[i % 2][x] = pack_herm(val[i % 2][x]);
+      });
     }
     const std::vector<Mat>* src = herm ? half : val;
     Exchange ex(c.comm);
-    for (int l = top; l <= t.depth; l++)
+    for (int l = from; l <= to; l++)
       for (int x : c.groups(l))
         for (int y : c.lists.far[x]) {
           // x is a row here and, by list symmetry, a column of (y, x).
@@ -432,7 +480,6 @@ void recompress(Context& c, H2& h) {
       for (int y : c.lists.far[x])
         if (o.own(x, y) == c.rank) pairs.emplace_back(x, y);
   BlockMap gg;
-  to_owner(gram, gg, true);
   const auto contrib = [&](int x, int y, int s) {
     const Mat& c0 = at(h.coup, key(Kind::Coup, x, y));
     Mat z = s ? mul(c0, mul(pick(gram, gg, x, 0), c0), 'C') : mul(mul(c0, pick(gram, gg, y, 1)), c0, 'N', 'C');
@@ -443,6 +490,7 @@ void recompress(Context& c, H2& h) {
   // 3. Weights, top-down: Z = sum of contributions (ascending partner) + E Z_parent E^H.
   for (int l = top; l <= t.depth; l++) {
     // Only contributions for a remote box are stored; the local ones are formed in the sum below.
+    to_owner(l, l, gram, gg, true);
     BlockMap got, con;
     struct Far {
       int x, y, s;
@@ -462,8 +510,7 @@ void recompress(Context& c, H2& h) {
       }
     pfor(std::int64_t(far.size()), [&](std::int64_t i) { *far[i].out = pack_herm(contrib(far[i].x, far[i].y, far[i].s)); });
     BlockMap in;
-    ec.run([&](std::uint64_t k) -> const Mat& { return at(con, k); }, in, c.st.c_build);
-    con.clear();
+    ec.run([&](std::uint64_t k) -> const Mat& { return at(con, k); }, in, c.st.c_build, &con);
     unpack(in);
     std::vector<Mat> down[2] = {std::vector<Mat>(t.nodes()), std::vector<Mat>(t.nodes())};
     if (l > top) {
@@ -491,8 +538,9 @@ void recompress(Context& c, H2& h) {
       if (l > top) z.add(0, 0, o.home(x >> 1) == c.rank ? down[s][x] : at(got, key(Kind::Aux, x, s)));
       weight[s][x] = std::move(z);
     });
+    gg.clear();
+    for (int x : b) gram[0][x] = Mat(), gram[1][x] = Mat();
   }
-  gg.clear();
 
   // 4. Truncation, bottom-up: eigenvalues of the far-field Gram against eps^2.
   for (int l = t.depth; l >= top; l--) {
@@ -525,7 +573,7 @@ void recompress(Context& c, H2& h) {
 
   // 5. Projection of the coupling blocks.
   BlockMap got;
-  to_owner(red, got, false);
+  to_owner(top, t.depth, red, got, false);
   std::vector<Mat*> cp;
   for (const auto& [x, y] : pairs) cp.push_back(&h.coup[key(Kind::Coup, x, y)]);
   pfor(std::int64_t(pairs.size()), [&](std::int64_t i) {

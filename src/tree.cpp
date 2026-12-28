@@ -191,4 +191,56 @@ std::vector<int> far_sample(const Tree& t, const Lists& l, int node, int count) 
   return out;
 }
 
+std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<double>& x, int node, int count,
+                             const std::vector<int>& skip) {
+  auto have = skip;
+  std::sort(have.begin(), have.end());
+  std::vector<std::pair<double, int>> box;
+  for (int y : l.far[node]) box.emplace_back(dist(t.box[node], t.box[y]), y);
+  std::sort(box.begin(), box.end());
+  if (int(box.size()) > count) box.resize(count);
+  std::vector<int> out;
+  for (const auto& e : box) {
+    double best = 0;
+    int at = -1;
+    for (int j = t.beg[e.second]; j < t.end[e.second]; j++) {
+      double d = 0;
+      for (int a = 0; a < 3; a++) {
+        const double p = x[3 * std::size_t(j) + a], g = std::max({0.0, t.box[node].lo[a] - p, p - t.box[node].hi[a]});
+        d += g * g;
+      }
+      if ((at < 0 || d < best) && !std::binary_search(have.begin(), have.end(), j)) best = d, at = j;
+    }
+    if (at >= 0) out.push_back(at);
+  }
+  return out;
+}
+
+std::vector<int> far_random(const Tree& t, const Lists& l, int node, int count, std::uint64_t seed) {
+  std::vector<int> box, out;
+  std::vector<std::int64_t> end;
+  std::int64_t total = 0;
+  for (int a = node; a >= 1; a >>= 1)
+    for (int y : l.far[a]) box.push_back(y), end.push_back(total += t.size(y));
+  std::uint64_t z = seed + std::uint64_t(node) * 0xd1342543de82ef95u;
+  for (int i = 0; i < count && total > 0; i++) {
+    // splitmix64: a pure function of node and seed.
+    std::uint64_t r = z += 0x9e3779b97f4a7c15u;
+    r = (r ^ (r >> 30)) * 0xbf58476d1ce4e5b9u;
+    r = (r ^ (r >> 27)) * 0x94d049bb133111ebu;
+    const std::int64_t q = std::int64_t((r ^ (r >> 31)) % std::uint64_t(total));
+    const std::size_t b = std::upper_bound(end.begin(), end.end(), q) - end.begin();
+    out.push_back(t.end[box[b]] - int(end[b] - q));
+  }
+  return out;
+}
+
+void add_new(std::vector<int>& v, const std::vector<int>& w) {
+  auto have = v;
+  std::sort(have.begin(), have.end());
+  const std::size_t n = v.size();
+  for (int j : w)
+    if (!std::binary_search(have.begin(), have.end(), j) && std::find(v.begin() + n, v.end(), j) == v.end()) v.push_back(j);
+}
+
 }  // namespace ph2

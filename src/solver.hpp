@@ -13,7 +13,7 @@ class Solver {
   Solver(Kernel&&, const Options&, MPI_Comm = MPI_COMM_WORLD) = delete;
   Solver(const Solver&) = delete;
   Solver& operator=(const Solver&) = delete;
-  void build();    // H2 build and recompression
+  void build();    // H2 build and recompression; sets the counters of Stats to 0
   void factor();   // RS-S LU
   // Distributed form: rows = local_range() in tree order.
   Mat solve(const Mat& local) const;
@@ -28,8 +28,7 @@ class Solver {
   const Rss& rss() const { return *f_; }
 
  private:
-  template <class F>
-  void guarded(const F& f) const;
+  void local(const Mat& x) const;  // throws if x does not have the rows of local_range()
   void rescale(Mat& local, bool inverse) const;
   mutable Context c_;
   H2 h_;
