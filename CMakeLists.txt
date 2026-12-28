@@ -40,7 +40,7 @@ endif()
 
 if(PEAKH2_PEAKMOM)
   include(cmake/peakmom.cmake)
-  target_sources(peakh2 PRIVATE src/kernel_rwg.cpp)
+  target_sources(peakh2 PRIVATE src/kernel_rwg.cpp src/far_pairs.cpp)
   target_compile_definitions(peakh2 PUBLIC PEAKH2_WITH_PEAKMOM)
   target_link_libraries(peakh2 PUBLIC peakmom::peakmom)
 endif()

@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 
+#include "far_pairs.hpp"
 #include "kernel.hpp"
 
 namespace ph2 {
@@ -14,8 +15,7 @@ namespace {
 void check(int st) {
   if (st != PEAKMOM_OK) throw std::runtime_error("peakmom: status " + std::to_string(st));
 }
-// Unique triangles of a DoF list: each triangle with its (position, local index, sign) uses.
-struct Use {
+struct Use {  // of a triangle: position in the DoF list, local index, sign
   int pos, loc;
   double sign;
 };
@@ -58,40 +58,58 @@ std::vector<double> RwgKernel::points() const {
 }
 
 void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const {
+  using Uses = std::vector<std::pair<int, std::vector<Use>>>;  // by triangle number
   const auto uses = [&](const std::vector<int>& d) {
-    std::vector<std::pair<int, Use>> u;
+    std::map<int, std::vector<Use>> u;
     for (std::size_t p = 0; p < d.size(); p++)
       for (int s = 0; s < 2; s++) {
         const Half& h = half_[2 * std::size_t(d[p]) + s];
-        u.push_back({h.tri, {int(p), h.loc, h.sign}});
+        u[h.tri].push_back({int(p), h.loc, h.sign});
       }
-    std::sort(u.begin(), u.end(), [](const auto& a, const auto& b) {
-      return a.first != b.first ? a.first < b.first : a.second.pos < b.second.pos;
-    });
-    return u;
+    return Uses(u.begin(), u.end());
   };
-  const auto ur = uses(rows), uc = uses(cols);
+  const Uses ur = uses(rows), uc = uses(cols);
+  const int nr = int(ur.size()), nc = int(uc.size());
   for (int j = 0; j < out.cols(); j++) std::fill_n(out.col(j), out.rows(), cplx(0));
-  const bool l = alpha_ != 0, nk = alpha_ != 1;
+  const auto tri = [&](int t) { return &tv_[9 * std::size_t(t)]; };
+  const bool l = alpha_ != 0, nk = alpha_ != 1, use_far = order_ == 0 && k_.imag() == 0 && k_.real() > 0;
   const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
-  // 1 call per triangle pair, then a signed scatter.  (eq:entry)
-  for (std::size_t c0 = 0, c1; c0 < uc.size(); c0 = c1) {
-    for (c1 = c0; c1 < uc.size() && uc[c1].first == uc[c0].first; c1++) {}
-    for (std::size_t r0 = 0, r1; r0 < ur.size(); r0 = r1) {
-      for (r1 = r0; r1 < ur.size() && ur[r1].first == ur[r0].first; r1++) {}
-      cplx zl[9] = {}, znk[9] = {};
-      double i4[9] = {};
-      check(peakmom_eval_tested_pair(&tv_[9 * std::size_t(ur[r0].first)], &tv_[9 * std::size_t(uc[c0].first)],
-                                     k_.real(), k_.imag(), PEAKMOM_RWG, PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr,
-                                     nullptr, nullptr, nullptr, nullptr, ops, order_, l ? zl : nullptr, nullptr,
-                                     nullptr, nk ? znk : nullptr, nullptr, nk ? i4 : nullptr));
-      for (std::size_t c = c0; c < c1; c++)
-        for (std::size_t r = r0; r < r1; r++) {
-          const Use &a = ur[r].second, &b = uc[c].second;
-          const int e = a.loc + 3 * b.loc;
-          out(a.pos, b.pos) += a.sign * b.sign * (alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]));
-        }
+  std::vector<TestTri> tr;
+  for (const auto& u : ur) tr.push_back(test_tri(tri(u.first)));
+  std::vector<std::array<cplx, 9>> z(kLanes * std::size_t(nr));  // [a + 3 b] of each triangle pair
+  // kLanes source triangles at a time: far pairs together, 1 PEAKMOM call for each other pair.  (alg:farpairs)
+  for (int c0 = 0; c0 < nc; c0 += kLanes) {
+    const int n = std::min(kLanes, nc - c0);
+    SourceTris src;
+    for (int i = 0; i < kLanes; i++) set_lane(src, i, test_tri(tri(uc[c0 + std::min(i, n - 1)].first)));
+    for (int r = 0; r < nr; r++) {
+      auto* zr = &z[kLanes * std::size_t(r)];
+      const auto points = use_far ? far_rule(tr[r], src, k_.real()) : std::array<int, kLanes>{};
+      for (int q : {7, 12, 16}) {
+        if (std::count(points.begin(), points.begin() + n, q) == 0) continue;
+        FarBlock f;
+        far_pairs(tr[r], src, k_.real(), alpha_, q, f);
+        for (int i = 0; i < n; i++)
+          if (points[i] == q)
+            for (int e = 0; e < 9; e++) zr[i][e] = {f.re[e][i], f.im[e][i]};
+      }
+      for (int i = 0; i < n; i++) {
+        if (points[i]) continue;
+        cplx zl[9] = {}, znk[9] = {};
+        double i4[9] = {};
+        check(peakmom_eval_tested_pair(tri(ur[r].first), tri(uc[c0 + i].first), k_.real(), k_.imag(), PEAKMOM_RWG,
+                                       PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops,
+                                       order_, l ? zl : nullptr, nullptr, nullptr, nk ? znk : nullptr, nullptr,
+                                       nk ? i4 : nullptr));
+        for (int e = 0; e < 9; e++) zr[i][e] = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
+      }
     }
+    // Signed scatter, source triangle first: the order of the 4 terms of an entry does not depend on the block.
+    for (int i = 0; i < n; i++)
+      for (int r = 0; r < nr; r++)
+        for (const Use& b : uc[c0 + i].second)
+          for (const Use& a : ur[r].second)
+            out(a.pos, b.pos) += a.sign * b.sign * z[kLanes * std::size_t(r) + i][a.loc + 3 * b.loc];
   }
 }
 

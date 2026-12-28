@@ -325,10 +325,64 @@ output & operator bit & quantity & note\\
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item \code{RwgKernel::block} sorts the uses by triangle. It makes 1 call for each triangle pair and adds the block with signs.
-\item A compact set of $n$ DoFs of a closed mesh has about $2n/3$ triangles. A block $|I|\times|J|$ then needs about $\frac49|I||J|$ calls.
+\item \code{RwgKernel::block} collects the uses of each triangle. It computes each triangle pair of the block 1 time and adds it with signs: far pairs with Section~\ref{sec:farpairs}, each other pair with 1 call of PEAKMOM.
+\item A compact set of $n$ DoFs of a closed mesh has about $2n/3$ triangles. A block $|I|\times|J|$ then needs about $\frac49|I||J|$ pairs.
 \item The order of the 4 terms of \eqref{eq:entry} depends on the triangle numbers only. So an entry has equal bits in each block that contains it.
 \item The point of a DoF for the cluster tree is the midpoint of its edge.
+\end{itemize}
+
+\section{Blocks of far pairs}
+\label{sec:farpairs}
+Most pairs of a build are far apart. PEAKMOM takes 1 pair for each call. \code{far_pairs} computes the same integrals for 1 test triangle $T$ and 8 source triangles $T'$ in 1 SIMD block. PEAKMOM does not change; it computes all other pairs and is the reference of the tests.
+
+$\vc c$, $\vc c'$: centroids; $\vc p_a$, $\vc s_b$: vertices minus centroid; $l_a$, $l'_b$: lengths of the opposite edges; $\vc d=\vc c-\vc c'$. Points $\vc x_i\in T-\vc c$, $\vc y_j\in T'-\vc c'$ and weights $w_i$, $w_j$ with the sum 1 come from 1 symmetric triangle rule. $R=|\vc d+\vc x_i-\vc y_j|$, $G=e^{\ii\kappa R}/R$, $H=(\ii\kappa R-1)\,G/R^2$; $\nabla g=H(\vc x-\vc y)/4\pi$. The inner sums are
+\begin{equation}
+G_i=\sum_jw_jG,\quad\vc G_i=\sum_jw_jG\,\vc y_j,\quad H_i=\sum_jw_jH,\quad\vc H_i=\sum_jw_jH\,\vc y_j .
+\label{eq:farinner}
+\end{equation}
+With $\vc f_a=\frac{l_a}{2|T|}(\vc x-\vc p_a)$ the areas cancel. \eqref{eq:zl} gives
+\begin{equation}
+z^L_{ab}=-\ii\kappa\frac{l_al'_b}{16\pi}\sum_iw_i\Big[(\vc x_i-\vc p_a)\cdot(\vc G_i-\vc s_bG_i)-\frac4{\kappa^2}G_i\Big].
+\label{eq:farl}
+\end{equation}
+Let $\vc z_i=\vc d+\vc x_i$. The difference $\vc x-\vc y$ is $(\vc z_i-\vc s_b)-(\vc y_j-\vc s_b)$, so $(\vc x-\vc y)\times(\vc y_j-\vc s_b)=(\vc z_i-\vc s_b)\times(\vc y_j-\vc s_b)$ and
+\begin{equation}
+z^{nK}_{ab}=\frac{l_al'_b}{16\pi}\sum_iw_i\,\nrm\times(\vc x_i-\vc p_a)\cdot\big[\vc P_i+\vc s_b\times\vc E_i\big],\qquad\vc P_i=\vc z_i\times\vc H_i,\quad\vc E_i=H_i\vc z_i-\vc H_i .
+\label{eq:farnk}
+\end{equation}
+The products with $\vc p_a$ and $\vc s_b$ leave the sum over $i$: 8 real numbers for \eqref{eq:farl} and 10 for \eqref{eq:farnk}, each complex, are enough for the 9 entries.
+\begin{algorithm}[H]
+\caption{RWG block (\code{RwgKernel::block}), \code{order} 0 and real $\kappa>0$}\label{alg:farpairs}
+\begin{algorithmic}[1]
+\State find the triangles of $I$ and of $J$
+\For{each 8 source triangles}
+\For{each test triangle}
+\State find the rule of each pair (Table~\ref{tab:farrule})
+\State for each rule in use: \eqref{eq:farinner} to \eqref{eq:farnk} for the 8 pairs; keep the pairs of this rule
+\State for each pair without a rule: 1 call of PEAKMOM
+\EndFor
+\State add the $3\times3$ blocks with signs, source triangle first \Comment{equal bits in each block}
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+\begin{table}[H]
+\centering
+\caption{Rule of a pair. $\delta$: larger longest edge, $\rho$, $\rho'$: radii about the centroids, $r=(|\vc d|-\rho-\rho')/\delta$. The degrees are those of the default orders of PEAKMOM or higher.}\label{tab:farrule}
+\begin{tabular}{@{}lllrr@{}}
+\toprule
+gap & $\kappa\delta$ & degree & points for each triangle & time for each pair ($\mu$s)\\
+\midrule
+$r\ge3$ & $\le1$ & 5 & 7 & 0.30\\
+$r\ge3$ & 1 to 2 & 6 & 12 & 0.78\\
+$1.5\le r<3$ & $\le2$ & 8 & 16 & 1.34\\
+\multicolumn{3}{@{}l}{each other pair, complex $\kappa$, or \code{order} $\ne0$} & \multicolumn{2}{l}{PEAKMOM}\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Largest error in 1600 random pairs of each kind, heights down to about $1/5$ of the longest edge, against order 32 of PEAKMOM: $2.3\cdot10^{-7}$ ($z^L$) and $9.6\cdot10^{-6}$ ($z^{nK}$) of the block maximum. The default orders of PEAKMOM have the same largest errors.
+\item Each lane does the same operations. The result of a pair does not depend on its lane or on the other 7 pairs.
+\item 8 lanes are 1 AVX-512 or 2 AVX2 registers. The type \code{fixed_size_simd} comes from \code{<experimental/simd>} of GCC.
 \end{itemize}
 
 \section{Point kernels}
@@ -1616,7 +1670,7 @@ Task $j$ has the time $T_j$ and the chain $S_j=\sigma_jT_j$. With $t$ threads a 
 \max\Big(\max_jS_j,\ \frac1t\sum_jT_j+\frac12\Big(1-\frac1t\Big)\max_jS_j\Big).
 \label{eq:wave}
 \end{equation}
-Products: $\sigma=\min(1,F_0/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+37/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. Option \code{entry} sets the time of 1 matrix entry, for example $6\cdot10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
+Products: $\sigma=\min(1,F_0/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+37/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. Option \code{entry} sets the time of 1 matrix entry, for example $1.6\cdot10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
 
 %======================================================================================
 \chapter{Data structures}
@@ -1704,6 +1758,7 @@ file (\code{src/}) & content & chapter\\
 \code{tree} & tree, lists, colours, samples, test columns & \ref{ch:tree}, \ref{ch:h2}\\
 \code{comm} & owner map, keys, \code{Exchange}, \code{guarded}, \code{CollectiveError}, block sum and broadcast & \ref{ch:parallel}, \ref{ch:notes}\\
 \code{kernel.hpp}, \code{kernel_rwg}, \code{kernel_synth} & entry providers, meshes & \ref{ch:integral}\\
+\code{far_pairs} & SIMD blocks of far triangle pairs & \ref{sec:farpairs}\\
 \code{h2.hpp}, \code{h2_build} & options, context, scaling, nested ID and its test, recompression, near blocks, product & \ref{ch:h2}\\
 \code{rss} & RS-S LU and solve & \ref{ch:rss}, \ref{ch:parallel}\\
 \code{root} & distributed dense LU & \ref{ch:rss}\\
@@ -1889,7 +1944,7 @@ suite & checks\\
 \code{test_dense} & BLAS wrappers, tiles with equal bits for each $t$; ID error \eqref{eq:id-error}; eigenvectors; complement; LU; \code{pfor}, inner loops\\
 \code{test_tree} & sizes \eqref{eq:sizes}; gap split \eqref{eq:gap}; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); samples; test columns (Table~\ref{tab:testcolumns})\\
 \code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also with \code{spent}\\
-\code{test_kernel} & \eqref{eq:second} against finite differences; RWG entries \eqref{eq:entry} against point moments; PEC sphere against the Mie series\\
+\code{test_kernel} & \eqref{eq:second} against finite differences; RWG entries \eqref{eq:entry} against point moments; far pairs against order 32 of PEAKMOM and against PEAKMOM alone; PEC sphere against the Mie series\\
 \code{test_h2} & product error; test of the ID \eqref{eq:idtest} with samples of any size; scaling \eqref{eq:maxscaling}; weights \eqref{eq:weight} against singular values; absolute floor; memory of the build and of the recompression; entries that are not finite; options; equal bits\\
 \code{test_rss} & error against dense LU, for the first kind down to $\varepsilon=10^{-12}$; tiny diagonal entry; graded mesh; vectors of a wrong size; \code{build} that fails; skeletons hold bases and fill \eqref{eq:dropped}; guard \eqref{eq:guard}; screen \eqref{eq:screen}; tiny diagonal blocks (Table~\ref{tab:twofields}); wrong input on 1 process; trace; second LU; CFIE sphere against the Mie series\\
 \code{test_root} & root LU against LAPACK; equal bits; singular matrix; pivot ratio\\
@@ -1918,9 +1973,9 @@ ellipsoid \eqref{eq:second} & 4000 & 5 & $10^{-3}$ & $5.1\cdot10^{-4}$ & $5.9\cd
  & &  & $10^{-6}$ & $3.7\cdot10^{-7}$ & $3.6\cdot10^{-7}$ & 118 & 57 & 62\,\% & 221\\
 first kind \eqref{eq:first} & 4000 & 5 & $10^{-4}$ & $6.3\cdot10^{-4}$ & $2.9\cdot10^{-4}$ & 65 & 28 & 3\,\% & 149\\
  & &  & $10^{-6}$ & $7.5\cdot10^{-6}$ & $3.0\cdot10^{-6}$ & 116 & 51 & 10\,\% & 297\\
-RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $6.6\cdot10^{-5}$ & $6.4\cdot10^{-5}$ & 283 & 57 & 15\,\% & 208\\
- & &  & $10^{-6}$ & $3.4\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 527 & 89 & 63\,\% & 137\\
-RWG EFIE, sphere & 3000 & 3 & $10^{-4}$ & $7.1\cdot10^{-4}$ & $7.3\cdot10^{-4}$ & 269 & 51 & 13\,\% & 196\\
+RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $6.7\cdot10^{-5}$ & $6.2\cdot10^{-5}$ & 282 & 57 & 15\,\% & 207\\
+ & &  & $10^{-6}$ & $3.4\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 526 & 89 & 63\,\% & 137\\
+RWG EFIE, sphere & 3000 & 3 & $10^{-4}$ & $7.0\cdot10^{-4}$ & $7.1\cdot10^{-4}$ & 269 & 52 & 13\,\% & 196\\
  & &  & $10^{-6}$ & $4.0\cdot10^{-6}$ & $4.5\cdot10^{-6}$ & 483 & 83 & 52\,\% & 138\\
 RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.1\cdot10^{-5}$ & 256 & 43 & 17\,\% & 63\\
  & &  & $10^{-6}$ & $2.4\cdot10^{-7}$ & $2.5\cdot10^{-7}$ & 460 & 75 & 39\,\% & 97\\
@@ -1989,8 +2044,8 @@ first kind & 25 & $10^{-4}$ & 3.9 & 3.7 & 0.78 & 0.89 & 76\\
  & & $10^{-6}$ & 18.8 & 0.7 & 0.79 & 1.01 & 193\\
 2 plates, gap 0.5\,m & 40 & $10^{-4}$ & 0.7 & 0.6 & 0.68 & 0.78 & 90\\
  & & $10^{-6}$ & 3.2 & 0.7 & 0.94 & 1.11 & 129\\
-RWG CFIE, sphere & 6 & $10^{-4}$ & 0.4 & 0.4 & 0.82 & 1.00 & 102\\
- & & $10^{-6}$ & 0.2 & 0.2 & 1.15 & 1.37 & 83\\
+RWG CFIE, sphere & 6 & $10^{-4}$ & 0.4 & 0.4 & 0.83 & 1.01 & 103\\
+ & & $10^{-6}$ & 0.2 & 0.2 & 1.16 & 1.38 & 83\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2282,25 +2337,47 @@ $N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum & largest & larg
 \end{itemize}
 \begin{table}[H]
 \centering
-\caption{Measured scaling with PEAKMOM entries. RWG CFIE on a sphere, $\alpha=0.5$, $N=5880$, $\kappa=6$, 1 run each. Same machine.}\label{tab:scalingrwg}
+\caption{Measured scaling with RWG entries. CFIE on a sphere, $\alpha=0.5$, $N=5880$, $\kappa=6$, best of 2 runs. Same machine.}\label{tab:scalingrwg}
 \begin{tabular}{@{}rrrrrrr@{}}
 \toprule
 $\varepsilon$ & $P$ & $t$ & build (s) & LU (s) & solve (s) & residual\\
 \midrule
-$10^{-4}$ & 1 & 1 & 98.3 & 2.45 & 0.035 & $6.1\cdot10^{-5}$\\
- & 1 & 4 & 39.7 & 0.98 & 0.018 & $6.1\cdot10^{-5}$\\
- & 2 & 2 & 43.9 & 1.33 & 0.021 & $6.1\cdot10^{-5}$\\
- & 4 & 1 & 50.1 & 1.73 & 0.025 & $6.1\cdot10^{-5}$\\
-$10^{-6}$ & 1 & 4 & 58.3 & 3.14 & 0.032 & $3.7\cdot10^{-7}$\\
+$10^{-4}$ & 1 & 1 & 29.8 & 2.24 & 0.026 & $6.4\cdot10^{-5}$\\
+ & 1 & 4 & 8.0 & 0.72 & 0.014 & $6.4\cdot10^{-5}$\\
+ & 2 & 2 & 8.1 & 0.82 & 0.016 & $6.4\cdot10^{-5}$\\
+ & 4 & 1 & 9.7 & 1.23 & 0.022 & $6.4\cdot10^{-5}$\\
+$10^{-6}$ & 1 & 4 & 11.3 & 1.78 & 0.021 & $3.5\cdot10^{-7}$\\
 \bottomrule
 \end{tabular}
 \end{table}
-The build needs 97\,\% of the time: 5.3\,$\mu$s for each entry with 1 thread, 8.5 to 10.7\,$\mu$s of core time on 4 cores. 4 independent copies ($N=2430$) need 1.4 times the time of 1 copy, a speedup of 2.9 for the work of 4 cores. The code gets 2.0 ($P=4$) to 2.5 ($t=4$) here and 2.6 to 3.1 for $N=2430$.
+The build needs about 90\,\% of the time: 1.6\,$\mu$s for each entry with 1 thread. The speedup of the build with 4 cores is 3.1 ($P=4$) to 3.7 ($t=4$).
+
+\paragraph{Blocks of far pairs.}
+\begin{table}[H]
+\centering
+\caption{Build with PEAKMOM alone and with Algorithm~\ref{alg:farpairs}. Sphere, $\varepsilon=10^{-4}$, $P=1$, $t=4$; 1 to 3 runs of each code in turn.}\label{tab:farspeed}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & & & \multicolumn{2}{c}{build (s)} & \\
+\cmidrule(lr){4-5}
+equation & $N$ & $\kappa$ & PEAKMOM alone & far blocks & factor\\
+\midrule
+CFIE, $\alpha=0.5$ & 3000 & 3 & 9.5 to 10.6 & 3.7 to 4.4 & 2.6\\
+ & 3000 & 10 & 12.7 to 15.0 & 6.2 to 7.3 & 2.0\\
+ & $12\,000$ & 10 & 57.9 to 66.0 & 17.1 to 17.2 & 3.4\\
+EFIE & $12\,000$ & 10 & 38.9 & 14.5 to 16.0 & 2.7\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Factor: ratio of the shortest times. Ranks, number of entries and memory of the factors change by less than 1\,\%, the residual by up to 10\,\%.
+\item Share of the entry time with PEAKMOM alone, $N=12\,000$: 86\,\% for pairs with a gap of $r\ge3$. $N=3000$: 72\,\%. With far blocks the touching and near pairs need most of the time: about 200\,$\mu$s for each pair, and they are computed 1.6 times on average, because neighbour blocks share triangles.
+\end{itemize}
 
 \paragraph{Quadrature orders of PEAKMOM.}
 \begin{table}[H]
 \centering
-\caption{Orders of PEAKMOM. RWG CFIE on a sphere, $\alpha=0.5$, $\kappa=10$, $\varepsilon=10^{-4}$, $t=4$, 1 to 3 runs. Error: against $\varepsilon=10^{-7}$ with order 0.}\label{tab:orders}
+\caption{Orders of PEAKMOM. RWG CFIE on a sphere, $\alpha=0.5$, $\kappa=10$, $\varepsilon=10^{-4}$, $t=4$, 1 to 3 runs, PEAKMOM alone. Error: against $\varepsilon=10^{-7}$ with order 0.}\label{tab:orders}
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
  & \multicolumn{3}{c}{$N=3000$} & \multicolumn{2}{c}{$N=12\,000$}\\
@@ -2367,7 +2444,7 @@ model & 128\,000 & 10 & $64\times32$ & 0.27\\
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item Model against measurement, $N=512\,000$, $P=4$: build 20.3 against 28.2\,s, LU 13.4 against 15.7\,s. The model does not contain the memory bandwidth that 4 processes share.
 \item The build scales: its tasks are independent on each level, and a sample moves between the processes of 1 group only.
-\item With RWG entries (6\,$\mu$s) the build efficiency for $N=32\,000$ is 0.94, 0.87, 0.68 for $P=16$, 64, 256.
+\item With RWG entries (mean 1.6\,$\mu$s) the build efficiency for $N=32\,000$ is 0.94, 0.86, 0.67 for $P=16$, 64, 256. The model gives each entry the same time.
 \item The LU does not scale in the strong sense. A coarse level has fewer boxes than $P\,n_\text{col}$. For $N=128\,000$ the LU time does not go below 0.27\,s, also with $t=32$ (Table~\ref{tab:boxspeed}). The chain of 1 box is the QR and the eigenvalue solver of K1.
 \item Weak scaling of the LU with $n$ unknowns for each process: $\frac{P\,T_1(n)}{T_1(Pn)}\,E_P(Pn)$, with the efficiency $E_P$ of Figure~\ref{fig:replay} and the measured time $T_1$ of 1 thread: 0.82, 2.88, 10.6, 43.9\,s for $N=8000$, $32\,000$, $128\,000$, $512\,000$ (best of 2 to 6 runs). $n=32\,000$: 0.94, 0.74 for $P=4$, 16. $n=8000$: 0.90, 0.71, 0.51 for $P=4$, 16, 64.
 \end{itemize}

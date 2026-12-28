@@ -50,6 +50,7 @@ Mesh plate(int nx, int ny, double lx, double ly);                // z = 0, norma
 #ifdef PEAKH2_WITH_PEAKMOM
 // PEC surface integral equation on RWG functions, entries from PEAKMOM.  zeta: wave impedance.
 // alpha 1: EFIE / zeta; 0: MFIE; between: CFIE / zeta = alpha EFIE / zeta + (1 - alpha) MFIE.  (eq:system, eq:entry)
+// order 0: PEAKMOM default orders, with real k > 0 far pairs in blocks (alg:farpairs); else that order, PEAKMOM only.
 class RwgKernel : public Kernel {
  public:
   RwgKernel(Mesh m, cplx k, double alpha, int order = 0);
