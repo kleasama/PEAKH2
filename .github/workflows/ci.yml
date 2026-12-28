@@ -1,0 +1,64 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  APT: sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20
+  PKG: g++ gfortran cmake ninja-build libopenmpi-dev openmpi-bin libopenblas-dev python3-yaml
+jobs:
+
+  # lint, graph, build, all suites
+  linux:
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: $APT update && $APT install -y --no-install-recommends $PKG
+      - run: pip install --user --break-system-packages ruff==0.16.9 && python3 -m ruff check .
+      - run: make graph
+      # PEAKMOM_TOKEN: read access; only necessary if the PEAKMOM repository is not public
+      - run: make deps ${T:+PEAKMOM="https://x-access-token:$T@github.com/kleasama/peakmom"}
+        env:
+          T: ${{ secrets.PEAKMOM_TOKEN }}
+      - run: make build
+      - run: make test
+
+  # line coverage of src/ >= 95 %
+  coverage:
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: $APT update && $APT install -y --no-install-recommends $PKG
+      # PEAKMOM_TOKEN: read access; only necessary if the PEAKMOM repository is not public
+      - run: make deps ${T:+PEAKMOM="https://x-access-token:$T@github.com/kleasama/peakmom"}
+        env:
+          T: ${{ secrets.PEAKMOM_TOKEN }}
+      - run: make coverage
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: coverage
+          path: reports/coverage.md
+          retention-days: 14
+
+  # handbook PDF; fails on an undefined or duplicate label
+  docs:
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: $APT update && $APT install -y --no-install-recommends latexmk lmodern texlive-latex-recommended texlive-latex-extra texlive-science texlive-pictures texlive-plain-generic texlive-science
+      - run: make docs
+      - uses: actions/upload-artifact@v5
+        with:
+          name: peakh2-pdf
+          path: docs/peakh2.pdf
+          retention-days: 14

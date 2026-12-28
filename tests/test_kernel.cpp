@@ -1,0 +1,343 @@
+// Matrix entries: synthetic point kernels, meshes, RWG functions with PEAKMOM.
+#include <algorithm>
+#include <map>
+#include <numbers>
+#include <set>
+
+#include "check.hpp"
+#include "kernel.hpp"
+#ifdef PEAKH2_WITH_PEAKMOM
+#include <peakmom.h>
+#endif
+
+using namespace ph2;
+using std::numbers::pi;
+
+namespace {
+using V3 = std::array<double, 3>;
+V3 at(const std::vector<double>& x, int i) { return {x[3 * i], x[3 * i + 1], x[3 * i + 2]}; }
+V3 operator+(V3 a, V3 b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
+V3 operator*(double s, V3 a) { return {s * a[0], s * a[1], s * a[2]}; }
+V3 operator-(V3 a, V3 b) { return a + -1.0 * b; }
+double dot(V3 a, V3 b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+V3 cross(V3 a, V3 b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+double len(V3 a) { return std::sqrt(dot(a, a)); }
+
+std::vector<int> range(int n) {
+  std::vector<int> v(n);
+  for (int i = 0; i < n; i++) v[i] = i;
+  return v;
+}
+Mat full(const Kernel& a) {
+  Mat m(a.size(), a.size());
+  a.block(range(a.size()), range(a.size()), m);
+  return m;
+}
+double volume(const Mesh& m) {  // divergence theorem: positive if the normals point outwards
+  double s = 0;
+  for (std::size_t t = 0; t < m.t.size(); t += 3)
+    s += dot(at(m.v, m.t[t]), cross(at(m.v, m.t[t + 1]), at(m.v, m.t[t + 2]))) / 6;
+  return s;
+}
+// Directed edges; a surface with one orientation has each of them at most 1 time.
+std::set<std::pair<int, int>> directed_edges(const Mesh& m) {
+  std::set<std::pair<int, int>> e;
+  for (std::size_t t = 0; t < m.t.size(); t += 3)
+    for (int a = 0; a < 3; a++) e.insert({m.t[t + a], m.t[t + (a + 1) % 3]});
+  return e;
+}
+}  // namespace
+
+TEST(normals_point_out_of_the_body) {
+  for (const PointCloud& c : {ellipsoid(400, {1, 0.6, 0.35}), two_plates(200, 0.1)}) {
+    const int n = int(c.x.size() / 3);
+    double top = -1, unit = 0;
+    for (int i = 0; i < n; i++) {  // convex body: each point is behind each tangent plane
+      unit = std::max(unit, std::abs(len(at(c.n, i)) - 1));
+      for (int j = 0; j < n; j++) top = std::max(top, dot(at(c.x, j) - at(c.x, i), at(c.n, i)));
+    }
+    CHECK_LE(top, 1e-14);
+    CHECK_LE(unit, 1e-14);
+  }
+}
+
+TEST(point_weights_integrate_polynomials) {
+  const PointCloud s = ellipsoid(2000, {1, 1, 1}), p = two_plates(800, 0.3);
+  double x2 = 0, xy = 0, z2 = 0, q = 0;
+  for (int i = 0; i < 2000; i++) {
+    const V3 x = at(s.x, i);
+    x2 += s.w * x[0] * x[0], z2 += s.w * x[2] * x[2], xy += s.w * x[0] * x[1];
+  }
+  for (std::size_t i = 0; i < p.x.size(); i += 3) q += p.w * p.x[i] * p.x[i + 1] * p.x[i + 2];
+  CHECK_LE(std::abs(x2 - 4 * pi / 3), 1e-3);
+  CHECK_LE(std::abs(z2 - 4 * pi / 3), 1e-3);
+  CHECK_LE(std::abs(xy), 1e-3);
+  CHECK_LE(std::abs(q - 0.3 / 4), 1e-14);  // plate at z = 0.3 only
+}
+
+TEST(second_kind_entries_against_finite_differences) {
+  const PointCloud c = ellipsoid(50, {1, 0.6, 0.35});
+  const double k = 3, h = 1e-5;
+  const Mat a = full(PointKernel(c, k));
+  double err = 0, top = 0;
+  for (int i = 0; i < 50; i++)
+    for (int j = 0; j < 50; j++) {
+      if (i == j) continue;
+      const V3 x = at(c.x, i), y = at(c.x, j), n = at(c.n, j);
+      const auto g = [&](double s) {
+        const double r = len(y + s * n - x);
+        return c.w * std::exp(cplx(0, k * r)) / (4 * pi * r);
+      };
+      err = std::max(err, std::abs(a(i, j) - ((g(h) - g(-h)) / (2 * h) - cplx(0, k) * g(0))));
+      top = std::max(top, std::abs(a(i, j)));
+    }
+  CHECK_LE(err / top, 1e-7);
+}
+
+TEST(row_sums_against_the_potentials_of_a_sphere) {
+  // Uniform density on the unit sphere, k = 0: 1/2 + double layer = 0, single layer S = 1.
+  // Double layer = -S / 2 here; the matrix leaves out its self term.
+  const int n = 2000;
+  const PointCloud c = ellipsoid(n, {1, 1, 1});
+  const Mat d = full(PointKernel(c, 0)), s = full(PointKernel(c, 0, true));
+  double ed = 0, es = 0;
+  for (int i = 0; i < n; i++) {
+    cplx rd = 0, rs = 0;
+    for (int j = 0; j < n; j++) rd += d(i, j), rs += s(i, j);
+    ed = std::max(ed, std::abs(rd - 0.5 * s(i, i))), es = std::max(es, std::abs(rs - 1.0));
+  }
+  CHECK_LE(ed, 5e-3);
+  CHECK_LE(es, 5e-3);  // the self term is 2e-2
+}
+
+TEST(icosphere_is_closed_and_oriented) {
+  for (int q : {1, 2, 3, 5}) {
+    const Mesh m = icosphere(q, {1, 0.6, 0.35});
+    const int nv = int(m.v.size() / 3), nt = int(m.t.size() / 3);
+    const auto e = directed_edges(m);
+    CHECK(int(e.size()) == 3 * nt);
+    for (const auto& [a, b] : e) CHECK(e.count({b, a}));
+    CHECK(nt == 20 * q * q && nv - int(e.size()) / 2 + nt == 2);
+    for (int i = 0; i < nv; i++) {
+      const V3 x = at(m.v, i);
+      CHECK_LE(std::abs(x[0] * x[0] + x[1] * x[1] / 0.36 + x[2] * x[2] / 0.1225 - 1), 1e-14);
+    }
+  }
+  const double v = 4 * pi / 3 * 0.6 * 0.35;
+  const double e4 = v - volume(icosphere(4, {1, 0.6, 0.35})), e8 = v - volume(icosphere(8, {1, 0.6, 0.35}));
+  CHECK_LE(std::abs(e4 / e8 - 4), 0.2);  // second order, from below
+  CHECK(e8 > 0 && e8 < 0.02 * v);
+}
+
+TEST(plate_has_the_correct_area_and_boundary) {
+  const Mesh m = plate(4, 3, 2, 0.5);
+  const auto e = directed_edges(m);
+  const int nt = int(m.t.size() / 3);
+  int rim = 0;
+  double area = 0;
+  for (const auto& [a, b] : e) rim += !e.count({b, a});
+  for (int t = 0; t < nt; t++) {
+    const V3 a = at(m.v, m.t[3 * t]), n = cross(at(m.v, m.t[3 * t + 1]) - a, at(m.v, m.t[3 * t + 2]) - a);
+    CHECK(n[2] > 0);
+    area += n[2] / 2;
+  }
+  CHECK(int(e.size()) == 3 * nt && rim == 2 * (4 + 3));
+  CHECK_LE(std::abs(area - 1), 1e-14);
+}
+
+#ifdef PEAKH2_WITH_PEAKMOM
+namespace {
+double max_abs(const Mat& a) {
+  double t = 0;
+  for (std::int64_t i = 0; i < a.size(); i++) t = std::max(t, std::abs(a.data()[i]));
+  return t;
+}
+double max_diff(Mat a, const Mat& b) {
+  for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] -= b.data()[i];
+  return max_abs(a);
+}
+// RWG function from the mesh alone: + on the triangle with the lower number.
+struct Rwg {
+  int a, b;                 // edge vertices
+  std::array<int, 2> t, p;  // triangles (+, -) and their opposite vertices
+};
+std::vector<Rwg> functions(const Mesh& m, const std::vector<double>& mid) {
+  std::map<std::pair<int, int>, Rwg> e;
+  for (int t = 0; t < int(m.t.size() / 3); t++)
+    for (int c = 0; c < 3; c++) {
+      const int u = m.t[3 * t + c], v = m.t[3 * t + (c + 1) % 3], w = m.t[3 * t + (c + 2) % 3];
+      const auto [it, fresh] = e.try_emplace(std::minmax(u, v), Rwg{u, v, {t, -1}, {w, -1}});
+      if (!fresh) it->second.t[1] = t, it->second.p[1] = w;
+    }
+  std::vector<Rwg> out;
+  for (std::size_t i = 0; i < mid.size() / 3; i++)
+    for (const auto& [key, f] : e)
+      if (f.t[1] >= 0 && len(0.5 * (at(m.v, f.a) + at(m.v, f.b)) - at(mid, int(i))) < 1e-12) out.push_back(f);
+  return out;
+}
+// Triangle rule, n^2 points: collapsed Gauss-Legendre, clustered at the edges (weak singularities).
+struct Rule {
+  std::vector<V3> l;
+  std::vector<double> w;  // sum = 1
+};
+Rule rule(int n) {
+  std::vector<double> x(n), w(n);
+  for (int i = 0; i < n; i++) {
+    double z = std::cos(pi * (i + 0.75) / (n + 0.5)), d = 1;
+    for (int it = 0; it < 20; it++) {
+      const double p = std::legendre(n, z);
+      d = n * (z * p - std::legendre(n - 1, z)) / (z * z - 1);
+      z -= p / d;
+    }
+    const double s = (1 + z) / 2;
+    x[i] = s * s * s * (10 - 15 * s + 6 * s * s);
+    w[i] = 30 * s * s * (1 - s) * (1 - s) / ((1 - z * z) * d * d);
+  }
+  Rule r;
+  for (int i = 0; i < n; i++)
+    for (int j = 0; j < n; j++) {
+      r.l.push_back({1 - x[i], x[i] * (1 - x[j]), x[i] * x[j]});
+      r.w.push_back(2 * x[i] * w[i] * w[j]);
+    }
+  return r;
+}
+// Entry of the EFIE and of the MFIE: point moments of the source triangle, outer rule on the test triangle.
+std::array<cplx, 2> reference(const Mesh& m, const Rwg& f, const Rwg& g, double k, const Rule& r) {
+  std::array<cplx, 2> z{};
+  const double lf = len(at(m.v, f.a) - at(m.v, f.b)), lg = len(at(m.v, g.a) - at(m.v, g.b));
+  for (int hf = 0; hf < 2; hf++)
+    for (int hg = 0; hg < 2; hg++) {
+      V3 v[3], s[3];
+      for (int c = 0; c < 3; c++) v[c] = at(m.v, m.t[3 * f.t[hf] + c]), s[c] = at(m.v, m.t[3 * g.t[hg] + c]);
+      const V3 nv = cross(v[1] - v[0], v[2] - v[0]);
+      const double af = len(nv) / 2, ag = len(cross(s[1] - s[0], s[2] - s[0])) / 2, sign = hf == hg ? 1 : -1;
+      const V3 pf = at(m.v, f.p[hf]), pg = at(m.v, g.p[hg]);
+      for (std::size_t q = 0; q < r.w.size(); q++) {
+        const V3 x = r.l[q][0] * v[0] + r.l[q][1] * v[1] + r.l[q][2] * v[2];
+        cplx pot[3], normal[3], grad[9];
+        CHECK(peakmom_eval_point_moments(&s[0][0], k, 0, 1, 1, x.data(), 0, pot, normal, grad) == PEAKMOM_OK);
+        const V3 fx = lf / (2 * af) * (x - pf), nf = 1 / (2 * af) * cross(nv, fx);
+        const double w = sign * r.w[q] * af;
+        for (int j = 0; j < 3; j++) {
+          const V3 gj = lg / (2 * ag) * (s[j] - pg);
+          z[0] += w * pot[j] * cplx(0, -k) * (dot(fx, gj) - lf * lg / (af * ag * k * k));
+          if (f.t[hf] == g.t[hg]) continue;  // flat triangle: n x f . (grad g x f) = 0
+          const V3 c = cross(gj, nf);  // nf . (grad x gj) = grad . (gj x nf)
+          for (int d = 0; d < 3; d++) z[1] += w * grad[3 * j + d] * c[d];
+        }
+        if (f.t[hf] == g.t[hg]) z[1] += 0.5 * w * dot(fx, lg / (2 * ag) * (x - pg));
+      }
+    }
+  return z;
+}
+Mat solve(Mat a, Mat b) {
+  std::vector<int> p;
+  CHECK(lu(a, p));
+  lu_solve(a, p, b);
+  return b;
+}
+}  // namespace
+
+TEST(rwg_entries_against_point_moments) {
+  const Mesh m = icosphere(2, {1, 0.6, 0.35});
+  const double k = 2;
+  const RwgKernel efie(m, k, 1), mfie(m, k, 0), cfie(m, k, 0.3);
+  const auto f = functions(m, efie.points());
+  CHECK(efie.size() == 120 && f.size() == 120);
+  const std::vector<int> rows = {0, 41, 87};
+  Mat z[3] = {Mat(3, 120), Mat(3, 120), Mat(3, 120)}, ref[3] = {z[0], z[0], z[0]};
+  efie.block(rows, range(120), z[0]);
+  mfie.block(rows, range(120), z[1]);
+  cfie.block(rows, range(120), z[2]);
+  const Rule r = rule(10);
+  for (int i = 0; i < 3; i++)
+    for (int j = 0; j < 120; j++) {
+      const auto e = reference(m, f[rows[i]], f[j], k, r);
+      ref[0](i, j) = e[0], ref[1](i, j) = e[1], ref[2](i, j) = 0.3 * e[0] + 0.7 * e[1];
+    }
+  for (int q = 0; q < 3; q++) CHECK_LE(max_diff(z[q], ref[q]) / max_abs(ref[q]), 1e-5);
+}
+
+TEST(rwg_functions_of_an_open_plate) {
+  const Mesh m = plate(4, 3, 1, 1);
+  const RwgKernel a(m, 1, 1);
+  CHECK(a.size() == (3 * 24 - 14) / 2);  // interior edges only
+  CHECK(functions(m, a.points()).size() == std::size_t(a.size()));
+}
+
+TEST(rwg_rejects_an_edge_with_3_triangles) {
+  const Mesh m{{0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0}, {0, 1, 2, 0, 1, 3, 0, 1, 4}};
+  CHECK_THROWS(RwgKernel(m, 1, 1), std::invalid_argument);
+}
+
+TEST(rwg_reports_a_peakmom_error) {
+  Mesh m = plate(1, 1, 1, 1);
+  Mat z(1, 1);
+  CHECK_THROWS(RwgKernel(m, 0, 1).block({0}, {0}, z), std::runtime_error);  // the EFIE needs k != 0
+  for (int c = 0; c < 3; c++) m.v[9 + c] = m.v[3 + c];                      // triangle without area
+  CHECK_THROWS(RwgKernel(m, 1, 0).block({0}, {0}, z), std::runtime_error);
+}
+
+TEST(efie_is_symmetric) {
+  for (const Mesh& m : {icosphere(2, {1, 0.6, 0.35}), plate(5, 5, 1, 1)}) {
+    const Mat z = full(RwgKernel(m, cplx(2, 0.1), 1));
+    Mat t = z.adjoint();
+    for (std::int64_t i = 0; i < t.size(); i++) t.data()[i] = std::conj(t.data()[i]);
+    CHECK_LE(max_diff(z, t) / max_abs(z), 1e-6);  // PEAKMOM contract
+  }
+}
+
+TEST(loop_currents_have_no_charge) {
+  // Sum of the functions around a vertex, scaled to a divergence-free current: for small k the
+  // scalar potential (1 / k) cancels only if all functions have the orientation + to -.
+  const Mesh m = icosphere(2, {1, 1, 1});
+  const RwgKernel a(m, 1e-3, 1);
+  const auto f = functions(m, a.points());
+  const auto e = directed_edges(m);
+  const Mat z = full(a);
+  for (int v : {0, 5, 20}) {
+    Mat x(a.size(), 1);
+    for (int i = 0; i < a.size(); i++) {
+      if (f[i].a != v && f[i].b != v) continue;
+      const int w = f[i].a + f[i].b - v, *t = &m.t[3 * f[i].t[0]];
+      bool left = false;  // + triangle on the left of the edge v -> w
+      for (int c = 0; c < 3; c++) left |= t[c] == v && t[(c + 1) % 3] == w;
+      x(i, 0) = (left ? 1 : -1) / len(at(m.v, v) - at(m.v, w));
+    }
+    CHECK_LE(max_abs(mul(z, x)) / (max_abs(z) * max_abs(x)), 1e-5);
+  }
+}
+
+TEST(block_entries_do_not_depend_on_the_request) {
+  const RwgKernel a(icosphere(2, {1, 0.6, 0.35}), 2, 0.5);
+  const Mat z = full(a);
+  const std::vector<int> r = {17, 3, 99, 3, 50}, c = {64, 0, 17, 118};
+  Mat b(5, 4);
+  b(2, 2) = 7;  // old content must vanish
+  a.block(r, c, b);
+  for (int i = 0; i < 5; i++)
+    for (int j = 0; j < 4; j++) CHECK(b(i, j) == z(r[i], c[j]));
+}
+
+TEST(pec_sphere_against_the_mie_series) {
+  const double k = 1.2;
+  const V3 pol = {1, 0, 0}, dir = {0, 0, 1}, back = {0, 0, -1};
+  cplx fwd = 0, bwd = 0;
+  for (int n = 1; n < 12; n++) {
+    const auto j = [&](int q) { return std::sph_bessel(q, k); };
+    const auto h = [&](int q) { return cplx(std::sph_bessel(q, k), std::sph_neumann(q, k)); };
+    const cplx a = (k * j(n - 1) - n * j(n)) / (k * h(n - 1) - double(n) * h(n)), b = j(n) / h(n);
+    fwd += (2 * n + 1.0) * (a + b), bwd += (n % 2 ? -1 : 1) * (2 * n + 1.0) * (a - b);
+  }
+  const double ext = 2 * pi / (k * k) * fwd.real(), radar = pi / (k * k) * std::norm(bwd);
+  for (double alpha : {1.0, 0.0, 0.5}) {
+    const RwgKernel a(icosphere(3, {1, 1, 1}), k, alpha);
+    const Mat x = solve(full(a), a.plane_wave(pol, dir));
+    // Far field F: E = F exp(i k r) / r.
+    const cplx c = cplx(0, k * 376.730313668 / (4 * pi));
+    const cplx f = c * a.far_moment(x, pol, dir), g = c * a.far_moment(x, pol, back);
+    CHECK_LE(std::abs(4 * pi / k * f.imag() / ext - 1), 0.06);  // optical theorem
+    CHECK_LE(std::abs(4 * pi * std::norm(g) / radar - 1), 0.06);
+  }
+}
+#endif

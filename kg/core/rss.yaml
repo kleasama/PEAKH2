@@ -1,0 +1,106 @@
+# RS-S LU of the H2-matrix.
+- id: rss.scale
+  is: absolute threshold tau = eps x largest 2-norm of a leaf diagonal block
+  doc: [alg:rss]
+  src: [src/rss.cpp#Rss::Rss, src/rss.hpp#tau_]
+  uses: [dense.norm2]
+- id: rss.fill
+  is: fill block between distance-2 boxes; starts at 0; dense
+  doc: [tab:state]
+  src: [src/rss.hpp#fill_]
+  uses: [tree.ring]
+- id: rss.closure
+  is: each update goes to a near or fill block; the parent pair is again in N or D2
+  doc: [prop:closure, sec:closure]
+  src: [src/rss.cpp#Rss::assemble_parent]
+  uses: [rss.fill]
+- id: rss.extend
+  is: "basis extension: eigenvectors of the fill Gram in the complement with eigenvalue > tau^2"
+  doc: [sec:extension, eq:fillgram, eq:dropped]
+  src: [src/rss.cpp#extend]
+  uses: [rss.scale, rss.fill, dense.eig, dense.qr]
+  tests: [test.rss]
+- id: rss.pad
+  is: row and column skeletons get equal size with the next complement columns
+  doc: [sec:extension]
+  src: [src/rss.cpp#Split, src/rss.cpp#Rss::pivot]
+  uses: [rss.extend]
+- id: rss.coordinates
+  is: "skeleton order: basis, extension, pad; thus a coupling block needs zeros only, no write"
+  doc: [eq:pad]
+  src: [src/rss.cpp#Rss::child_block]
+  uses: [rss.pad]
+- id: rss.guard
+  is: small pivot ratio of A_RR gives a common skeleton space, then no redundant part
+  doc: [sec:guard, eq:guard]
+  src: [src/rss.cpp#missing, src/rss.cpp#Rss::pivot]
+  uses: [rss.extend]
+  tests: [test.rss]
+  val: {ratio: 1.0e-8, sine: 0.1}
+- id: rss.pivot
+  is: "local work of box B: extend, pad, LU of A_RR, generators, Schur complement of A_SS"
+  doc: [alg:pivot, eq:schur-skeleton]
+  src: [src/rss.cpp#Rss::pivot]
+  uses: [rss.unitary, rss.pad, rss.guard, rss.generators, dense.lu]
+  tests: [test.rss]
+- id: rss.generators
+  is: "record of box B: T^r, U, G_S for rows and T^c, V, H_S for columns"
+  doc: [eq:records, tab:data]
+  src: [src/rss.hpp#Pivot]
+  uses: [dense.mat]
+- id: rss.panel
+  is: panels H = T^r A_BY and G = A_XB T^c; projection of row and column B to the skeleton
+  doc: [eq:panels]
+  src: [src/rss.cpp#PanelJob, src/rss.hpp#Level]
+  uses: [rss.generators, rss.fill]
+- id: rss.update
+  is: Schur update A_XY -= G_X H_Y into a near or fill block
+  doc: [eq:schur]
+  src: [src/rss.cpp#UpdateJob]
+  uses: [rss.panel, dense.gemm]
+- id: rss.screen
+  is: skip an update with |G| |H| <= tau / screen
+  doc: [eq:screen]
+  src: [src/rss.cpp#skipped, src/h2.hpp#screen]
+  uses: [rss.update, rss.scale]
+  tests: [test.rss]
+  val: {screen: 200}
+- id: rss.order
+  is: "fixed global elimination order: level, colour, node number; it does not depend on P or t"
+  doc: [sec:state]
+  src: [src/rss.cpp#Rss::Rss]
+  uses: [tree.colour]
+  tests: [test.bits]
+- id: rss.level
+  is: parent block = child near blocks, fill and padded coupling in skeleton coordinates
+  doc: [sec:level, eq:parentnear, eq:parentfill]
+  src: [src/rss.cpp#Rss::assemble_parent, src/rss.cpp#Rss::child_block]
+  uses: [rss.coordinates, rss.closure, h2.coupling]
+- id: rss.root
+  is: remaining skeleton system at level top, dense LU
+  doc: [sec:root]
+  src: [src/rss.cpp#Rss::assemble_root]
+  uses: [rss.level, par.root_lu, tree.top]
+  tests: [test.rss]
+- id: rss.factor
+  is: "RS-S LU: for each level all colours, then the level change; then the root"
+  doc: [alg:rss]
+  src: [src/rss.cpp#Rss::Rss, src/rss.hpp#Rss]
+  uses: [h2.recompress, rss.order, par.round, rss.level, rss.root]
+  tests: [test.accuracy, test.rss, test.bits]
+- id: rss.solve
+  is: forward sweep in elimination order, root solve, backward sweep in reverse order
+  doc: [alg:solve, eq:forward, eq:backward-sweep]
+  src: [src/rss.cpp#Rss::solve]
+  uses: [rss.factor, par.exchange]
+  tests: [test.accuracy, test.rss]
+- id: rss.unitary
+  is: change of B to redundant and skeleton unknowns with unitary matrices per side
+  doc: [sec:unitary, eq:split]
+  src: [src/rss.cpp#Split]
+  uses: [dense.qr]
+- id: rss.error
+  is: "backward error of the LU: dropped fill and skipped updates; no growth factor"
+  doc: [sec:error, eq:backward, eq:solution-error]
+  uses: [rss.extend, rss.screen, rss.unitary]
+  tests: [test.accuracy]

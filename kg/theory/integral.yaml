@@ -1,0 +1,52 @@
+# Conventions and integral equations.
+- id: conv.time
+  is: time factor exp(-i w t); wavenumber k complex; Green function exp(ikr) / (4 pi r)
+  doc: [tab:conventions, eq:green]
+  src: [src/kernel.hpp]
+  tests: [test.mie]
+- id: conv.numbering
+  is: DoF number (user) against tree position (solver); Tree::perm maps position to DoF
+  doc: [tab:conventions]
+  src: [src/tree.hpp#perm, src/h2.hpp#entries]
+  uses: [tree.cluster]
+- id: int.rwg
+  is: "RWG function per interior edge: + on the first triangle, - on the second; point = edge centre"
+  doc: [sec:rwg, eq:rwg]
+  src: [src/kernel_rwg.cpp#RwgKernel::points, src/kernel.hpp#Half]
+  tests: [test.rwg]
+- id: int.efie
+  is: "EFIE entry: tested L operator, rows divided by eta0 (alpha = 1)"
+  doc: [eq:efie, eq:zl]
+  src: [src/kernel_rwg.cpp#PEAKMOM_OP_L]
+  uses: [conv.time, int.rwg]
+  tests: [test.rwg]
+- id: int.mfie
+  is: "MFIE entry: tested n x K operator plus half the tested identity (alpha = 0)"
+  doc: [eq:mfie, eq:znk]
+  src: [src/kernel_rwg.cpp#PEAKMOM_OP_NK]
+  uses: [conv.time, int.rwg]
+  tests: [test.rwg]
+- id: int.cfie
+  is: CFIE = alpha EFIE + (1 - alpha) MFIE
+  doc: [eq:cfie, eq:system]
+  src: [src/kernel.hpp#alpha]
+  uses: [int.efie, int.mfie]
+  tests: [test.mie]
+- id: int.excitation
+  is: tested plane wave with the same EFIE and MFIE combination as the matrix
+  doc: [eq:planewave]
+  src: [src/kernel_rwg.cpp#RwgKernel::plane_wave, src/kernel_rwg.cpp#RwgKernel::moments]
+  uses: [int.cfie]
+  tests: [test.mie]
+- id: int.far_field
+  is: far-field moment of the RWG solution for 1 polarisation and 1 direction
+  src: [src/kernel_rwg.cpp#RwgKernel::far_moment]
+  uses: [int.rwg]
+  tests: [test.mie]
+- id: int.nystrom
+  is: synthetic point kernels, second kind (diagonal 1/2) and first kind (ill-conditioned)
+  doc: [eq:second, eq:first]
+  src: [src/kernel_synth.cpp#PointKernel::block]
+  uses: [conv.time]
+  tests: [test.point_kernel]
+  val: {first_kind_diag: w / (4 pi 0.3 h)}

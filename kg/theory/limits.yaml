@@ -1,0 +1,25 @@
+# Limits of the method and of the code.
+- id: limit.frequency
+  is: skeleton rank grows with the box size in wavelengths; low-rank LU stops near 50 to 100 wavelengths
+  doc: [sec:highfreq, tab:highfreq]
+- id: limit.conditioning
+  is: solution error is eps times the conditioning; EFIE and first-kind errors are above eps
+  doc: [eq:solution-error, tab:limits]
+  uses: [int.efie, int.nystrom]
+- id: limit.message
+  is: 1 message holds at most 2^31 - 1 complex entries
+  doc: [sec:types]
+  src: [src/comm.cpp#INT_MAX]
+  tests: [test.comm]
+- id: limit.boxes
+  is: a node number has 29 bits in a block key
+  doc: [sec:types, eq:key]
+  src: [src/h2_build.cpp#Context::Context, src/comm.cpp#key]
+- id: limit.shared_tree
+  is: each process holds points, tree and lists of the full problem
+  doc: [eq:replicated, tab:limits]
+  src: [src/h2.hpp#Context]
+- id: limit.tolerance
+  is: eps >= 1e-7; a Gram hides singular values below 1e-8 of the largest
+  doc: [tab:limits, sec:recompress]
+  uses: [h2.truncate]

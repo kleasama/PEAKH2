@@ -1,0 +1,95 @@
+// Root LU: against LAPACK, for each tile size and process count.
+#include <algorithm>
+#include <random>
+
+#include "check.hpp"
+#include "root.hpp"
+
+using namespace ph2;
+
+namespace {
+Mat random(int m, int n, unsigned seed) {
+  std::mt19937 g(seed);
+  std::normal_distribution<double> d;
+  Mat a(m, n);
+  for (int j = 0; j < n; j++)
+    for (int i = 0; i < m; i++) a(i, j) = {d(g), d(g)};
+  return a;
+}
+double diff(Mat a, const Mat& b) {
+  for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] -= b.data()[i];
+  return a.norm();
+}
+// Zero diagonal and rows of different size: the LU must exchange rows between the tiles.
+Mat matrix(int n) {
+  Mat a = random(n, n, 1);
+  for (int i = 0; i < n; i++) {
+    for (int j = 0; j < n; j++) a(i, j) *= 1 + 10 * (i % 7);
+    a(i, i) = 0;
+  }
+  return a;
+}
+Mat solve(MPI_Comm c, const Mat& a, const Mat& b, int tile) {
+  RootLu f(c, a.rows(), tile);
+  // Blocks that cross the tile limits, in 2 halves: add() must sum.
+  const int n = a.rows(), s = 11;
+  for (int half = 0; half < 2; half++)
+    for (int i = 0; i < n; i += s)
+      for (int j = 0; j < n; j += s) {
+        Mat p = a.block(i, j, std::min(s, n - i), std::min(s, n - j));
+        for (std::int64_t q = 0; q < p.size(); q++) p.data()[q] *= 0.5;
+        f.add(i, j, p);
+      }
+  CommStats st;
+  f.factor(st);
+  Mat x = b;
+  f.solve(x, st);
+  int procs;
+  MPI_Comm_size(c, &procs);
+  CHECK((st.bytes == 0) == (procs == 1) || f.tiles() < procs);
+  return x;
+}
+}  // namespace
+
+TEST(solution_agrees_with_lapack) {
+  for (const auto& [n, tile] : {std::pair(20, 1), {60, 7}, {60, 16}, {60, 60}, {60, 96}}) {
+    const Mat a = matrix(n), b = random(n, 3, 2);
+    Mat f = a, ref = b;
+    std::vector<int> p;
+    lu(f, p);
+    lu_solve(f, p, ref);
+    CHECK_LE(diff(solve(MPI_COMM_WORLD, a, b, tile), ref) / ref.norm(), 1e-11);
+  }
+}
+
+TEST(same_bits_as_one_process) {
+  const Mat a = matrix(75), b = random(75, 2, 3);
+  for (int tile : {8, 20}) CHECK(diff(solve(MPI_COMM_WORLD, a, b, tile), solve(MPI_COMM_SELF, a, b, tile)) == 0);
+}
+
+TEST(tiles_are_shared_evenly) {
+  RootLu f(MPI_COMM_WORLD, 100, 6);  // 17 tiles, the last tile has 4 columns
+  std::int64_t sum = f.bytes(), top = sum;
+  MPI_Allreduce(MPI_IN_PLACE, &sum, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(MPI_IN_PLACE, &top, 1, MPI_INT64_T, MPI_MAX, MPI_COMM_WORLD);
+  CHECK(sum == 100 * 100 * 16);
+  CHECK_LE(double(top), double(sum) / check::procs() + 6 * 100 * 16);
+}
+
+TEST(singular_matrix_throws_on_all_processes) {
+  Mat a = random(20, 20, 4);
+  for (int i = 0; i < 20; i++) a(i, 13) = 0;
+  RootLu f(MPI_COMM_WORLD, 20, 5);
+  f.add(0, 0, a);
+  CommStats st;
+  CHECK_THROWS(f.factor(st), std::runtime_error);
+}
+
+TEST(empty_root) {
+  RootLu f(MPI_COMM_WORLD, 0, 32);
+  CommStats st;
+  Mat b(0, 2);
+  f.factor(st);
+  f.solve(b, st);
+  CHECK(f.tiles() == 0 && f.bytes() == 0 && b.cols() == 2);
+}

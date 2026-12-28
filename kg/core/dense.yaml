@@ -1,0 +1,58 @@
+# Dense layer: matrix type and BLAS/LAPACK calls.
+- id: dense.mat
+  is: column-major complex matrix with owned memory, 64-byte alignment
+  doc: [sec:keys]
+  src: [src/dense.hpp#Mat, src/dense.cpp#aligned_alloc]
+  uses: [dense.mem]
+  tests: [test.dense]
+- id: dense.mem
+  is: byte account of all matrices of the process; current and peak
+  doc: [sec:keys]
+  src: [src/dense.cpp#account, src/dense.hpp#peak]
+  tests: [test.dense]
+- id: dense.gemm
+  is: matrix product; op 'N' or 'C' (adjoint)
+  doc: [tab:lapack]
+  src: [src/dense.cpp#gemm, src/dense.cpp#mul]
+  uses: [dense.mat]
+  tests: [test.dense]
+- id: dense.row_id
+  is: row interpolative decomposition by column-pivoted QR of the adjoint
+  doc: [tab:lapack, eq:id]
+  src: [src/dense.cpp#row_id, src/dense.hpp#RowId]
+  uses: [dense.mat]
+  tests: [test.dense]
+- id: dense.eig
+  is: Hermitian eigen-decomposition, eigenvalues ascending
+  doc: [tab:lapack, eq:trunc]
+  src: [src/dense.cpp#herm_eig]
+  uses: [dense.mat]
+  tests: [test.dense]
+- id: dense.qr
+  is: thin QR and orthonormal complement from Householder factors
+  doc: [tab:lapack]
+  src: [src/dense.cpp#qr_thin, src/dense.cpp#complement, src/dense.cpp#qr_form]
+  uses: [dense.mat]
+  tests: [test.dense]
+- id: dense.lu
+  is: LU with partial pivoting and its triangular solves
+  doc: [tab:lapack, eq:records]
+  src: [src/dense.cpp#lu, src/dense.cpp#lu_solve, src/dense.cpp#lu_left_lower, src/dense.cpp#lu_right_upper]
+  uses: [dense.mat]
+  tests: [test.dense]
+- id: dense.norm2
+  is: largest singular value by 12 power steps, 1 % level
+  doc: [tab:lapack]
+  src: [src/dense.cpp#norm2]
+  uses: [dense.gemm]
+  tests: [test.dense]
+- id: dense.pfor
+  is: parallel loop over tasks, dynamic schedule; the first exception goes to the caller
+  doc: [sec:threads]
+  src: [src/dense.cpp#pfor]
+  tests: [test.dense]
+- id: dense.blas_threads
+  is: BLAS has 1 thread; the task loop holds all threads
+  doc: [sec:threads]
+  src: [src/dense.cpp#set_blas_threads, src/solver.cpp#set_blas_threads]
+  tests: [test.dense]

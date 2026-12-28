@@ -1,0 +1,76 @@
+# deps       PEAKMOM at the pinned commit -> deps/peakmom (PEAKMOM=<url or local clone>)
+# build test configure, build, all suites (PRESET release | coverage | asan)
+# coverage   line coverage of src/ >= 95 % -> reports/coverage.md
+# asan       all suites with address and undefined-behaviour checks
+# bench      strong scaling and replay model -> reports/ (N, K, EPS, CASE, PROCS)
+# docs       docs/peakh2.pdf; fails on an undefined label
+# graph      knowledge graph check and its tests
+# D: root of the build trees.  JOBS: parallel jobs.
+D ?= build
+JOBS ?= $(shell nproc)
+PRESET ?= release
+MPIRUN ?= mpirun --oversubscribe --bind-to none
+PY ?= python3
+CASE ?= ellipsoid
+N ?= 8000
+K ?= 5
+EPS ?= 1e-4
+PROCS ?= 1 2 4
+B := $(D)/$(PRESET)
+PEAKMOM ?= $(shell sed -nE 's/.*GIT_REPOSITORY ([^ ]+).*/\1/p' cmake/peakmom.cmake)
+PIN := $(shell sed -nE 's/.*GIT_TAG ([0-9a-f]+).*/\1/p' cmake/peakmom.cmake)
+PM := deps/peakmom/lib/cmake/peakmom/peakmomConfig.cmake
+SHELL := bash
+.SHELLFLAGS := -eo pipefail -c
+export OMPI_ALLOW_RUN_AS_ROOT := 1
+export OMPI_ALLOW_RUN_AS_ROOT_CONFIRM := 1
+
+.PHONY: deps build test coverage asan bench docs graph clean
+
+deps: $(PM)
+$(PM): cmake/peakmom.cmake
+	rm -rf deps/src
+	git clone -q $(PEAKMOM) deps/src
+	git -C deps/src checkout -q $(PIN)
+	cmake -S deps/src/kernel -B deps/src/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+	  -DCMAKE_INSTALL_PREFIX=$(CURDIR)/deps/peakmom -DCMAKE_INSTALL_LIBDIR=lib
+	cmake --build deps/src/build -j $(JOBS) --target peakmom peakmom_mod
+	cmake --install deps/src/build
+	touch $@
+
+build:
+	cmake --preset $(PRESET) -B $(B)
+	cmake --build $(B) -j $(JOBS)
+
+test:
+	ctest --test-dir $(B) --output-on-failure --no-tests=error -j $(JOBS)
+
+coverage: | reports
+	find $(D)/coverage -name '*.gcda' -delete 2>/dev/null || true
+	$(MAKE) build test PRESET=coverage
+	$(PY) scripts/coverage.py $(D)/coverage 95 | tee reports/coverage.md
+
+# The leak check is off: Open MPI keeps memory at exit.
+asan:
+	ASAN_OPTIONS=detect_leaks=0 $(MAKE) build test PRESET=asan
+
+bench: build | reports
+	for p in $(PROCS); do OMP_NUM_THREADS=1 $(MPIRUN) -n $$p $(B)/ph2_run case $(CASE) n $(N) k $(K) eps $(EPS); done > reports/bench.jsonl
+	$(PY) scripts/show.py N,P,t_build,t_factor,t_solve,residual,MB_peak_max,MB_msg_factor < reports/bench.jsonl
+	OMP_NUM_THREADS=1 $(MPIRUN) -n 1 $(B)/ph2_replay n $(N) k $(K) eps $(EPS) | tee reports/replay.json
+
+docs:
+	cd docs && latexmk -pdf -halt-on-error -interaction=nonstopmode -outdir=build peakh2.tex
+	! grep -E 'LaTeX Warning: (Reference|Citation|Label|There were (undefined|multiply))' docs/build/peakh2.log
+	cp docs/build/peakh2.pdf docs/peakh2.pdf
+
+graph:
+	$(PY) kg/check.py
+	cd kg && $(PY) -m unittest -q
+
+clean:
+	rm -rf $(D) docs/build reports
+	find . -name __pycache__ -type d -prune -exec rm -rf {} +
+
+reports:
+	mkdir -p $@

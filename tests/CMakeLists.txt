@@ -25,3 +25,5 @@ set(PEAKH2_MPIEXEC_FLAGS "" CACHE STRING "Extra mpiexec options")
 # The solver suite is the contract; the unit suites are in the files below.
 ph2_test(test_solver PROCS 1 2 3 5)
 ph2_test(test_solver PROCS 1 2 THREADS 2)
+include(unit.cmake)
+include(solver.cmake)
