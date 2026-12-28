@@ -8,10 +8,14 @@ namespace ph2 {
 
 Solver::Solver(const Kernel& a, const Options& opt, MPI_Comm comm) : c_(a, opt, comm) { set_blas_threads(1); }
 
-void Solver::local(const Mat& x) const {
-  const auto [a, b] = c_.local_range();
-  if (x.rows() != b - a)
-    throw std::invalid_argument("Solver: " + std::to_string(x.rows()) + " rows, not " + std::to_string(b - a));
+void Solver::check(const Mat& x, std::int64_t rows) const {
+  together(c_.comm, [&] {
+    if (x.rows() != rows)
+      throw std::invalid_argument("Solver: " + std::to_string(x.rows()) + " rows, not " + std::to_string(rows));
+  });
+  int n[2] = {x.cols(), -x.cols()};
+  MPI_Allreduce(MPI_IN_PLACE, n, 2, MPI_INT, MPI_MAX, c_.comm);
+  if (n[0] != -n[1]) throw std::invalid_argument("Solver: the column numbers of the processes differ");
 }
 void Solver::rescale(Mat& x, bool inverse) const {
   const int a = c_.local_range().first;
@@ -25,6 +29,7 @@ void Solver::build() {
   const double t = c_.st.t_symbolic;
   c_.st = Stats();
   c_.st.t_symbolic = t;
+  mem::reset_peak();
   guarded(c_.comm, [&] {
     h_ = H2();
     h_ = build_h2(c_);
@@ -44,8 +49,8 @@ void Solver::factor() {
 Mat Solver::solve(const Mat& local) const {
   if (!f_) throw std::logic_error("Solver: factor() first");
   Mat x = local;
+  check(x, rows());
   guarded(c_.comm, [&] {
-    this->local(x);
     rescale(x, false);
     f_->solve(x);
     rescale(x, false);
@@ -55,8 +60,8 @@ Mat Solver::solve(const Mat& local) const {
 Mat Solver::apply(const Mat& local) {
   if (!blocks_) throw std::logic_error("Solver: no H2 blocks (build() first; keep_h2 for products after factor())");
   Mat x = local;
+  check(x, rows());
   guarded(c_.comm, [&] {
-    this->local(x);
     rescale(x, true);
     x = h2_apply(c_, h_, x);
     rescale(x, true);
@@ -64,7 +69,7 @@ Mat Solver::apply(const Mat& local) {
   return x;
 }
 Mat Solver::scatter(const Mat& full) const {
-  if (full.rows() != c_.tree.n) throw std::invalid_argument("Solver: scatter() needs the full vector");
+  check(full, c_.tree.n);
   const auto [a, b] = c_.local_range();
   Mat x(b - a, full.cols(), false);
   for (int j = 0; j < full.cols(); j++)
@@ -72,7 +77,7 @@ Mat Solver::scatter(const Mat& full) const {
   return x;
 }
 Mat Solver::gather(const Mat& local) const {
-  guarded(c_.comm, [&] { this->local(local); });
+  check(local, rows());
   const auto [a, b] = c_.local_range();
   Mat x(int(c_.tree.n), local.cols());
   for (int j = 0; j < local.cols(); j++)
@@ -81,6 +86,8 @@ Mat Solver::gather(const Mat& local) const {
   return x;
 }
 double Solver::sampled_residual(const Mat& x, const Mat& b, int count) const {
+  check(x, this->rows()), check(b, this->rows());
+  if (x.cols() != b.cols() || count < 1) throw std::invalid_argument("Solver: sampled_residual() needs equal columns and count > 0");
   const auto rows = bit_reversed(int(c_.tree.n), count);
   const int lo = c_.local_range().first, hi = c_.local_range().second;
   const int m = int(rows.size()), nr = x.cols();
@@ -88,7 +95,6 @@ double Solver::sampled_residual(const Mat& x, const Mat& b, int count) const {
   const int nc = (hi - lo + chunk - 1) / chunk;
   Mat r(2 * m, nr);  // residual rows, then right-hand side rows
   guarded(c_.comm, [&] {
-    local(x), local(b);
     std::vector<Mat> part(nc);
     pfor(nc, [&](std::int64_t q) {
       std::vector<int> cols;

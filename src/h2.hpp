@@ -33,10 +33,11 @@ struct Stats {  // totals since the last build()
   CommStats c_build, c_factor, c_solve;
   std::int64_t entries = 0;                              // matrix entries evaluated
   std::int64_t updates = 0, skipped = 0;                 // Schur updates done, screened out
-  std::int64_t b_h2 = 0, b_factor = 0, b_peak = 0;       // bytes on this process
+  std::int64_t b_h2 = 0, b_factor = 0, b_peak = 0;       // bytes on this process; peak of the process since build()
   int root_size = 0, guarded = 0, fill_added = 0, resampled = 0;
   double scale = 0;      // s: largest 2-norm of a leaf diagonal block
-  double min_pivot = 1;
+  double min_pivot = 1;   // smallest pivot ratio of the boxes
+  double root_pivot = 1;  // min |U_kk| / max |U_kk| of the root: about 1e-16 for a singular matrix
 };
 
 // Data that every module shares.  The tree, the lists and the owner map are equal on all processes.
@@ -52,6 +53,7 @@ struct Context {
   Stats st;
   Context(const Kernel& k, const Options& o, MPI_Comm c);
   ~Context();
+  void set_up();                  // checks, tree, lists, owner map; no MPI call
   Context(const Context&) = delete;
   Context& operator=(const Context&) = delete;
   bool mine(int x) const { return owner.home(x) == rank; }

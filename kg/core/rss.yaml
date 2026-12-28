@@ -25,11 +25,11 @@
   src: [src/rss.cpp#Rss::assemble_parent]
   uses: [rss.fill]
 - id: rss.extend
-  is: "basis extension: eigenvectors of the fill Gram in the complement with eigenvalue > tau^2"
-  doc: [sec:extension, eq:fillgram, eq:dropped]
+  is: "basis extension: eigenvectors of the fill Gram in the complement with |eigenvalue| > tau^2"
+  doc: [sec:extension, eq:fillgram, eq:dropped, tab:smalleps]
   src: [src/rss.cpp#extend]
   uses: [rss.scale, rss.fill, dense.eig, dense.qr]
-  tests: [test.rss]
+  tests: [test.rss, test.small_eps]
 - id: rss.pad
   is: row and column skeletons get equal size with the next complement columns
   doc: [sec:extension]
@@ -46,7 +46,7 @@
   src: [src/rss.cpp#Rss::pivot, src/h2.hpp#guard]
   uses: [rss.extend, dense.svd]
   tests: [test.rss]
-  val: {ratio: 2.0e-5, cut: 2 x guard, amplification: 2.5e+4}
+  val: {ratio: 2.0e-5, least: 1.0e-12, cut: 2 x guard, amplification: 2.5e+4}
 - id: rss.two_sided
   is: "A_BB in the new coordinates: 1 product per side for all 4 blocks, 16 n^3 flops"
   doc: [eq:twosided, tab:flops]

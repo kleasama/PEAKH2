@@ -75,7 +75,7 @@ class Derived : public Kernel {
   int size() const override { return g_->size(); }
   std::vector<double> points() const override { return x_; }
 
- protected:
+ public:
   KernelPtr g_;
   std::vector<double> x_;
 };
@@ -172,6 +172,19 @@ inline KernelPtr lossy(int n, double al) {
   const double w = 1.0 / n;
   return std::make_shared<Formula>(ellipsoid(n, {1, 0.6, 0.35}).x, [=](int i, int j, double r) {
     return i == j ? cplx(0.5) : w / r * std::exp(cplx(-al, al) * r);
+  });
+}
+// 2 fields on 2 bodies at a distance of 0.3: [0.5 I + G, I + G; I + G, q (I + G)], G smooth.  The condition number is
+// about 3 for each q, but the diagonal blocks of the second field are q.
+inline KernelPtr two_fields(int m, double q) {
+  auto x = ellipsoid(m, {1, 0.6, 0.05}).x;
+  for (int i = 0; i < 3 * m; i++) x.push_back(x[i] + (i % 3 == 2 ? 0.3 : 0));
+  const double w = 2 * std::numbers::pi / m;
+  return std::make_shared<Formula>(x, [=](int i, int j, double r) {
+    const cplx g = std::polar(w / (4 * std::numbers::pi * std::sqrt(r * r + w * 0.05)), 3 * r);
+    const double one = i % m == j % m;
+    if (i >= m && j >= m) return q * (one + g);
+    return (i < m && j < m ? 0.5 : 1) * one + g;
   });
 }
 // First-kind Galerkin matrix on a unit sheet.  The cells halve `levels` times to 1 corner, 8 x 8 cells per square.

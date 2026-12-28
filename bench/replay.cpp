@@ -1,5 +1,6 @@
-// Scaling model: factor on 1 process with a trace, then replay the colour rounds for many processes.
-// Every task and message of Rss::eliminate gets a cost; the wave clocks follow the real message graph.
+// Scaling model: build and factor on 1 process with a trace, then replay the waves for many processes.
+// Every task and message gets a cost; the wave clocks follow the real message graph.
+// The run with 1 thread gives 1 rate for each phase.  Not in the model: memory bandwidth, network load.
 #include <omp.h>
 
 #include <algorithm>
@@ -15,10 +16,11 @@ using namespace ph2;
 
 namespace {
 struct Machine {
-  double rate;               // flop/s of 1 thread, measured in this run
-  double alpha, beta;        // s per message, s per byte
-  double task = 1e-6;        // s per task
-  int threads;
+  // Rates of 1 thread.  Factor: flop/s, n^3/s, entries/s, flop/s.  Build: entries/s, n m r/s, entries/s, flop/s.
+  double rate = 1, pivot = 2, level = 3, root = 4, sample = 5, id = 6, block = 7, recomp = 8;
+  double alpha = 0, beta = 0;  // s per message, s per byte
+  double task = 1e-6;          // s per task
+  int threads = 1;
 };
 
 // Clock of each process.  A wave: local work (list-schedule bound), then messages.
@@ -26,10 +28,12 @@ struct Clock {
   const Machine& m;
   std::vector<double> t, sum, big, out, in;
   std::map<std::pair<int, int>, double> msg;
+  std::map<double, double> total;  // amount of work for each rate
   double bytes = 0, count = 0;
   Clock(int p, const Machine& mm) : m(mm), t(p), sum(p), big(p) {}
-  void work(int p, double flops) {
-    const double s = flops / m.rate + m.task;
+  void work(int p, double amount, double rate) {
+    const double s = amount / rate + m.task;
+    total[rate] += amount;
     sum[p] += s;
     big[p] = std::max(big[p], s);
   }
@@ -63,12 +67,15 @@ struct Clock {
 
 double root_time(double n, int p, const Machine& m, double nb) {
   if (n == 0) return 0;
-  const double lg = std::ceil(std::log2(double(p)));
-  return 8.0 / 3 * n * n * n / (m.rate * m.threads * p) + 4 * n * n * nb / (m.rate * m.threads) +
-         n / nb * lg * m.alpha + 8 * n * n * lg * m.beta;
+  const double lg = std::ceil(std::log2(double(p))), r = m.root * m.threads;
+  return 8.0 / 3 * n * n * n / (r * p) + (p > 1 ? 4 * n * n * nb / r : 0) + n / nb * lg * m.alpha + 8 * n * n * lg * m.beta;
 }
 
-double replay(const Context& c, const Rss& f, int p, const Machine& m, double* bytes, double* msgs) {
+struct Result {
+  double time, bytes, messages;
+  std::map<double, double> total;
+};
+Result replay(const Context& c, const Rss& f, int p, const Machine& m) {
   const Tree& t = c.tree;
   const Lists& ls = c.lists;
   const Owner o = build_owner(t, ls, p);
@@ -86,14 +93,14 @@ double replay(const Context& c, const Rss& f, int p, const Machine& m, double* b
           for (bool row : {true, false}) {
             if (!fill.count(row ? key(Kind::Fill, b, x) : key(Kind::Fill, x, b))) continue;
             const int a = row ? o.own(b, x) : o.own(x, b);
-            w.work(a, 8.0 * n[b] * n[b] * n[x]);
+            w.work(a, 8.0 * n[b] * n[b] * n[x], m.rate);
             w.send(a, o.home(b), z * n[b] * (n[b] + 1) / 2);
           }
       w.run();
       w.deliver();
       for (int b : boxes) {
-        const double nb = n[b], r = nb - k[b];
-        w.work(o.home(b), 60 * nb * nb * nb + 8 * r * r * nb);  // 2 QR, 2 products with the Gram, LU, solves
+        const double nb = n[b];
+        w.work(o.home(b), nb * nb * nb, m.pivot);
       }
       w.run();
       for (int b : boxes) {
@@ -109,11 +116,11 @@ double replay(const Context& c, const Rss& f, int p, const Machine& m, double* b
         const double nb = n[b], kb = k[b], r = nb - kb;
         for (int y : ls.near[b])
           if (y != b)
-            for (int a : {o.own(b, y), o.own(y, b)}) w.work(a, 8 * n[y] * (nb * nb + kb * r));
+            for (int a : {o.own(b, y), o.own(y, b)}) w.work(a, 8 * n[y] * (nb * nb + kb * r), m.rate);
         for (int x : ls.ring[b])
           for (bool row : {true, false})
             if (fill.count(row ? key(Kind::Fill, b, x) : key(Kind::Fill, x, b)))
-              w.work(row ? o.own(b, x) : o.own(x, b), 8.0 * nb * kb * n[x]);
+              w.work(row ? o.own(b, x) : o.own(x, b), 8.0 * nb * kb * n[x], m.rate);
       }
       w.run();
       for (int b : boxes) {
@@ -134,7 +141,7 @@ double replay(const Context& c, const Rss& f, int p, const Machine& m, double* b
       w.deliver();
       for (int b : boxes)
         for (const auto& u : upd[b]) {
-          w.work(o.own(u[1], u[2]), 8.0 * n[u[1]] * n[u[2]] * (n[b] - k[b]));
+          w.work(o.own(u[1], u[2]), 8.0 * n[u[1]] * n[u[2]] * (n[b] - k[b]), m.rate);
           if (!ls.is_near(u[1], u[2])) fill[key(Kind::Fill, u[1], u[2])] = 1;
         }
       w.run();
@@ -154,13 +161,72 @@ double replay(const Context& c, const Rss& f, int p, const Machine& m, double* b
               if (have || !ls.is_near(a, b)) w.send(o.own(a, b), o.own(x, y), have ? z * k[a] * k[b] : 0);
             }
           if (any && v == &ls.ring[x]) up[key(Kind::Fill, x, y)] = 1;
+          if (any) w.work(o.own(x, y), double(k[2 * x] + k[2 * x + 1]) * (k[2 * y] + k[2 * y + 1]), m.level);
         }
     w.deliver();
+    w.run();
     fill.swap(up);
   }
-  *bytes = w.bytes;
-  *msgs = w.count;
-  return *std::max_element(w.t.begin(), w.t.end()) + root_time(c.st.root_size, p, m, 96);
+  return {*std::max_element(w.t.begin(), w.t.end()) + root_time(c.st.root_size, p, m, 96), w.bytes, w.count, w.total};
+}
+
+// Build: per level samples (tiles go round the group) and ID at home; couplings, recompression, near blocks.
+// m = f max(2 n, n + 64) columns for n candidates; f fits the entries of the run.
+Result replay_build(const Context& c, const H2& h, int p, const Machine& m, double f) {
+  const Tree& t = c.tree;
+  const Lists& ls = c.lists;
+  const Owner o = build_owner(t, ls, p);
+  Clock w(p, m);
+  const double z = sizeof(cplx);
+  const auto rank = [&](int s, int x) { return double((s ? h.sv : h.su)[x].size()); };
+  for (int l = t.depth; l >= ls.top; l--) {
+    for (int pass : {0, 1}) {
+      for (int x = t.first(l); x < 2 * t.first(l); x++)
+        for (int s : {0, 1}) {
+          const double n = l == t.depth ? t.size(x) : rank(s, 2 * x) + rank(s, 2 * x + 1);
+          const double cols = f * std::max(2 * n, n + 64);
+          const auto [a, b] = o.group(x);
+          if (pass) w.work(o.home(x), n * cols * rank(s, x), m.id);
+          for (int i = 0; !pass && i * 64 < cols; i++) {
+            const double e = n * std::min(64.0, cols - i * 64);
+            w.work(a + i % (b - a + 1), e, m.sample);
+            w.send(a + i % (b - a + 1), o.home(x), z * e);
+          }
+        }
+      w.run();
+      w.deliver();
+    }
+    w.barrier(4.0 * t.count(l));
+  }
+  for (int l = ls.top; l <= t.depth; l++)
+    for (int x = t.first(l); x < 2 * t.first(l); x++)
+      for (int y : ls.far[x]) w.work(o.own(x, y), rank(0, x) * rank(1, y), m.block);
+  w.run();
+  for (int l = ls.top; l <= t.depth; l++) {
+    for (int x = t.first(l); x < 2 * t.first(l); x++)
+      for (int y : ls.far[x]) {
+        const double a = rank(0, x), b = rank(1, y);
+        const int q = o.own(x, y);
+        w.work(q, 8 * a * b * (a + b), m.recomp);
+        w.send(o.home(x), q, z * a * a / 2);
+        w.send(o.home(y), q, z * b * b / 2);
+      }
+    w.deliver();
+    w.run();
+    for (int x = t.first(l); x < 2 * t.first(l); x++)
+      for (int y : ls.far[x]) {
+        w.send(o.own(x, y), o.home(x), z * rank(0, x) * rank(0, x) / 2);
+        w.send(o.own(x, y), o.home(y), z * rank(1, y) * rank(1, y) / 2);
+      }
+    w.deliver();
+    for (int x = t.first(l); x < 2 * t.first(l); x++)
+      for (int s : {0, 1}) w.work(o.home(x), 100 * std::pow(rank(s, x), 3), m.recomp);  // QR, eigenvalues, products
+    w.run();
+  }
+  for (int x = t.first(t.depth); x < t.nodes(); x++)
+    for (int y : ls.near[x]) w.work(o.own(x, y), double(t.size(x)) * t.size(y), m.block);
+  w.run();
+  return {*std::max_element(w.t.begin(), w.t.end()), w.bytes, w.count, w.total};
 }
 }  // namespace
 
@@ -173,25 +239,36 @@ int main(int argc, char** argv) {
   PointKernel ker(ellipsoid(int(a["n"]), {1, 0.6, 0.35}), a["k"]);
   Options o;
   o.eps = a["eps"], o.eta = a["eta"], o.nleaf = int(a["nleaf"]), o.trace = true;
+  omp_set_num_threads(1);  // the rates are for 1 thread
   Solver s(ker, o);
+  const double t0 = MPI_Wtime();
   s.build();
+  const double tb = MPI_Wtime() - t0;
   s.factor();
   const Context& c = s.context();
-  // Rate: total model flops of 1 process against the measured time with this thread count.
-  Machine m{1e9, a["alpha"], a["beta"], 1e-6, omp_get_max_threads()};
-  double by, ms;
-  double lo = 1e8, hi = 1e12;
-  for (int i = 0; i < 60; i++) {
-    m.rate = std::sqrt(lo * hi);
-    (replay(c, s.rss(), 1, m, &by, &ms) > c.st.t_factor ? lo : hi) = m.rate;
-  }
-  std::printf("{\"N\":%d,\"k\":%g,\"eps\":%g,\"t_factor\":%.3f,\"rate\":%.3e,\"threads_run\":%d,\"root\":%d,\"rows\":[", ker.size(),
-              a["k"], o.eps, c.st.t_factor, m.rate, m.threads, c.st.root_size);
-  m.threads = int(a["threads"]);
+  const Stats& q = c.st;
+  Machine m;  // different rates: the total amount of each phase
+  m.threads = 1;
+  const auto w = replay(c, s.rss(), 1, m).total;
+  const auto v = replay_build(c, s.h2(), 1, m, 1).total;
+  const double f = (double(q.entries) - v.at(7)) / v.at(5);
+  m.sample = v.at(5) * f / q.t_sample;
+  m.id = v.at(6) * f / q.t_id;
+  m.block = v.at(7) / (q.t_coup + q.t_near);
+  m.recomp = v.at(8) / q.t_recomp;
+  m.rate = w.at(1) / (q.t_gram + q.t_panel + q.t_update);
+  m.pivot = w.at(2) / q.t_pivot;
+  m.level = w.count(3) ? w.at(3) / q.t_level : 1;
+  m.root = 8.0 / 3 * std::pow(double(q.root_size), 3) / q.t_root;
+  std::printf("{\"N\":%d,\"k\":%g,\"eps\":%g,\"t_build\":%.3f,\"t_factor\":%.3f,\"f_sample\":%.2f,\"gflops\":%.2f,\"root\":%d,\"MB_factor\":%.0f,\"rows\":[", ker.size(),
+              a["k"], o.eps, tb, q.t_factor, f, m.rate / 1e9, q.root_size, q.b_factor / 1e6);
+  m.alpha = a["alpha"], m.beta = a["beta"], m.threads = int(a["threads"]);
   bool first = true;
   for (int p = 1; p <= int(a["pmax"]) && p <= c.tree.first(c.tree.depth); p *= 2) {
-    const double t = replay(c, s.rss(), p, m, &by, &ms);
-    std::printf("%s{\"P\":%d,\"t\":%d,\"model_s\":%.4f,\"MB\":%.1f,\"messages\":%.0f}", first ? "" : ",", p, m.threads, t, by / 1e6, ms);
+    const Result r = replay(c, s.rss(), p, m);
+    const Result g = replay_build(c, s.h2(), p, m, f);
+    std::printf("%s{\"P\":%d,\"t\":%d,\"build_s\":%.4f,\"factor_s\":%.4f,\"MB_build\":%.1f,\"MB_factor\":%.1f,\"messages\":%.0f}",
+                first ? "" : ",", p, m.threads, g.time, r.time, g.bytes / 1e6, r.bytes / 1e6, g.messages + r.messages);
     first = false;
   }
   std::printf("]}\n");

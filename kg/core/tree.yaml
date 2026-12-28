@@ -47,3 +47,9 @@
   src: [src/tree.cpp#far_sample, src/tree.cpp#sample_group, src/tree.cpp#bit_reversed]
   uses: [tree.lists]
   tests: [test.tree, test.h2]
+- id: tree.testcolumns
+  is: "test columns of the ID: nearest new point of each near far box; pseudo-random far points"
+  doc: [tab:testcolumns]
+  src: [src/tree.cpp#far_nearest, src/tree.cpp#far_random]
+  uses: [tree.lists]
+  tests: [test.id]

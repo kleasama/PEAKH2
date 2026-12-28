@@ -30,10 +30,10 @@
   uses: [dense.mat]
   tests: [test.comm]
 - id: par.exchange
-  is: "set of block copies: sorted, unique, 1 message per destination; all packed before the first send"
+  is: "block copies: 1 message per destination, packed and unpacked by pfor; can free the sources"
   doc: [alg:exchange]
-  src: [src/comm.hpp#Exchange, src/comm.cpp#Exchange::run]
-  uses: [par.key, par.stats]
+  src: [src/comm.hpp#Exchange, src/comm.cpp#Exchange::run, src/comm.hpp#spent]
+  uses: [par.key, par.stats, dense.pfor]
   tests: [test.comm]
 - id: par.stats
   is: counters of bytes, messages, rounds and wait time
@@ -48,10 +48,10 @@
   doc: [sec:exchange]
   src: [src/h2_build.cpp#MPI_Comm_dup, src/h2_build.cpp#MPI_Comm_free]
 - id: par.errors
-  is: "build, factor, solve, apply: a fault on 1 process aborts; CollectiveError goes to the callers"
+  is: "guarded(comm, f): a fault on 1 of several processes ends the job; CollectiveError goes to the caller"
   doc: [sec:errors, tab:errors]
-  src: [src/solver.cpp#guarded, src/comm.hpp#CollectiveError, src/root.cpp#CollectiveError]
-  tests: [test.root]
+  src: [src/comm.cpp#guarded, src/solver.cpp#guarded, src/comm.hpp#CollectiveError, src/root.cpp#CollectiveError]
+  tests: [test.abort, test.root, test.input]
 - id: par.wires
   is: only skeletons, packed Grams, generators and panels travel, never dense products
   doc: [tab:messages, tab:buildmessages]

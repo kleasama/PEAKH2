@@ -41,6 +41,8 @@ struct CollectiveError : std::runtime_error {
 // Runs f.  An error on 1 of several processes prints a message and ends the job, because the others wait for
 // the messages of this one.  CollectiveError, and any error on 1 process, goes to the caller.
 void guarded(MPI_Comm c, const std::function<void()>& f);
+// Runs f, a function without MPI calls.  An error on 1 process is an error on all: the others throw CollectiveError.
+void together(MPI_Comm c, const std::function<void()>& f);
 
 struct CommStats {
   std::int64_t bytes = 0, messages = 0, rounds = 0;
@@ -53,7 +55,7 @@ class Exchange {
  public:
   explicit Exchange(MPI_Comm c);
   void add(std::uint64_t k, int src, int dst);
-  // get: called from several threads.  spent: map of sources; cleared before the first receive.
+  // spent: map of the sources; cleared before the first receive.
   void run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap& into, CommStats& st, BlockMap* spent = nullptr);
 
  private:

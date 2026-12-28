@@ -7,9 +7,15 @@
   doc: [eq:solution-error, tab:limits]
   uses: [int.efie, int.nystrom]
 - id: limit.sample
-  is: a sparse far field can pass the test of the sample; a residual of some rows can miss it too
-  doc: [tab:limits, sec:accuracy]
+  is: a pseudo-random test can miss a sparse far field, a residual of some rows too; use a larger sample
+  doc: [tab:limits, sec:idtest, tab:sparse]
   uses: [h2.id_test, solver.residual]
+  tests: [test.id]
+- id: limit.noise
+  is: "entry noise above eps / 20 of the far field of a box: ID ranks and build time grow"
+  doc: [sec:noise, eq:noise, tab:noise]
+  uses: [h2.id, kernel.interface]
+  val: {limit: eps / 20}
 - id: limit.message
   is: 1 message holds at most 2^31 - 1 complex entries
   doc: [sec:types]
@@ -26,4 +32,5 @@
 - id: limit.tolerance
   is: a Gram hides singular values below 1e-8 of the largest; eps < 1e-8 keeps the ID ranks
   doc: [tab:limits, sec:recompress, tab:smalleps]
-  uses: [h2.truncate]
+  uses: [h2.truncate, rss.extend]
+  tests: [test.small_eps]

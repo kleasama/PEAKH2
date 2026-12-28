@@ -8,7 +8,8 @@ namespace ph2 {
 
 class Solver {
  public:
-  // The kernel must live as long as the solver.  An error on 1 of several processes ends the MPI job.
+  // All processes call each function.  The kernel must live as long as the solver.  Wrong input on 1 process
+  // is an exception on all; a kernel or memory error on 1 of several processes ends the MPI job.
   Solver(const Kernel& a, const Options& opt, MPI_Comm comm = MPI_COMM_WORLD);
   Solver(Kernel&&, const Options&, MPI_Comm = MPI_COMM_WORLD) = delete;
   Solver(const Solver&) = delete;
@@ -28,8 +29,10 @@ class Solver {
   const Rss& rss() const { return *f_; }
 
  private:
-  void local(const Mat& x) const;  // throws if x does not have the rows of local_range()
+  // Throws on all processes if 1 of them has a wrong row number, or if the column numbers differ.
+  void check(const Mat& x, std::int64_t rows) const;
   void rescale(Mat& local, bool inverse) const;
+  int rows() const { return c_.local_range().second - c_.local_range().first; }
   mutable Context c_;
   H2 h_;
   std::unique_ptr<Rss> f_;

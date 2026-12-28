@@ -1,7 +1,7 @@
 # Matrix entry providers and test geometries.
 - id: kernel.interface
   is: "abstract Kernel: size, 1 point per DoF, block(rows, cols); reentrant, any process gets any entry"
-  doc: [sec:use]
+  doc: [sec:use, eq:noise]
   src: [src/kernel.hpp#Kernel]
   uses: [dense.mat]
 - id: kernel.rwg
