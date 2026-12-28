@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<Solver> solver;
   double t0 = 0;
   try {
-    a = make_kernel(arg["case"], int(num("n")), num("k"), num("alpha"));
+    together(MPI_COMM_WORLD, [&] { a = make_kernel(arg["case"], int(num("n")), num("k"), num("alpha")); });
     t0 = now();
     solver = std::make_unique<Solver>(*a, o);
   } catch (const std::exception& e) {

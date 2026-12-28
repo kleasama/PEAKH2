@@ -50,9 +50,10 @@ void Solver::factor() {
 }
 Mat Solver::solve(const Mat& local) const {
   if (!f_) throw std::logic_error("Solver: factor() first");
-  Mat x = local;
-  check(x, rows());
+  check(local, rows());
+  Mat x;
   guarded(c_.comm, [&] {
+    x = local;
     rescale(x, false);
     f_->solve(x);
     rescale(x, false);
@@ -61,9 +62,10 @@ Mat Solver::solve(const Mat& local) const {
 }
 Mat Solver::apply(const Mat& local) {
   if (!blocks_) throw std::logic_error("Solver: no H2 blocks (build() first; keep_h2 for products after factor())");
-  Mat x = local;
-  check(x, rows());
+  check(local, rows());
+  Mat x;
   guarded(c_.comm, [&] {
+    x = local;
     rescale(x, true);
     x = h2_apply(c_, h_, x);
     rescale(x, true);
@@ -72,19 +74,25 @@ Mat Solver::apply(const Mat& local) {
 }
 Mat Solver::scatter(const Mat& full) const {
   check(full, c_.tree.n);
-  const auto [a, b] = c_.local_range();
-  Mat x(b - a, full.cols(), false);
-  for (int j = 0; j < full.cols(); j++)
-    for (int i = a; i < b; i++) x(i - a, j) = full(c_.tree.perm[i], j);
+  Mat x;
+  guarded(c_.comm, [&] {
+    const auto [a, b] = c_.local_range();
+    x = Mat(b - a, full.cols(), false);
+    for (int j = 0; j < full.cols(); j++)
+      for (int i = a; i < b; i++) x(i - a, j) = full(c_.tree.perm[i], j);
+  });
   return x;
 }
 Mat Solver::gather(const Mat& local) const {
   check(local, rows());
-  const auto [a, b] = c_.local_range();
-  Mat x(int(c_.tree.n), local.cols());
-  for (int j = 0; j < local.cols(); j++)
-    for (int i = a; i < b; i++) x(c_.tree.perm[i], j) = local(i - a, j);
-  share_sum(c_.comm, x);
+  Mat x;
+  guarded(c_.comm, [&] {
+    const auto [a, b] = c_.local_range();
+    x = Mat(int(c_.tree.n), local.cols());
+    for (int j = 0; j < local.cols(); j++)
+      for (int i = a; i < b; i++) x(c_.tree.perm[i], j) = local(i - a, j);
+    share_sum(c_.comm, x);
+  });
   return x;
 }
 double Solver::sampled_residual(const Mat& x, const Mat& b, int count) const {
@@ -95,8 +103,9 @@ double Solver::sampled_residual(const Mat& x, const Mat& b, int count) const {
   const int m = int(rows.size()), nr = x.cols();
   constexpr int chunk = 64;
   const int nc = (hi - lo + chunk - 1) / chunk;
-  Mat r(2 * m, nr);  // residual rows, then right-hand side rows
+  double rest = 0, size = 0;  // norms of the residual and of the right-hand side
   guarded(c_.comm, [&] {
+    Mat r(2 * m, nr);  // residual rows, then right-hand side rows
     std::vector<Mat> part(nc);
     pfor(nc, [&](std::int64_t q) {
       std::vector<int> cols;
@@ -107,9 +116,10 @@ double Solver::sampled_residual(const Mat& x, const Mat& b, int count) const {
     for (int i = 0; i < m; i++)
       if (rows[i] >= lo && rows[i] < hi)
         for (int j = 0; j < nr; j++) r(i, j) -= b(rows[i] - lo, j), r(m + i, j) = b(rows[i] - lo, j);
+    share_sum(c_.comm, r);
+    rest = r.block(0, 0, m, nr).norm(), size = r.block(m, 0, m, nr).norm();
   });
-  share_sum(c_.comm, r);
-  return r.block(0, 0, m, nr).norm() / r.block(m, 0, m, nr).norm();
+  return rest / size;
 }
 
 }  // namespace ph2

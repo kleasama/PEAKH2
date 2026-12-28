@@ -31,14 +31,15 @@ ph2_test(test_solver PROCS 1 2 THREADS 2)
 include(unit.cmake)
 include(solver.cmake)
 
-# Benchmark programs: a problem without a far field; a wrong option.
+# Benchmark programs: no far field, a small error, a wrong option, a fault on 1 of 2 processes.
 function(ph2_bench_test name result)
   add_test(NAME ${name} COMMAND ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG} 1 ${ARGN})
-  set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "${result}" TIMEOUT 60
+  set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "${result}" TIMEOUT 30
     ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1")
 endfunction()
 if(PEAKH2_BENCH)
   ph2_bench_test(ph2_replay.no_far_field "\"P\":2" $<TARGET_FILE:ph2_replay> n 60)
   ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9]" $<TARGET_FILE:ph2_run> n 600 dense 1)
   ph2_bench_test(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
+  ph2_bench_test(ph2_run.fault "error on another process" $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
 endif()
