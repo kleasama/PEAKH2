@@ -90,6 +90,17 @@ TEST(tiny_diagonal_entry) {
   for (double v : {1e-14, 1e-6, 0.0}) check_solve("diagonal " + std::to_string(v), Spoiled(g, 7, 7, v), options(1e-4), 3);
 }
 
+// Leaves of the second field only have a diagonal block of size q; the large entries are in other near blocks.
+TEST(tiny_diagonal_blocks) {
+  for (double q : {0.0, 1e-14, 1e-8})
+    for (bool scaled : {false, true}) {
+      Options o = options(1e-4, 10, 0.5);
+      o.equilibrate = scaled;
+      const std::string name = "q " + std::to_string(q) + (scaled ? ", scaled" : "");
+      CHECK_LE(check_solve(name, *two_fields(700, q), o, scaled ? 10 : 1).st.root_size, 1000);
+    }
+}
+
 TEST(small_tolerances_are_reached) {
   for (int d : {9, 10, 12}) check_solve("first kind, eps 1e-" + std::to_string(d), *body(n2, 5, true), options(std::pow(10, -d)), 2);
 }
@@ -418,6 +429,57 @@ TEST(errors) {
   Solver z(zero, options(1e-4, 100));
   z.build();
   CHECK_THROWS(z.factor(), CollectiveError);
+}
+
+// Wrong input on 1 process is an exception on all.
+TEST(wrong_input_on_1_process) {
+  const auto a = body(n2);
+  Options o = levels2(1e-4);
+  o.keep_h2 = true;
+  Solver s(*a, o);
+  s.build();
+  s.factor();
+  const auto [lo, hi] = s.context().local_range();
+  const bool bad = check::rank() == check::procs() - 1;
+  const Mat b(hi - lo, 2), rows(hi - lo + bad, 2), cols(hi - lo, 2 + bad), full(n2 - bad, 1);
+  const auto all = [&](const char* name, const std::function<void()>& f) {
+    bool local = false, other = false;
+    try {
+      f();
+    } catch (const std::invalid_argument&) {
+      local = true;
+    } catch (const CollectiveError&) {
+      other = true;
+    }
+    if (!local && !other) check::fail(name, 0, "no error");
+    if (bad && !local) check::fail(name, 0, "the process with the fault does not see it");
+  };
+  for (const Mat* w : {&rows, &cols}) {
+    if (w == &cols && check::procs() == 1) continue;  // 3 columns are correct on 1 process
+    all("solve", [&] { s.solve(*w); });
+    all("apply", [&] { s.apply(*w); });
+    all("gather", [&] { s.gather(*w); });
+    all("residual x", [&] { s.sampled_residual(*w, b, 10); });
+    all("residual b", [&] { s.sampled_residual(b, *w, 10); });
+  }
+  all("scatter", [&] { s.scatter(full); });
+  all("residual columns", [&] { s.sampled_residual(b, Mat(hi - lo, 1), 10); });
+  all("residual count", [&] { s.sampled_residual(b, b, 0); });
+  Options wrong = o;
+  if (bad) wrong.eps = -1;
+  all("options", [&] { Solver z(*a, wrong); });
+  struct Points : Derived {
+    std::vector<double> p;
+    Points(KernelPtr g) : Derived(std::move(g)), p(x_) {}
+    std::vector<double> points() const override { return p; }
+    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override { g_->block(r, c, m); }
+  } k(a);
+  if (bad) k.p[7] = std::nan("");
+  all("point", [&] { Solver z(k, o); });
+  k.p = k.x_;
+  if (bad) k.p.resize(3 * n2 + 3);
+  all("number of points", [&] { Solver z(k, o); });
+  CHECK_LE(diff(s.gather(s.apply(s.scatter(rhs(n2, 1)))), mul(dense(*a), rhs(n2, 1))), 1e-3);  // still usable
 }
 
 TEST(vectors_of_a_wrong_size) {

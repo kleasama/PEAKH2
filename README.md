@@ -45,11 +45,11 @@ Output: 1 JSON line. `python3 scripts/show.py N,P,t_build,t_factor,residual` pri
 | `nrhs` | 1 | right-hand sides |
 | `dense` | 0 | 1: error against dense LU |
 | `gap` | 0 | > 0: cut the tree at coordinate gaps (multi-sheet bodies) |
-| `sample` | 1 | scale of the first far-field sample |
-| `check` | 16 | sample columns that test the ID; a box that fails gets 2 x the sample; 0: no test |
-| `equilibrate` | 1 | scale to a unit diagonal, for meshes with small and large elements; 0: off |
+| `sample` | 1 | scale of the first far-field sample; larger for a sparse far field |
+| `check` | 16 | near and random far columns (each) that test the ID; a box that fails keeps its columns and gets 1.5 x the sample; 0: no test |
+| `equilibrate` | 1 | scale A to D A D, D from the leaf diagonal blocks, for meshes with small and large elements; 0: off |
 | `id` | 20 | ID tolerance = eps / id |
-| `guard` | 2e-5 | smallest pivot ratio; weaker directions go to the skeleton |
+| `guard` | 2e-5 | smallest pivot ratio (at least 1e-12); weaker directions go to the skeleton |
 | `screen` | 200 | skip updates below eps x scale / screen; 0: never |
 | `root` | 96 | column tile of the root LU |
 
@@ -66,6 +66,11 @@ s.factor();
 ph2::Mat x = s.solve(s.scatter(b));  // local rows
 ph2::Mat full = s.gather(x);         // small problems
 ```
+
+| item | rule |
+|---|---|
+| kernel | entries finite; relative noise below `eps` / 20, else the build is slow |
+| error on 1 of several processes | 1 line on `stderr`, then the MPI job ends; on 1 process: exception |
 
 ## Results
 

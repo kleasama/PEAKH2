@@ -8,31 +8,37 @@
 
 namespace ph2 {
 
-Context::Context(const Kernel& k, const Options& o, MPI_Comm c) : a(k), opt(o) {
-  const auto need = [](bool ok, const char* what) {
-    if (!ok) throw std::invalid_argument(std::string("Options: ") + what);
-  };
-  need(o.eps > 0 && o.eps < 1, "eps");
-  need(o.eta > 0, "eta");
-  need(o.nleaf >= 1, "nleaf");
-  need(o.id_factor >= 1, "id_factor");
-  need(o.sample > 0, "sample");
-  need(o.check >= 0, "check");
-  need(o.gap >= 0, "gap");
-  need(o.guard >= 1e-12 && o.guard <= 1, "guard");
-  need(o.screen >= 0, "screen");
-  need(o.root_tile >= 1, "root_tile");
+Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o) {
   const double t0 = MPI_Wtime();
-  // The data are equal on all processes, thus also an error: no kernel entry is read here.
-  tree = build_tree(a.points(), {o.nleaf, o.gap});
-  if (tree.nodes() >= 1 << 29) throw std::invalid_argument("Context: too many boxes");
-  lists = build_lists(tree, o.eta);
-  MPI_Comm_size(c, &procs);
-  owner = build_owner(tree, lists, procs);
-  scale.assign(tree.n, 1.0);
-  MPI_Comm_dup(c, &comm);
+  MPI_Comm_size(user, &procs);
+  together(user, [&] { set_up(); });
+  MPI_Comm_dup(user, &comm);
   MPI_Comm_rank(comm, &rank);
   st.t_symbolic = MPI_Wtime() - t0;
+}
+void Context::set_up() {
+  const Options& o = opt;
+  const auto need = [](bool ok, const char* what) {
+    if (!ok) throw std::invalid_argument(what);
+  };
+  need(o.eps > 0 && o.eps < 1, "Options: eps");
+  need(o.eta > 0, "Options: eta");
+  need(o.nleaf >= 1, "Options: nleaf");
+  need(o.id_factor >= 1, "Options: id_factor");
+  need(o.sample > 0, "Options: sample");
+  need(o.check >= 0, "Options: check");
+  need(o.gap >= 0, "Options: gap");
+  need(o.guard >= 1e-12 && o.guard <= 1, "Options: guard");
+  need(o.screen >= 0, "Options: screen");
+  need(o.root_tile >= 1, "Options: root_tile");
+  const auto p = a.points();
+  need(std::int64_t(p.size()) == 3 * std::int64_t(a.size()), "Kernel: points() needs 3 x size() numbers");
+  need(std::all_of(p.begin(), p.end(), [](double v) { return std::isfinite(v); }), "Kernel: a point is not finite");
+  tree = build_tree(p, {o.nleaf, o.gap});
+  need(tree.nodes() < 1 << 29, "Context: too many boxes");
+  lists = build_lists(tree, o.eta);
+  owner = build_owner(tree, lists, procs);
+  scale.assign(tree.n, 1.0);
 }
 Context::~Context() {
   int over = 0;
@@ -91,38 +97,69 @@ const Mat& at(const BlockMap& m, std::uint64_t k) {
   return it->second;
 }
 
-// D from the leaf diagonal blocks: the largest entry of each row and column of D A D is about 1 there.
-// The diagonal entry alone is not safe: it can be 0 or tiny.
-void equilibrate(Context& c, const std::vector<int>& leaves, BlockMap& near) {
-  const auto block = [&](std::int64_t i) -> Mat& { return near.at(key(Kind::Near, leaves[i], leaves[i])); };
-  std::vector<double>& d = c.scale;
-  std::fill(d.begin(), d.end(), 0.0);
-  pfor(std::int64_t(leaves.size()), [&](std::int64_t b) {
-    const Mat& m = block(b);
-    const int n = m.rows();
-    std::vector<double> s(n, 1.0), g(n);
+// D: the largest near entry of each row and column of D A D is about 1.  The rule sees the leaf diagonal blocks
+// (`near`) and, for each other near leaf, 1 row and 1 column.  If these show a larger entry than the diagonal
+// block (blocks of field pairs can be 0 or tiny), the leaf reads its near blocks in full.
+void equilibrate(Context& c, const std::vector<int>& leaves, BlockMap& near, std::atomic<std::int64_t>& count) {
+  const Tree& t = c.tree;
+  const std::int64_t nb = std::int64_t(leaves.size());
+  struct Side {
+    std::vector<int> at;  // DoFs of the other near leaves
+    Mat row, col;         // A(x, at), A(at, x)
+    bool weak = true;
+  };
+  std::vector<Side> side(leaves.size());
+  const auto block = [&](std::int64_t b) -> Mat& { return near.at(key(Kind::Near, leaves[b], leaves[b])); };
+  std::vector<double> d;
+  for (int full : {0, 1}) {
+    pfor(nb, [&](std::int64_t b) {
+      const int x = leaves[b];
+      Side& s = side[b];
+      if (!s.weak) return;
+      s.at.clear();
+      for (int y : c.lists.near[x])
+        for (int j = 0; j < (y == x ? 0 : full ? t.size(y) : 1); j++) s.at.push_back(t.beg[y] + (x + j) % t.size(y));
+      const auto q = range(t.beg[x], t.end[x]);
+      s.row = c.entries(q, s.at);
+      s.col = c.entries(s.at, q);
+      count += s.row.size() + s.col.size();
+    });
+    d.assign(t.n, 1.0);
     for (int step = 0; step < 6; step++) {
-      std::fill(g.begin(), g.end(), 0.0);
-      for (int j = 0; j < n; j++)
+      std::vector<double> g(t.n, 0.0);
+      pfor(nb, [&](std::int64_t b) {
+        const int a = t.beg[leaves[b]], n = t.size(leaves[b]);
+        const Mat& m = block(b);
+        Side& s = side[b];
+        s.weak = false;
         for (int i = 0; i < n; i++) {
-          const double v = s[i] * std::abs(m(i, j)) * s[j];
-          g[i] = std::max(g[i], v), g[j] = std::max(g[j], v);
+          double in = 0, out = 0;
+          for (int j = 0; j < n; j++) in = std::max(in, d[a + j] * std::max(std::abs(m(i, j)), std::abs(m(j, i))));
+          for (int j = 0; j < s.row.cols(); j++)
+            out = std::max(out, d[s.at[j]] * std::max(std::abs(s.row(i, j)), std::abs(s.col(j, i))));
+          s.weak = s.weak || in < 0.5 * out;
+          const double v = d[a + i] * std::max(in, out);
+          g[a + i] = v > 0 ? d[a + i] / std::sqrt(v) : 0;
         }
-      for (int i = 0; i < n; i++)
-        if (g[i] > 0) s[i] /= std::sqrt(g[i]);
+      });
+      MPI_Allreduce(MPI_IN_PLACE, g.data(), int(t.n), MPI_DOUBLE, MPI_SUM, c.comm);
+      // An empty row and column gets the factor of the largest entry.
+      double lo = 0;
+      for (double v : g)
+        if (v > 0) lo = lo > 0 ? std::min(lo, v) : v;
+      for (double& v : g)
+        if (v == 0) v = lo > 0 ? lo : 1;
+      d.swap(g);
     }
-    for (int i = 0; i < n; i++) d[c.tree.beg[leaves[b]] + i] = g[i] > 0 ? s[i] : 0;
-  });
-  MPI_Allreduce(MPI_IN_PLACE, d.data(), int(d.size()), MPI_DOUBLE, MPI_SUM, c.comm);
-  // An empty row and column gets the factor of the largest one.
-  double lo = 0;
-  for (double v : d)
-    if (v > 0) lo = lo > 0 ? std::min(lo, v) : v;
-  for (double& v : d)
-    if (v == 0) v = lo > 0 ? lo : 1;
-  pfor(std::int64_t(leaves.size()), [&](std::int64_t b) {
+    int weak = 0;
+    for (const Side& s : side) weak = weak || s.weak;
+    MPI_Allreduce(MPI_IN_PLACE, &weak, 1, MPI_INT, MPI_MAX, c.comm);
+    if (!weak) break;
+  }
+  c.scale = d;
+  pfor(nb, [&](std::int64_t b) {
     Mat& m = block(b);
-    const double* s = &d[c.tree.beg[leaves[b]]];
+    const double* s = &d[t.beg[leaves[b]]];
     for (int j = 0; j < m.cols(); j++)
       for (int i = 0; i < m.rows(); i++) m(i, j) *= s[i] * s[j];
   });
@@ -329,7 +366,7 @@ H2 build_h2(Context& c) {
   std::fill(c.scale.begin(), c.scale.end(), 1.0);
   fill_blocks(c, tasks, dofs, dofs, count);
   std::vector<double> nrm(leaves.size());
-  if (c.opt.equilibrate) equilibrate(c, leaves, h.near);
+  if (c.opt.equilibrate) equilibrate(c, leaves, h.near, count);
   pfor(std::int64_t(leaves.size()), [&](std::int64_t i) { nrm[i] = norm2(*tasks[i].out); });
   c.st.scale = 0;
   for (double v : nrm) c.st.scale = std::max(c.st.scale, v);

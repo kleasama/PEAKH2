@@ -75,12 +75,50 @@
   doc: [tab:tests]
   src: [tests/test_rss.cpp]
   uses: [test.harness, test.reference]
+- id: test.scaling
+  is: "scaling: rows and columns about 1; zero, tiny or empty diagonal; graded mesh"
+  doc: [tab:tests, eq:maxscaling]
+  src: [tests/test_h2.cpp#scale_makes_each_row_and_column_about_1, tests/test_h2.cpp#product_on_a_graded_mesh,
+        tests/test_rss.cpp#small_elements_of_a_graded_mesh, tests/test_rss.cpp#tiny_diagonal_entry]
+  uses: [test.harness, test.reference]
+- id: test.id
+  is: "test of the ID: columns against an independent rule; first sample of any size; high wave number"
+  doc: [tab:tests, eq:idtest]
+  src: [tests/test_tree.cpp#columns_that_test_the_id, tests/test_h2.cpp#boxes_that_fail_the_test_get_a_larger_sample,
+        tests/test_h2.cpp#first_sample_of_any_size, tests/test_h2.cpp#larger_sample_finds_a_sparse_far_field,
+        tests/test_rss.cpp#two_plates_at_a_high_wave_number]
+  uses: [test.harness, test.reference]
+- id: test.floor
+  is: absolute floor of the ID and of the recompression against singular values
+  doc: [tab:tests]
+  src: [tests/test_dense.cpp#row_id_floor_is_absolute, tests/test_h2.cpp#weak_far_field_has_rank_0,
+        tests/test_h2.cpp#weights_give_the_singular_values_of_the_far_field]
+  uses: [test.harness, test.reference]
+- id: test.small_eps
+  is: error follows eps down to 1e-12 for the first kind
+  doc: [tab:tests, tab:smalleps]
+  src: [tests/test_rss.cpp#small_tolerances_are_reached]
+  uses: [test.harness, test.reference]
+- id: test.memory
+  is: byte account of the build and of the work arrays of the recompression
+  doc: [tab:tests]
+  src: [tests/test_h2.cpp#memory_of_the_recompression, tests/test_h2.cpp#memory_of_the_build]
+  uses: [test.harness, test.reference]
+- id: test.input
+  is: "wrong input throws: options, entries that are not finite, vector sizes, build() that fails"
+  doc: [tab:tests, tab:errors]
+  src: [tests/test_h2.cpp#options_are_checked, tests/test_h2.cpp#far_entry_that_is_not_finite,
+        tests/test_rss.cpp#entries_that_are_not_finite, tests/test_rss.cpp#vectors_of_a_wrong_size,
+        tests/test_rss.cpp#build_that_fails_after_a_good_one]
+  uses: [test.harness, test.reference]
 - id: test.abort
-  is: an entry that throws on 1 of 3 processes ends the job with the message of that process
+  is: "a fault on 1 of 3 processes ends the job with its message: 2 kernel errors, no std::exception, size"
+  doc: [tab:tests, tab:errors]
   src: [tests/test_abort.cpp, tests/solver.cmake]
 - id: test.solver
-  is: "facade: keep_h2, several right-hand sides, sampled residual, errors of wrong use"
+  is: "facade: keep_h2, several right-hand sides, sampled residual, second build, errors of wrong use"
   doc: [tab:tests]
   src: [tests/test_rss.cpp#keep_h2_allows_products_and_a_second_lu, tests/test_rss.cpp#right_hand_sides_are_independent,
-        tests/test_rss.cpp#sampled_residual_is_the_residual, tests/test_rss.cpp#errors]
+        tests/test_rss.cpp#sampled_residual_is_the_residual, tests/test_rss.cpp#second_build_gives_the_same_bits,
+        tests/test_rss.cpp#errors]
   uses: [test.harness, test.reference]

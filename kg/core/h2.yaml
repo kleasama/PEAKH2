@@ -9,45 +9,65 @@
   is: tree, lists, owner map, scaling, options and counters that all modules share; no copy
   doc: [tab:source]
   src: [src/h2.hpp#Context, src/h2_build.cpp#Context::Context]
-  uses: [h2.equilibrate, tree.lists, par.owner, par.communicator, h2.options, h2.stats]
+  uses: [tree.lists, par.owner, par.communicator, h2.options, h2.stats]
+  tests: [test.input]
+- id: h2.entries
+  is: "entries at tree positions: maps to DoF numbers, scales, rejects entries that are not finite"
+  doc: [tab:equilibrate-use, tab:errors]
+  src: [src/h2_build.cpp#Context::entries]
+  uses: [h2.context, kernel.interface]
+  tests: [test.input]
 - id: h2.equilibrate
-  is: "unit diagonal: the solver works on D A D; an entry error is relative to its 2 diagonal entries"
-  doc: [sec:equilibrate, eq:entryerror, eq:normD, tab:equilibrate]
-  src: [src/h2.hpp#equilibrate, src/h2_build.cpp#Context::Context, src/h2_build.cpp#Context::entries]
-  uses: [kernel.interface, tree.cluster]
+  is: "D from the leaf diagonal blocks, 6 steps: largest entry of row and column i of D A D is about 1"
+  doc: [sec:equilibrate, eq:maxscaling, prop:maxscaling, tab:tinydiagonal, eq:entryerror, eq:normD, tab:equilibrate]
+  src: [src/h2_build.cpp#equilibrate, src/h2.hpp#equilibrate, src/h2.hpp#scale]
+  uses: [h2.entries, tree.cluster]
+  tests: [test.scaling]
+  val: {steps: 6}
 - id: h2.scale
-  is: "s: largest 2-norm of a leaf diagonal block; unit of all absolute thresholds"
+  is: "s: largest 2-norm of a leaf diagonal block of D A D; unit of all absolute thresholds"
   doc: [eq:rank, sec:buildorder]
   src: [src/h2_build.cpp#build_h2, src/h2.hpp#scale]
-  uses: [h2.context, dense.norm2]
+  uses: [h2.equilibrate, dense.norm2]
 - id: h2.floor
   is: "absolute rank cuts 0.02 eps s (recompression) and 0.02 eps s / id_factor (ID)"
   doc: [eq:rank, eq:trunc, sec:recompress]
   src: [src/h2_build.cpp#id_level, src/h2_build.cpp#recompress]
   uses: [h2.scale]
+  tests: [test.floor]
   val: {factor: 0.02}
 - id: h2.stats
-  is: phase times, message counters, entry, update and byte counts of 1 process
-  src: [src/h2.hpp#Stats]
+  is: phase times, message counters, entry, update and byte counts of 1 process since the last build()
+  doc: [sec:use]
+  src: [src/h2.hpp#Stats, src/solver.cpp#Solver::build]
   uses: [par.stats]
+  tests: [test.solver]
 - id: h2.form
   is: "nested bases U, V at home; near and coupling blocks at the block owner"
   doc: [sec:h2form, eq:h2]
   src: [src/h2.hpp#H2]
   uses: [tree.lists, dense.mat, par.key]
 - id: h2.id
-  is: "nested ID, 1 level: group members form sample tiles, the home does the row ID and its test"
+  is: "nested ID, 1 level: group members form the new sample tiles, the home does the row ID and its test"
   doc: [alg:id, eq:id-nested]
   src: [src/h2_build.cpp#id_level]
-  uses: [tree.sample, dense.row_id, h2.floor, h2.id_test, par.exchange]
+  uses: [tree.sample, dense.row_id, h2.floor, h2.id_test, h2.entries, par.exchange]
   tests: [test.h2]
   val: {tolerance: eps / 20, tile: 64}
 - id: h2.id_test
-  is: "held-out sample columns test the ID: sqrt((m - h) / h) x row error <= 10 x cut; else 2 x sample"
-  doc: [sec:idtest, eq:idtest, tab:check]
-  src: [src/h2_build.cpp#id_margin, src/h2.hpp#check, src/h2.hpp#resampled]
-  uses: [tree.sample, dense.row_id, h2.floor, par.share]
+  is: "row error on near (weight 1) and random (m / h) far columns outside the QR <= 10 x cut"
+  doc: [sec:idtest, eq:idtest, tab:check, tab:idtest]
+  src: [src/h2_build.cpp#id_margin, src/h2.hpp#check]
+  uses: [tree.testcolumns, dense.row_id, h2.floor, par.share]
+  tests: [test.id]
   val: {check: 16, margin: 10}
+- id: h2.resample
+  is: "a box that fails keeps all columns and adds columns up to 1.5 x the sample; stop: no box fails"
+  doc: [sec:idtest, alg:id]
+  src: [src/h2_build.cpp#id_level, src/tree.cpp#add_new, src/h2.hpp#resampled]
+  uses: [h2.id_test, tree.sample]
+  tests: [test.id]
+  val: {growth: 1.5}
 - id: h2.coupling
   is: coupling block = matrix entries at row and column skeletons; only skeleton lists travel
   doc: [eq:coupling]
@@ -58,19 +78,26 @@
   is: dense leaf blocks at their owners; diagonal blocks first, the others after the recompression
   doc: [sec:coupling, sec:buildorder]
   src: [src/h2_build.cpp#build_near, src/h2_build.cpp#fill_blocks]
-  uses: [h2.context]
+  uses: [h2.entries]
   tests: [test.h2]
 - id: h2.build
-  is: "diagonal blocks and scale s, then levels bottom-up by nested ID, then coupling blocks"
+  is: "diagonal blocks, D and scale s, then levels bottom-up by nested ID, then coupling blocks"
   doc: [alg:id, sec:buildorder]
   src: [src/h2_build.cpp#build_h2]
-  uses: [h2.form, h2.scale, h2.id, h2.coupling]
+  uses: [h2.form, h2.scale, h2.id, h2.resample, h2.coupling]
   tests: [test.h2]
 - id: h2.memory
   is: "live data per phase: blocks move, near blocks come last"
   doc: [sec:buildorder, tab:memory]
   src: [src/solver.cpp#Solver::build, src/h2.hpp#b_peak]
-  uses: [h2.build, h2.recompress, h2.near, dense.mem]
+  uses: [h2.build, h2.recompress, h2.recomp_memory, h2.near, dense.mem]
+  tests: [test.memory]
+- id: h2.recomp_memory
+  is: "recompression: received Grams of 1 level; a level frees its Grams after its weights"
+  doc: [eq:recompmemory, tab:recompmemory]
+  src: [src/h2_build.cpp#recompress]
+  uses: [h2.gram, par.exchange, dense.mem]
+  tests: [test.memory]
 - id: h2.gram
   is: basis Grams bottom-up; far-field weights top-down
   doc: [eq:weight, eq:basisgram]

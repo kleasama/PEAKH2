@@ -83,8 +83,8 @@ The solver has 3 phases: build, factor, solve (Figure~\ref{fig:pipeline}). One f
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[node distance=5mm]
-\node[box,text width=24mm] (t) {cluster tree, lists, diagonal scaling\\ Chapter~\ref{ch:tree}, Section~\ref{sec:equilibrate}};
-\node[box,text width=24mm,right=of t] (h) {scale $s$, nested ID, couplings\\ Chapter~\ref{ch:h2}};
+\node[box,text width=24mm] (t) {cluster tree, lists, owner map\\ Chapters~\ref{ch:tree}, \ref{ch:parallel}};
+\node[box,text width=24mm,right=of t] (h) {scaling $D$, scale $s$, nested ID, couplings\\ Section~\ref{sec:equilibrate}, Chapter~\ref{ch:h2}};
 \node[box,text width=24mm,right=of h] (g) {Gram recompression, then near blocks\\ Sections~\ref{sec:recompress}, \ref{sec:buildorder}};
 \node[box,text width=26mm,right=of g] (r) {RS-S LU: level, colour, box\\ Chapter~\ref{ch:rss}};
 \node[box,text width=20mm,right=of r] (o) {root LU, solve\\ Section~\ref{sec:solve}};
@@ -104,7 +104,7 @@ The solver has 3 phases: build, factor, solve (Figure~\ref{fig:pipeline}). One f
 property & condition & derivation\\
 \midrule
 backward error of order $\varepsilon\norm{A_D}_2$, $A_D=DAD$ & Section~\ref{sec:error} & \eqref{eq:recomp-error}, \eqref{eq:backward}\\
-error of each entry relative to its row and column diagonal & unit diagonal & \eqref{eq:entryerror}\\
+error of each entry relative to the scales of its row and column & \code{equilibrate} & \eqref{eq:entryerror}\\
 equal bits for any number of processes and threads & 1 CPU type, 1 BLAS thread & Section~\ref{sec:bits}\\
 1 owner and 1 writer for each block & none & Proposition~\ref{prop:writer}\\
 sum of stored blocks independent of $P$ & none & \eqref{eq:memory}\\
@@ -166,7 +166,7 @@ $E_X$, $F_X$ & row and column transfer matrix of $X$ to $X^+$ & $k^U_X\times k^U
 $C_{XY}$ & coupling block (\code{coup}) & $k^U_X\times k^V_Y$\\
 $\hat X$, $\check X$ & row and column skeleton (\code{su}, \code{sv}) & $k^U_X$, $k^V_X$ indices\\
 $\mathcal C_X$, $J_X$, $\Xi_X$ & candidates, far-field sample, interpolation matrix & $c$, $m$; $c\times k$\\
-$m_t$ & test columns of the sample (at most \code{check}) & integer\\
+$m_\text{near}$, $m_\text{rnd}$ & near and random test columns of the ID (each at most \code{check}) & integers\\
 $\Theta_X$, $Z_X$, $\Gamma_X$ & basis Gram, weight, basis change (\code{gram}, \code{weight}, \code{red}) & $k\times k$; $\Gamma$: $k'\times k$\\
 $\varepsilon$, $\varepsilon_\text{ID}$ & tolerance (\code{eps}), ID tolerance $\varepsilon/20$ & scalars\\
 $u$ & unit roundoff, $1.1\cdot10^{-16}$ & scalar\\
@@ -200,10 +200,10 @@ name & default & meaning & use\\
 \code{nleaf} & 50 & largest leaf size & \eqref{eq:depth}\\
 \code{id_factor} & 20 & $\varepsilon/\varepsilon_\text{ID}$ & \eqref{eq:rank}\\
 \code{sample} & 1 & factor of the first far-field sample size & \eqref{eq:samplesize}\\
-\code{check} & 16 & sample columns that test the ID; 0: no test & \eqref{eq:idtest}\\
-\code{equilibrate} & true & scale to unit diagonal; false: $D=I$ & \eqref{eq:equilibrate}\\
+\code{check} & 16 & near and random far columns (each) that test the ID; 0: no test & \eqref{eq:idtest}\\
+\code{equilibrate} & true & scale $A$ to $DAD$; false: $D=I$ & \eqref{eq:equilibrate}\\
 \code{gap} & 0 & gap split $\gamma$; 0: rank-median split & \eqref{eq:gap}\\
-\code{guard} & $2\cdot10^{-5}$ & smallest pivot ratio of $A_{RR}$ & \eqref{eq:guard}\\
+\code{guard} & $2\cdot10^{-5}$ & smallest pivot ratio of $A_{RR}$; at least $10^{-12}$ & \eqref{eq:guard}\\
 \code{screen} & 200 & $\theta$: skip small Schur updates; 0: keep all & \eqref{eq:screen}\\
 \code{root_tile} & 96 & width of a root column tile & Section~\ref{sec:root}\\
 \code{keep_h2} & false & keep near and coupling blocks for products after the LU & Table~\ref{tab:data}\\
@@ -337,20 +337,57 @@ A_{ij}=q\,g(R_{ij}),\qquad A_{ii}=\frac{q}{4\pi\cdot0.3\sqrt q} .
 
 \section{Diagonal scaling}
 \label{sec:equilibrate}
-\code{Context} scales the matrix of each kernel to a diagonal of modulus 1 (option \code{equilibrate}):
+\code{build_h2} scales the matrix of each kernel (option \code{equilibrate}):
 \begin{equation}
-A_D=DAD,\quad D=\operatorname{diag}(d_i),\quad d_i=|A_{ii}|^{-1/2};\qquad A_D\,y=Db,\quad x=Dy .
+A_D=DAD,\quad D=\operatorname{diag}(d_i),\quad d_i>0;\qquad A_D\,y=Db,\quad x=Dy .
 \label{eq:equilibrate}
 \end{equation}
-A row with $A_{ii}=0$ gets the smallest $d_j$ of the other rows.
+\paragraph{Factors.}
+$D$ comes from the diagonal blocks $A_{XX}$ of the leaves $X$. The solver needs these blocks for $s$ too, so the scaling evaluates no more entries. Goal: the largest entry of row $i$ and column $i$ of each block $DA_{XX}D$ is 1. Let $b_{ij}=\max(|A_{ij}|,|A_{ji}|)$, $i,j\in X$. Start with $d_i=1$. Do 6 steps, each for all $i\in X$ at the same time:
+\begin{equation}
+g_i=\max_{j\in X}\,d_i\,b_{ij}\,d_j,\qquad d_i\gets d_i/\sqrt{g_i} .
+\label{eq:maxscaling}
+\end{equation}
+This is the symmetric scaling in the maximum norm of \cite{ruiz2001,knight2014}.
+\begin{prop}\label{prop:maxscaling}
+Let $g^{(q)}_i$ be $\max_jd_ib_{ij}d_j$ after $q$ steps, $g^{(0)}_i=\max_jb_{ij}>0$ and $\hat g=\max_ig^{(0)}_i$. Then for $q\ge1$
+\begin{equation}
+\big(g^{(0)}_i/\hat g\big)^{2^{-q}}\le g^{(q)}_i\le1 .
+\label{eq:maxscaling-rate}
+\end{equation}
+\end{prop}
+\begin{proof}
+Let $v_{ij}=d_ib_{ij}d_j$ before a step. After the step the entry is $v_{ij}/\sqrt{g_ig_j}\le\min(g_i,g_j)/\sqrt{g_ig_j}\le1$: the upper bound. Take $j$ with $v_{ij}=g_i$. The maximum after the step is at least $g_i/\sqrt{g_ig_j}=\sqrt{g_i/g_j}$. In step 1 $g_j\le\hat g$, so $g^{(1)}_i\ge(g^{(0)}_i/\hat g)^{1/2}$. In each later step $g_j\le1$, so the maximum is at least $\sqrt{g_i}$: the exponent halves.
+\end{proof}
+After 6 steps the exponent is $1/64$. A row that is $10^{6}$ times smaller than the largest row of its leaf ends between 0.8 and 1. A row and column without an entry in $A_{XX}$ gets the smallest $d_j$ of all other rows. The homes share $D$ with 1 sum over the processes.
+\paragraph{Why the diagonal entry alone is not safe.}
+The usual factor is $d_i=|A_{ii}|^{-1/2}$. It is the limit of \eqref{eq:maxscaling} if no entry of the block is larger than the diagonal permits:
+\begin{equation}
+b_{ij}\le|A_{ii}A_{jj}|^{1/2}\ \ \text{for all }i,j\in X\quad\Longrightarrow\quad g^{(q)}_i\le d_i|A_{ii}|^{1/2}\le1 .
+\label{eq:diagonal-scale}
+\end{equation}
+Reason: let $t_i=d_i|A_{ii}|^{1/2}$. $d_i^2|A_{ii}|\le g_i^{(q)}\le1$ gives $t_i\le1$, and $g^{(q)}_i\le\max_jt_it_j\le t_i$. But 1 diagonal entry can be 0 or tiny, while its row is not. Let $|A_{kk}|=\delta$ and all other entries be of order 1. Then $d_k=\delta^{-1/2}$, row $k$ of $A_D$ has entries of size $\delta^{-1/2}$, and $s$ in \eqref{eq:rank} has this size too. All absolute thresholds are multiples of $\varepsilon s$. So the other rows lose their accuracy.
+\begin{table}[H]
+\centering
+\caption{1 diagonal entry is $10^{-14}$. Ellipsoid \eqref{eq:second}, $\kappa=5$, $\varepsilon=10^{-4}$; $N=600$, 1000, 2000, $n_\text{leaf}=32$, 50, 4 positions of the entry. $\cond_2(A)=52$ to 97 ($N=600$). Reference: dense LU; $P=1$, $t=1$.}\label{tab:tinydiagonal}
+\begin{tabular}{@{}lll@{}}
+\toprule
+$d_i$ & $s$ & error of the solution\\
+\midrule
+$|A_{ii}|^{-1/2}$ & $1.3\cdot10^6$ to $4.0\cdot10^6$ & 570\,$\varepsilon$ to 2900\,$\varepsilon$\\
+\eqref{eq:maxscaling}, 6 steps & 2.7 to 3.8 & 0.3\,$\varepsilon$ to 0.7\,$\varepsilon$\\
+\bottomrule
+\end{tabular}
+\end{table}
 \begin{table}[H]
 \centering
 \caption{Use of $D$.}\label{tab:equilibrate-use}
-\begin{tabular}{@{}ll@{}}
+\begin{tabular}{@{}lL{95mm}@{}}
 \toprule
 function & result\\
 \midrule
-\code{Context::entries} & entries of $A_D$; build and LU use only these\\
+\code{build_h2} & leaf blocks $A_{XX}$ of $A$; then $D$; then $DA_{XX}D$ in place\\
+\code{Context::entries} & entries of $A_D$; the ID, the couplings and the near blocks use only these\\
 \code{Solver::solve} & $D\,\big(A_D^{-1}(Db)\big)$\\
 \code{Solver::apply} & $D^{-1}\big(A_D(D^{-1}x)\big)$, $A_D$ in $\mathcal H^2$ form\\
 \code{Solver::sampled_residual} & entries of $A$, without $D$\\
@@ -360,12 +397,12 @@ function & result\\
 \paragraph{Error of an entry.}
 The solver gives $\hat y$ with $(A_D+E)\hat y=Db$ and $\norm E_2\le c\,\varepsilon\norm{A_D}_2$ (Section~\ref{sec:error}). Put $\hat y=D^{-1}\hat x$ and multiply by $D^{-1}$: $(A+D^{-1}ED^{-1})\hat x=b$. With $|E_{ij}|\le\norm E_2$:
 \begin{equation}
-\big|(D^{-1}ED^{-1})_{ij}\big|=\frac{|E_{ij}|}{d_id_j}\le c\,\varepsilon\norm{A_D}_2\sqrt{|A_{ii}|\,|A_{jj}|} .
+\big|(D^{-1}ED^{-1})_{ij}\big|=\frac{|E_{ij}|}{d_id_j}\le c\,\varepsilon\norm{A_D}_2\,\frac1{d_id_j} .
 \label{eq:entryerror}
 \end{equation}
-The error of each entry is relative to the diagonal of its own row and column.
+By \eqref{eq:maxscaling-rate} $1/(d_id_j)$ is an upper bound of $|A_{ij}|$ in a leaf block, and for each $i$ some entry has about this size. So the error of each entry is relative to the scales of its own row and column. If \eqref{eq:diagonal-scale} holds, $1/(d_id_j)\approx|A_{ii}A_{jj}|^{1/2}$.
 \paragraph{Small elements.}
-Without $D$ the limit is $c\,\varepsilon\norm A_2$ for all entries. A row with $|A_{ii}|\le c\,\varepsilon\norm A_2$ then has no correct digit. Let $h$ be the edge length of an element. In \eqref{eq:zl} $\nabla\!\cdot\vc f\propto h^{-1}$ and $\iint g\propto h^3$; in \eqref{eq:znk} $\langle\vc f,\vc f\rangle\propto h^2$. So
+Without $D$ the limit is $c\,\varepsilon\norm A_2$ for all entries. A row with $\max_jb_{ij}\le c\,\varepsilon\norm A_2$ then has no correct digit. Let $h$ be the edge length of an element. In \eqref{eq:zl} $\nabla\!\cdot\vc f\propto h^{-1}$ and $\iint g\propto h^3$; in \eqref{eq:znk} $\langle\vc f,\vc f\rangle\propto h^2$. So
 \begin{equation}
 |A_{ii}|\propto h/\kappa\ \ (\text{EFIE part, }\kappa h<1),\qquad |A_{ii}|\propto h^2\ \ (\text{MFIE part}).
 \label{eq:elementsize}
@@ -375,10 +412,10 @@ A mesh with a ratio $q$ of the largest to the smallest edge loses a factor $q$ t
 Subtract $A_Dy=Db$ from $(A_D+E)\hat y=Db$: $\hat y-y=-A_D^{-1}E\hat y$. With $y=D^{-1}x$:
 \begin{equation}
 \frac{\norm{\hat x-x}_D}{\norm{\hat x}_D}\le\cond_2(A_D)\,\frac{\norm E_2}{\norm{A_D}_2},\qquad
-\norm v_D^2=\norm{D^{-1}v}_2^2=\sum_i|A_{ii}|\,|v_i|^2 .
+\norm v_D^2=\norm{D^{-1}v}_2^2=\sum_i\frac{|v_i|^2}{d_i^2} .
 \label{eq:normD}
 \end{equation}
-The residual is $A\hat x-b=-D^{-1}E\hat y$, so $\norm{D(A\hat x-b)}_2\le\norm E_2\norm{\hat x}_D$. For the MFIE $|A_{ii}|\approx\frac12\int_{\mathcal S}|\vc f_i|^2\dd S$. Then $\norm x_D^2\approx\frac12\sum_i\int_{\mathcal S}|x_i\vc f_i|^2\dd S$ measures the current in $L^2(\mathcal S)$, independent of the element size. The norms $\norm{\hat x-x}_2$ and $\norm{A\hat x-b}_2$ are not controlled directly. Table~\ref{tab:equilibrate} gives a test.
+The residual is $A\hat x-b=-D^{-1}E\hat y$, so $\norm{D(A\hat x-b)}_2\le\norm E_2\norm{\hat x}_D$. For the MFIE $d_i^{-2}\approx|A_{ii}|\approx\frac12\int_{\mathcal S}|\vc f_i|^2\dd S$. Then $\norm x_D^2\approx\frac12\sum_i\int_{\mathcal S}|x_i\vc f_i|^2\dd S$ measures the current in $L^2(\mathcal S)$, independent of the element size. The norms $\norm{\hat x-x}_2$ and $\norm{A\hat x-b}_2$ are not controlled directly. Table~\ref{tab:equilibrate} gives a test.
 
 %======================================================================================
 \chapter{Cluster tree and lists}
@@ -620,25 +657,57 @@ The errors add over the levels, and $\norm{U_X}_2\ge1$. Therefore $\varepsilon_\
 
 \section{Test of the sample}
 \label{sec:idtest}
-Test columns that are not in the QR show the error of $\Xi_X$ on the rest of $\mathcal F_X$. From the $m$ sample columns take
-\begin{equation}
-m_t=\min(\code{check},\lfloor m/4\rfloor)\ \text{ test columns: }\ j\equiv\lfloor\Delta_t/2\rfloor\!\!\pmod{\Delta_t},\quad \Delta_t=\lfloor m/m_t\rfloor .
-\label{eq:testcolumns}
-\end{equation}
-They are spread evenly over all clusters of the sample. The QR gets the other $m-m_t$ columns.
+Test columns that are not in the QR show the error of $\Xi_X$ on the rest of $\mathcal F_X$. Let the QR have $m$ columns. The test uses 2 sets of columns. No column of the QR is in them.
+\begin{table}[H]
+\centering
+\caption{Test columns.}\label{tab:testcolumns}
+\begin{tabular}{@{}lL{92mm}l@{}}
+\toprule
+set & columns & weight\\
+\midrule
+near, \code{far_nearest} & the \code{check} boxes of $\Far(X)$ with the smallest distance to $\mathcal B_X$; from each the column nearest to $\mathcal B_X$ & 1\\
+random, \code{far_random} & \code{check} uniform draws from $\mathcal F_X$; the generator is a function of $X$, the side and $m$ & $m/m_\text{rnd}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+$m_\text{near}$, $m_\text{rnd}$ are the numbers of columns that stay after the removal of duplicates. The near set is there because the kernel changes most at the near edge of the far field. The random set stands for the complete far field.
 
-Let $M_t$ be the test columns and $e_i=\norm{(M_t-\Xi_XM_t(\hat X,:))_{i,:}}_2$ the test error of row $i$. In the QR columns no row of $E_X^\text{ID}$ has a norm above $|R_{kk}|\le\bar\varepsilon_X$. If the test columns have the same mean square error for each column, then $e_i^2/m_t\approx\norm{(E_X^\text{ID})_{i,:}}_2^2/(m-m_t)$. So the test for $m-m_t$ columns is
+Let $M_t$ be the test columns and $e_{ij}$ the entries of $M_t-\Xi_XM_t(\hat X,:)$. In the QR columns no row of $E_X^\text{ID}$ has a norm above $|R_{kk}|\le\bar\varepsilon_X$. This norm is a sum over $m$ columns. If a random column has the same mean square error as a column of the QR, then $\frac1{m_\text{rnd}}\sum_{j\in\text{rnd}}|e_{ij}|^2\approx\frac1m\norm{(E_X^\text{ID})_{i,:}}_2^2$. So the factor $m/m_\text{rnd}$ makes the random part comparable with $\bar\varepsilon_X$. A near column is not typical: it stands only for itself. The test is
 \begin{equation}
-\sqrt{\frac{m-m_t}{m_t}}\ \max_ie_i\le10\,\bar\varepsilon_X .
+\max_i\Big(\sum_{j\in\text{near}}|e_{ij}|^2+\frac m{m_\text{rnd}}\sum_{j\in\text{rnd}}|e_{ij}|^2\Big)^{1/2}\le10\,\bar\varepsilon_X .
 \label{eq:idtest}
 \end{equation}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item A side of a box that fails gets a sample of $2m$ columns and a new ID. The other boxes keep their ID.
-\item Stop rule: no box of the level fails. The loop always ends: if $|\mathcal F_X|<m$, the full far field goes to the QR and there is no test. There is also no test if $k=c$: the ID is exact.
+\item Incremental sample: a side of a box that fails keeps all its columns, sample and test. All go to the next QR. Algorithm~\ref{alg:sample} with $m\gets m+\lfloor m/2\rfloor+1$ (at most $N$) and 2 new test sets add only columns that the box does not have. So each column is evaluated 1 time. The other boxes keep their ID.
+\item Stop rule: no box of the level fails. The loop always ends: $m$ grows until the full far field is in the QR. Then there is no test column. There is also no test if $k=c$: the ID is exact.
 \item 1 maximum over the processes shares the failures of a round: $2^{\ell+1}$ integers.
 \item \code{Stats::resampled} counts the failures. \code{check} 0 removes the test.
 \end{itemize}
-The test is no proof: it sees only columns of the sample. Section~\ref{sec:accuracy} gives its effect (Table~\ref{tab:check}) and a case that it misses.
+\textbf{Limit.} The test is no proof. If the error is in a fraction $\varphi$ of the columns of $\mathcal F_X$, all random draws miss it with probability $(1-\varphi)^{16}$: 85\,\% for $\varphi=1\,\%$. So a pseudo-random test can miss a sparse far field. Use a larger \code{sample} for such a matrix. Section~\ref{sec:accuracy} gives the effect of the test (Table~\ref{tab:check}, Table~\ref{tab:idtest}) and the limit (Table~\ref{tab:sparse}).
+
+\section{Noise of the entries}
+\label{sec:noise}
+The kernel gives $A_{ij}(1+\nu_{ij})$. Let the $\nu_{ij}$ be independent of each other with size $\nu$ (noise). Noise has full rank. In $M$ each row gets a noise part with norm up to about $\nu|R_{00}|$, and the QR cannot remove it with the other rows, because $m>c$. So $|R_{ii}|$ does not fall below about $\nu|R_{00}|$. The cut in \eqref{eq:rank} is $\frac\varepsilon{20}|R_{00}|$. The condition is
+\begin{equation}
+\nu\lesssim\varepsilon_\text{ID}=\frac{\varepsilon}{20}\quad\text{relative to the far field of the box.}
+\label{eq:noise}
+\end{equation}
+Above this limit $k\to c$: the ID removes no candidate, and the skeletons double from level to level. The build needs more entries and larger work arrays, so the build time grows. The recompression with the cut $\varepsilon$ removes the noise again: the final ranks stay (Table~\ref{tab:noise}).
+\begin{table}[H]
+\centering
+\caption{Noise of the entries. Ellipsoid \eqref{eq:second}, $N=6000$, $\kappa=5$, $\varepsilon=10^{-6}$; real and imaginary part of $\nu_{ij}$ uniform in $[-\nu,\nu]$. Build time relative to $\nu=0$, with other load on the machine; $P=1$, $t=1$. Largest rank after the recompression: 37 in all runs.}\label{tab:noise}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+$\nu$ & 0 & $10^{-8}$ & $5\cdot10^{-8}=\varepsilon/20$ & $10^{-7}$ & $3\cdot10^{-7}$ & $10^{-6}$\\
+\midrule
+largest rank of the ID & 59 & 60 & 70 & 152 & 750 & 750\\
+sum of the ranks of the ID & 20\,964 & 21\,002 & 21\,902 & 27\,604 & 52\,593 & 54\,000\\
+entries$/N^2$ & 0.50 & 0.50 & 0.51 & 0.68 & 1.66 & 1.76\\
+build time & 1 & 1.1 & 1.2 & 1.8 & 9.2 & 7.8\\
+\bottomrule
+\end{tabular}
+\end{table}
+The error of a fixed quadrature rule is not noise: a far block is then a product with point values of $g$ and keeps its rank.
 
 \section{Couplings and near blocks}
 \label{sec:coupling}
@@ -655,12 +724,13 @@ The owner of $(X,Y)$ evaluates $C_{XY}$ from the 2 index lists. The owner of a l
 \State $\mathcal T\gets$ all pairs ($X$, side) of the level; $m$ by \eqref{eq:samplesize}
 \While{$\mathcal T\ne\emptyset$}
 \For{each pair in $\mathcal T$, on the group of $X$}
-\State compute $J_X$ by Algorithm~\ref{alg:sample}; split it into tiles of 64 columns
+\State add to $J_X$ the new columns of Algorithm~\ref{alg:sample} for $m$, then the test columns of Table~\ref{tab:testcolumns}
+\State split the added columns into tiles of at most 64 columns
 \State group member $a_X+(i\bmod g_X)$ evaluates tile $i$ of $A(\mathcal C_X,J_X)$
 \EndFor
-\State send the tiles to $\home(X)$
+\State send the added tiles to $\home(X)$; the home keeps the tiles of the pairs in $\mathcal T$
 \For{each pair in $\mathcal T$ with $\home(X)=p$} pivoted QR, \eqref{eq:rank}, \eqref{eq:id}; test \eqref{eq:idtest} \EndFor
-\State $\mathcal T\gets$ pairs that failed on any process; $m\gets2m$ for these
+\State $\mathcal T\gets$ pairs that failed on any process; $m\gets m+\lfloor m/2\rfloor+1$ for these
 \EndWhile
 \end{algorithmic}
 \end{algorithm}
@@ -703,10 +773,11 @@ C'_{XY}=\Gamma^U_X\,C_{XY}\,(\Gamma^V_Y)^{*}.
 \caption{Recompression (\code{recompress}); rows and columns in the same sweeps}\label{alg:recompress}
 \begin{algorithmic}[1]
 \For{$\ell=L,\dots,\ell_\text{top}$} $\Theta^U_X$, $\Theta^V_X$ at $\home(X)$ by \eqref{eq:basisgram} \EndFor
-\State send $\Theta^U_X$ to the owners of $(X,Y)$, $\Theta^V_Y$ to the owners of $(X,Y)$, $Y\in\Far(X)$ \Comment{packed}
 \For{$\ell=\ell_\text{top},\dots,L$}
+\State send $\Theta^U_X$ and $\Theta^V_Y$ of level $\ell$ to the owners of $(X,Y)$, $Y\in\Far(X)$ \Comment{packed}
 \State owner of $(X,Y)$: $C_{XY}\Theta^V_YC_{XY}^{*}$ to $\home(X)$, $C_{XY}^{*}\Theta^U_XC_{XY}$ to $\home(Y)$ \Comment{packed}
 \State $\home(X)$: sum in ascending order of the partner, add the parent term, \eqref{eq:weight}
+\State free all $\Theta$ of level $\ell$, own and received
 \EndFor
 \For{$\ell=L,\dots,\ell_\text{top}$} $\home(X)$: \eqref{eq:trunc}, \eqref{eq:basischange}; send $\Gamma_X$ to $\home(X^+)$ \EndFor
 \State send $\Gamma^U_X$, $\Gamma^V_Y$ to the owners of $(X,Y)$; \eqref{eq:newcoupling} at the owner
@@ -732,13 +803,13 @@ and \eqref{eq:recomp-row} bounds both terms (the second with the column weights)
 \paragraph{Absolute floor.}
 The relative cut alone keeps $\varepsilon$ digits of a far field that is much smaller than $s$. The result does not need them. The ranges of different boxes are orthogonal, so the floor adds at most $0.02\,\varepsilon s\sqrt{n_\text{box}}$ for each side ($n_\text{box}$: boxes with a basis). The bound of the LU drops, Section~\ref{sec:error}, is 50 times larger. A far field that is 0 gets rank 0.
 \paragraph{Limit of the Gram truncation.}
-Rounding of size $u\lambda_1$ in \eqref{eq:trunc} hides singular values below $\sqrt u\,\sigma_1\approx10^{-8}\sigma_1$. So for $\varepsilon<10^{-8}$ the code does not truncate: $k'$ is the number of columns of $Q$, and the ranks of $\varepsilon_\text{ID}$ stay. The bases are orthonormal in both cases. The eigenvalues of the fill Grams in the LU (Section~\ref{sec:extension}) have the same rounding. There the noise is above $\tau^2$, so noise directions go to the skeleton: the ranks grow, the error does not. Table~\ref{tab:smalleps} gives runs.
+Rounding of size $u\lambda_1$ in \eqref{eq:trunc} hides singular values below $\sqrt u\,\sigma_1\approx10^{-8}\sigma_1$. So for $\varepsilon<10^{-8}$ the code does not truncate: $k'$ is the number of columns of $Q$, and the ranks of $\varepsilon_\text{ID}$ stay. The bases are orthonormal in both cases. The eigenvalues of the fill Grams in the LU (Section~\ref{sec:extension}) have the same rounding. There the size of the eigenvalue decides, so noise directions above $\tau^2$ go to the skeleton: the ranks grow, the error does not. Table~\ref{tab:smalleps} gives runs down to $\varepsilon=10^{-12}$.
 
 \section{Order of the build and memory}
 \label{sec:buildorder}
 \begin{enumerate}\setlength{\itemsep}{0pt}
-\item \code{Context}: tree, lists, owner map, $D$.
-\item \code{build_h2}: leaf blocks $A_{XX}$ and $s$, because the floors need $s$.
+\item \code{Context}: tree, lists, owner map. It evaluates no entry.
+\item \code{build_h2}: leaf blocks $A_{XX}$, then $D$, then $s$, because the floors need $s$.
 \item \code{build_h2}: nested ID from level $L$ to $\ell_\text{top}$; ranks to all processes; couplings.
 \item \code{recompress}.
 \item \code{build_near}: the other near blocks. They are the largest part, so they come last.
@@ -764,12 +835,34 @@ received blocks of 1 round ($P>1$) & & & & & $\bullet$ & & \\
 records and panels (factors) & & & & & $\bullet$ & $\bullet$ & $\bullet$\\
 root tiles & & & & & & $\bullet$ & $\bullet$\\
 \midrule
-MB at the end of the phase & \multicolumn{2}{c}{40.2} & 16.1 & 37.3 & \multicolumn{2}{c}{43.5} & 43.5\\
-MB, peak in the phase & \multicolumn{2}{c}{40.5} & 52.7 & 37.4 & \multicolumn{2}{c}{53.3} & --\\
+MB at the end of the phase & \multicolumn{2}{c}{43.6} & 16.1 & 37.3 & \multicolumn{2}{c}{43.6} & 43.6\\
+MB, peak in the phase & \multicolumn{2}{c}{43.9} & 54.2 & 37.3 & \multicolumn{2}{c}{53.4} & --\\
 \bottomrule
 \end{tabular}
 \end{table}
-In the LU the near blocks shrink from $n_X\times n_Y$ to $k_X\times k_Y$ while the panels grow. In this run the near blocks have 23.2\,MB, the new couplings 10.5\,MB, the new bases 3.6\,MB, the couplings before the recompression 30.1\,MB. \code{Stats::b_peak} is the largest value of \code{mem::current}. With \code{keep_h2} the LU copies the near blocks and the bases, and the couplings stay.
+In the LU the near blocks shrink from $n_X\times n_Y$ to $k_X\times k_Y$ while the panels grow. In this run the near blocks have 23.2\,MB, the new couplings 10.5\,MB, the new bases 3.6\,MB, the bases and couplings before the recompression 41.7\,MB. \code{Stats::b_peak} is the largest value of \code{mem::current}. With \code{keep_h2} the LU copies the near blocks and the bases, and the couplings stay.
+\paragraph{Work arrays of the recompression.}
+Table~\ref{tab:recompmemory} gives their lifetime. $\Theta_X$ and $Z_X$ have the same size, and $\Theta_X$ is free after the sum for $Z_X$. So the 2 arrays together need at most
+\begin{equation}
+16\Big[\sum_X\big((k^U_X)^2+(k^V_X)^2\big)+\max_\ell\sum_{X\text{ on }\ell}\big((k^U_X)^2+(k^V_X)^2\big)\Big]\ \text{bytes},
+\label{eq:recompmemory}
+\end{equation}
+with the ranks of $\varepsilon_\text{ID}$. In the run of Table~\ref{tab:memory} all work arrays add 10.6\,MB to 43.6\,MB.
+\begin{table}[H]
+\centering
+\caption{Work arrays of \code{recompress}.}\label{tab:recompmemory}
+\begin{tabular}{@{}L{62mm}lL{62mm}@{}}
+\toprule
+array & held for & free\\
+\midrule
+$\Theta_X$ at $\home(X)$ & all levels & after the weights of its level\\
+$\Theta_X$ from other processes, and the packed copies & 1 level & after the weights of the level; after the exchange\\
+weight terms for other processes, packed & 1 level & when they are in the message\\
+$Z_X$ at $\home(X)$ & all levels & when $X$ is truncated\\
+$\Gamma_X$ & all levels & at the end\\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Product}
 \label{sec:apply}
@@ -840,15 +933,17 @@ The extension makes the last 2 terms small. Then the LU drops them.
 Row side (the column side is the same with $\tilde V_B$, $\Psi^\cc_B$):
 \begin{enumerate}\setlength{\itemsep}{0pt}
 \item $Q$: orthonormal complement of $\tilde U_B$ (Householder QR). $G'=Q^{*}\Psi^\rr_BQ$.
-\item If $\tr G'\le\tau^2$: no extension, because $\lambda_{\max}(G')\le\tr G'$.
-\item Else $G'=\Omega\operatorname{diag}(\lambda_i)\Omega^{*}$, $\lambda_i$ descending, $Q\gets Q\Omega$. The columns with $\lambda_i>\tau^2$ go to the skeleton.
+\item If $\norm{G'}_F\le\tau^2$: no extension, because $\max_i|\lambda_i(G')|\le\norm{G'}_F$.
+\item Else $G'=\Omega\operatorname{diag}(\lambda_i)\Omega^{*}$, $|\lambda_i|$ descending, $Q\gets Q\Omega$. The columns with $|\lambda_i|>\tau^2$ go to the skeleton.
 \item Pad: $k_B$ is the larger skeleton size of the 2 sides. The other side takes the next columns of its $Q$. So $A_{RR}$ is square.
 \end{enumerate}
-The order of the skeleton coordinates is: basis, extension, pad, weak directions (Section~\ref{sec:guard}). The columns that stay in $\Up_B$ have $\lambda_i\le\tau^2$. Each block that \eqref{eq:fillgram} omits adds at most $(\tau/20)^2$:
+The order of the skeleton coordinates is: basis, extension, pad, weak directions (Section~\ref{sec:guard}). The columns that stay in $\Up_B$ have $|\lambda_i|\le\tau^2$. Each block that \eqref{eq:fillgram} omits adds at most $(\tau/20)^2$:
 \begin{equation}
 \big\lVert\Ups_{\!B}[\Phi_{BM}]_{M\in\Ring(B)}\big\rVert_2^2\le\lambda_{\max}\big(\Ups_{\!B}\Psi^\rr_B\Up_B\big)+\delta_B\Big(\frac\tau{20}\Big)^2\le\tau_B^2,\qquad \tau_B=\tau\sqrt{1+\delta_B/400}.
 \label{eq:dropped}
 \end{equation}
+\paragraph{Reason for $|\lambda|$.}
+In exact arithmetic $\lambda_i\ge0$. The computed eigenvalues have errors of size $u\lambda_1$, of both signs. If $\tau^2<u\lambda_1$, a computed $\lambda_i<0$ can hide a true value of up to about $u\lambda_1>\tau^2$. The test $\lambda_i>\tau^2$ drops this column; the test $|\lambda_i|>\tau^2$ keeps it. For the first kind \eqref{eq:first}, $N=2000$, $\kappa=5$, $\varepsilon=10^{-12}$ the error of the solution is 78\,$\varepsilon$ with $\lambda_i>\tau^2$ and 1.1\,$\varepsilon$ with $|\lambda_i|>\tau^2$; $n_0$ grows from 531 to 670.
 
 \section{Pivot}
 \label{sec:pivot}
@@ -928,7 +1023,7 @@ The dropped terms are not amplified (Section~\ref{sec:error}), but the rounding 
 \chi_B=\max\Big(\max_i|(U_R)_{ii}|,\ \frac{\norm{A_{BB}}_F}{\sqrt{n_B}}\Big).
 \label{eq:guard}
 \end{equation}
-$\norm{A_{BB}}_F/\sqrt{n_B}$ is the root mean square of the singular values of $A_{BB}$. It is necessary because the rounding error of $A_{RR}$ is relative to $A_{BB}$: if $A_{RR}$ contains only rounding errors, its pivots alone give a good ratio. $U_R^{-1}=A_{RR}^{-1}\Pi_B^{*}L_R$ gives $\min_i|(U_R)_{ii}|\ge1/\norm{U_R^{-1}}_2\ge\sigma_1/\norm{L_R}_2$. So a small $\varrho_B$ proves $\sigma_1<\code{guard}\,\norm{L_R}_2\,\chi_B$. A large $\varrho_B$ does not prove a large $\sigma_1$.
+$\norm{A_{BB}}_F/\sqrt{n_B}$ is the root mean square of the singular values of $A_{BB}$. It is necessary because the rounding error of $A_{RR}$ is relative to $A_{BB}$: if $A_{RR}$ contains only rounding errors, its pivots alone give a good ratio. $U_R^{-1}=A_{RR}^{-1}\Pi_B^{*}L_R$ gives $\min_i|(U_R)_{ii}|\ge1/\norm{U_R^{-1}}_2\ge\sigma_1/\norm{L_R}_2$. So a small $\varrho_B$ proves $\sigma_1<\code{guard}\,\norm{L_R}_2\,\chi_B$. A large $\varrho_B$ does not prove a large $\sigma_1$. The least permitted \code{guard} is $10^{-12}$: a pivot that is 0 or of rounding size always starts the remedy.
 \paragraph{Remedy.}
 SVD $A_{RR}=X\operatorname{diag}(\sigma_i)Y^{*}$. Set $\Up_B\gets\Up_BX$, $\Vp_B\gets\Vp_BY$: they stay orthonormal and orthogonal to the skeleton bases, and $A_{RR}$ becomes $\operatorname{diag}(\sigma_i)$. The columns with $\sigma_i<2\,\code{guard}\,\chi_B$ go to the skeleton on both sides, so $A_{RR}$ stays square. For the columns that stay
 \begin{equation}
@@ -1028,7 +1123,7 @@ For 1 box they form a $\nu_B\times\nu_B$ block matrix with blocks of norm $\le\t
 \norm E_2\le\Big[2\sqrt{n_\text{box}(1+\delta/400)}+\frac{\nu\,n_\text{col}}{\theta}\Big]\tau .
 \label{eq:backward}
 \end{equation}
-Measured values are 21 to 27 times smaller (Table~\ref{tab:backward}).
+Measured values are 21 to 28 times smaller (Table~\ref{tab:backward}).
 \paragraph{Solution.}
 $(A+E_t)\hat x=b$ with $E_t=A_{\mathcal H^2}-A+E$. Subtract $Ax=b$: $\hat x-x=-A^{-1}E_t\hat x$. With $\tau=\varepsilon s\le\varepsilon\norm A_2$:
 \begin{equation}
@@ -1147,11 +1242,11 @@ step & block & size & from & to\\
 \midrule
 scaling & $D$ & $N$ reals & all & all (sum)\\
 ID & $\hat X_a$ & $k$ & $\home(X_a)$ & group of $X$\\
- & sample tile $i$ & $c\times64$ & $a_X+(i\bmod g_X)$ & $\home(X)$\\
+ & sample tile $i$ of new columns & $c\times{\le}64$ & $a_X+(i\bmod g_X)$ & $\home(X)$\\
  & failures of a round & $2^{\ell+1}$ integers & all & all (maximum)\\
 couplings & $\hat X$ & $k$ & $\home(X)$ & $\own(X,Y)$\\
 Gram & $\Theta_{X_a}$; $\Gamma_{X_a}$ & $k\times k$; $k'\times k$ & $\home(X_a)$ & $\home(X)$\\
- & $\Theta_X$, packed & $\frac12k(k+1)$ & $\home(X)$ & $\own(X,Y)$, $\own(Y,X)$\\
+ & $\Theta_X$, packed, 1 level & $\frac12k(k+1)$ & $\home(X)$ & $\own(X,Y)$, $\own(Y,X)$\\
  & weight term of $(X,Y)$, packed & $\frac12k(k+1)$ & $\own(X,Y)$ & $\home(X)$, $\home(Y)$\\
  & $E_{X_a}Z_XE_{X_a}^{*}$ & $k\times k$ & $\home(X)$ & $\home(X_a)$\\
  & $\Gamma_X$ & $k'\times k$ & $\home(X)$ & $\own(X,Y)$, $\own(Y,X)$\\
@@ -1189,9 +1284,9 @@ A block changes only by BLAS and LAPACK calls on complete blocks. It is sufficie
 step & reason for equal bits\\
 \midrule
 tree, lists, colours, samples & each process computes them from the coordinates; strict sort key\\
-scaling $D$ & sum of 1 value and zeros: exact\\
+scaling $D$ & $d_i$ is a function of 1 leaf block, computed by 1 task; the sum over the processes adds 1 value and zeros: exact\\
 sample matrix, near blocks & an entry does not depend on the tile or on the kernel call (Section~\ref{sec:peakmom})\\
-test of the sample & fixed test columns; the failures are shared with the maximum\\
+test of the sample & the test columns are a function of the tree, the box, the side and $m$; the failures are shared with the maximum\\
 sums of Grams and weights & 1 process adds complete blocks in ascending order of the partner box\\
 Schur updates & 1 product for each target and round (Proposition~\ref{prop:writer}); rounds are ordered\\
 scale $s$, sizes $k_X$ & reduction with the maximum: exact\\
@@ -1211,17 +1306,19 @@ memory alignment & all matrices start at 64-byte addresses\\
 \caption{\code{Exchange::run}}\label{alg:exchange}
 \begin{algorithmic}[1]
 \State sort the outgoing items by (destination, key) and the incoming items by (source, key); remove duplicates
-\For{each destination} pack 1 message: 1 header (rows, columns) for each block, then all data \EndFor
+\State compute the place of each block in the message of its destination
+\For{all blocks \textbf{in parallel}} copy header (rows, columns) and data to the message \EndFor
+\State free the map of the sources, if the caller gives it (\code{spent})
 \For{each destination} \code{MPI_Isend} \EndFor
-\For{each source, ascending} \code{MPI_Probe}, \code{MPI_Recv}; unpack in key order \EndFor
+\For{each source, ascending} \code{MPI_Probe}, \code{MPI_Recv}; unpack all blocks \textbf{in parallel} \EndFor
 \State \code{MPI_Waitall}
 \end{algorithmic}
 \end{algorithm}
-Both sides know the item list, so no key travels. All sends are non-blocking, so there is no deadlock. MPI keeps the order of messages between 2 processes, so 1 tag is sufficient for all rounds. All messages are packed before the first send: a missing block or a message that is too long throws while no send uses a buffer.
+Both sides know the item list, so no key travels. All sends are non-blocking, so there is no deadlock. MPI keeps the order of messages between 2 processes, so 1 tag is sufficient for all rounds. A message holds the headers of all its blocks, then all data. All messages are packed before the first send: a missing block or a message that is too long throws while no send uses a buffer. The parallel loops are \code{pfor} loops, 1 task for each block; the map entries of the received blocks are inserted before the loop. With \code{spent} the sources and the received blocks are not in memory at the same time (weight terms, sample tiles, child blocks of the level change).
 
 \code{share_sum} and \code{share_from} (sum, broadcast of 1 block) use at most $2^{28}$ entries for each MPI call, because MPI counts are 32-bit.
 \paragraph{Communicator.}
-\code{Context} works on its own copy of the communicator (\code{MPI_Comm_dup}). So its messages cannot meet messages of the caller. The destructor frees the copy if MPI is active. \code{Context} and \code{Solver} cannot be copied. The constructor is collective.
+\code{Context} works on its own copy of the communicator (\code{MPI_Comm_dup}). So its messages cannot meet messages of the caller. The destructor frees the copy if MPI is active. \code{Context} and \code{Solver} cannot be copied. The constructor is collective and evaluates no entry of the kernel.
 
 \section{Cost model}
 \label{sec:cost}
@@ -1280,7 +1377,7 @@ Process $p$ stores for each box $B$ with $\home(B)=p$ the records, and the panel
 \end{equation}
 \eqref{eq:memory} does not contain $P$. With bounded $n_B$ it is $O(N)$. The working blocks (near, fill, coupling) also have 1 owner. The received blocks of a round are temporary. Table~\ref{tab:memory} gives the peak.
 \paragraph{Replicated data.}
-Each process has \code{perm} ($4N$ bytes), $D$ ($8N$ bytes), the data of all boxes and the kernel data. \code{RwgKernel} on a closed mesh has $2N/3$ triangles and $N/3$ vertices: triangle coordinates $48N$, half functions $32N$, mesh $16N$ bytes. A box has 56 bytes in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 224 bytes of headers and sizes in \code{H2} and \code{Rss}: 532 bytes. \eqref{eq:leaves} gives fewer than $0.08N$ boxes for $n_\text{leaf}=50$, so at most $43N$ bytes. The sum is
+Each process has \code{perm} ($4N$ bytes), $D$ ($8N$ bytes), the data of all boxes and the kernel data. \code{RwgKernel} on a closed mesh has $2N/3$ triangles and $N/3$ vertices: triangle coordinates $48N$, half functions $32N$, mesh $16N$ bytes. A box has 56 bytes in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 224 bytes of headers and sizes in \code{H2} and \code{Rss}: 532 bytes. \eqref{eq:leaves} gives fewer than $0.08N$ boxes for $n_\text{leaf}=50$, so at most $43N$ bytes. During the ID each process also has the coordinates in tree order, $24N$ bytes, for the near test columns. Without them the sum is
 \begin{equation}
 \mathcal M_\text{rep}\approx(4+8+48+32+16+43)N\approx150\,N\ \text{bytes for each process}.
 \label{eq:replicated}
@@ -1313,7 +1410,7 @@ name & type & size & owner & lifetime\\
 \code{Tree::beg,end,box} & vectors & $2^{L+1}$ boxes & all & solver\\
 \code{Lists::near,far,ring} & \code{vector<vector<int>>} & $\sum_X(|\Near|+|\Far|+|\Ring|)$ integers & all & solver\\
 \code{Owner::cut_rank} & \code{vector<int>} & $2^{\ell_\text{cut}}$ integers & all & solver\\
-\code{Context::scale} & \code{vector<double>} & $d_i$: $N$ reals, tree order & all & solver\\
+\code{Context::scale} & \code{vector<double>} & $d_i$: $N$ reals, tree order & all & build to end\\
 \code{H2::u,v} & \code{vector<Mat>} & leaf $|X|\times k_X$; parent: 2 transfers & $\home(X)$ & build to level start\\
 \code{H2::su,sv} & \code{vector<vector<int>>} & $k_X$ integers & $\home(X)$ & build to end\\
 \code{H2::ru,rv} & \code{vector<int>} & $2^{L+1}$ integers & all & build to end\\
@@ -1373,13 +1470,13 @@ kind & content\\
 file (\code{src/}) & content & chapter\\
 \midrule
 \code{dense} & \code{Mat}, packed Hermitian form, BLAS and LAPACK calls, \code{pfor} & \ref{ch:data}, \ref{ch:notes}\\
-\code{tree} & tree, lists, colours, samples & \ref{ch:tree}, \ref{ch:h2}\\
-\code{comm} & owner map, keys, \code{Exchange}, \code{CollectiveError}, block sum and broadcast & \ref{ch:parallel}\\
+\code{tree} & tree, lists, colours, samples, test columns & \ref{ch:tree}, \ref{ch:h2}\\
+\code{comm} & owner map, keys, \code{Exchange}, \code{guarded}, \code{CollectiveError}, block sum and broadcast & \ref{ch:parallel}, \ref{ch:notes}\\
 \code{kernel.hpp}, \code{kernel_rwg}, \code{kernel_synth} & entry providers, meshes & \ref{ch:integral}\\
 \code{h2.hpp}, \code{h2_build} & options, context, scaling, nested ID and its test, recompression, near blocks, product & \ref{ch:h2}\\
 \code{rss} & RS-S LU and solve & \ref{ch:rss}, \ref{ch:parallel}\\
 \code{root} & distributed dense LU & \ref{ch:rss}\\
-\code{solver} & facade, scaling of vectors, error policy, scatter, gather, sampled residual & \ref{ch:notes}\\
+\code{solver} & facade, scaling and size check of vectors, scatter, gather, sampled residual & \ref{ch:notes}\\
 \midrule
 \code{bench/run.cpp} & driver \code{ph2_run}; 1 JSON line for each run & \ref{ch:verification}\\
 \code{bench/replay.cpp} & scaling model \code{ph2_replay} & \ref{ch:parallel}\\
@@ -1402,10 +1499,10 @@ s.factor();
 ph2::Mat b = a.plane_wave({1, 0, 0}, {0, 0, 1});              // all rows, DoF order
 ph2::Mat x = s.gather(s.solve(s.scatter(b)));                 // all rows, DoF order
 \end{lstlisting}
-\code{solve} works on the local rows in tree order. \code{scatter} and \code{gather} are for small problems: they hold the full vector on each process. \code{sampled_residual} evaluates $\norm{(A\hat x-b)_I}_2/\norm{b_I}_2$ with entries of $A$ on a bit-reversed set $I$ of rows. It is the check for large $N$; it can miss an error in a small number of rows (Section~\ref{sec:accuracy}). $A$, $b$, $x$ here are not scaled. All functions of \code{Solver} are collective, except \code{scatter}. The kernel must live as long as the solver.
+\code{solve} works on the local rows in tree order. \code{scatter} and \code{gather} are for small problems: they hold the full vector on each process. \code{sampled_residual} evaluates $\norm{(A\hat x-b)_I}_2/\norm{b_I}_2$ with entries of $A$ on a bit-reversed set $I$ of rows. It is the check for large $N$; it can miss an error in a small number of rows (Section~\ref{sec:accuracy}). $A$, $b$, $x$ here are not scaled. All functions of \code{Solver} are collective, except \code{scatter}. \code{build} sets the counters of \code{Stats} to 0. The kernel must live as long as the solver.
 
 \paragraph{New kernel.}
-Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contract of \code{block}: reentrant; the value of an entry has the same bits in each block that contains it; no state.
+Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contract of \code{block}: reentrant; the value of an entry has the same bits in each block that contains it; no state; all entries finite. The noise of the entries has the limit \eqref{eq:noise}.
 
 \section{Threads}
 \label{sec:threads}
@@ -1429,13 +1526,18 @@ fault & seen by & effect\\
 option out of range, no points, too many boxes & all processes: equal input & \code{std::invalid_argument} on all\\
 wrong order of calls, for example \code{factor} before \code{build} & all processes: equal state & \code{std::logic_error} on all\\
 singular root & all processes: the tile owner sends the status & \code{CollectiveError} on all; the program can continue\\
-entry not finite, block missing, LAPACK error, message too long, no memory, error in the kernel & 1 process & $P=1$: the exception goes to the caller. $P>1$: 1 line on \code{stderr}, then \code{MPI_Abort}\\
+\code{scatter}: vector without $N$ rows & the process that calls & \code{std::invalid_argument}\\
+\code{solve}, \code{apply}, \code{gather}, \code{sampled_residual}: vector without the rows of \code{local_range} & 1 process & \code{guarded}: \code{std::invalid_argument} or abort\\
+entry not finite (\code{Context::entries} checks each entry and gives its DoF numbers), block missing, LAPACK error, message too long, no memory, error in the kernel & 1 process & \code{guarded}: the exception or abort\\
 \bottomrule
 \end{tabular}
 \end{table}
-Reason for the abort: the other processes wait for messages of the process with the fault, so an exception there is a deadlock. \code{Solver::guarded} does this for \code{build}, \code{factor}, \code{solve} and \code{apply}. So a fault inside these 4 functions must throw \code{CollectiveError} only if all processes throw it.
-
-\textbf{Limit.} The constructor and \code{sampled_residual} are not guarded: a kernel error on 1 process there leaves the others waiting.
+\code{guarded(comm, f)} in \code{comm} runs \code{f} and catches its error:
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \code{CollectiveError}: goes to the caller on all processes.
+\item All other errors, also an exception that is not a \code{std::exception}: with $P=1$ the exception goes to the caller. With $P>1$ the process prints 1 line on \code{stderr} and calls \code{MPI_Abort}.
+\end{itemize}
+Reason for the abort: the other processes wait for messages of the process with the fault, so an exception there is a deadlock. \code{build}, \code{factor}, \code{solve}, \code{apply}, \code{gather} and \code{sampled_residual} use \code{guarded}. These are all functions that read entries or send blocks. Code inside \code{guarded} must throw \code{CollectiveError} only if all processes throw it. The constructor does not need \code{guarded}: it evaluates no entry, and its input is equal on all processes, so an error is on all of them. After a \code{build} that fails, \code{factor}, \code{solve} and \code{apply} throw \code{std::logic_error}.
 
 \section{LAPACK calls}
 \label{sec:lapack}
@@ -1499,13 +1601,14 @@ reference & \code{dense 1}: error against dense LU on process 0\\
 suite & checks\\
 \midrule
 \code{test_dense} & BLAS wrappers; ID error \eqref{eq:id-error}; eigenvectors; complement; LU; \code{pfor}\\
-\code{test_tree} & sizes \eqref{eq:sizes}; gap split \eqref{eq:gap}; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); samples\\
-\code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange\\
+\code{test_tree} & sizes \eqref{eq:sizes}; gap split \eqref{eq:gap}; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); samples; test columns (Table~\ref{tab:testcolumns})\\
+\code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also with \code{spent}\\
 \code{test_kernel} & \eqref{eq:second} against finite differences; RWG entries \eqref{eq:entry} against point moments; PEC sphere against the Mie series\\
-\code{test_h2} & product error; weights \eqref{eq:weight} against singular values; equal bits\\
-\code{test_rss} & error against dense LU; skeletons hold bases and fill \eqref{eq:dropped}; guard \eqref{eq:guard}; screen \eqref{eq:screen}; trace; second LU; CFIE sphere against the Mie series\\
+\code{test_h2} & product error; test of the ID \eqref{eq:idtest} with samples of any size; scaling \eqref{eq:maxscaling}; weights \eqref{eq:weight} against singular values; absolute floor; memory of the build and of the recompression; entries that are not finite; options; equal bits\\
+\code{test_rss} & error against dense LU, for the first kind down to $\varepsilon=10^{-12}$; tiny diagonal entry; graded mesh; vectors of a wrong size; \code{build} that fails; skeletons hold bases and fill \eqref{eq:dropped}; guard \eqref{eq:guard}; screen \eqref{eq:screen}; trace; second LU; CFIE sphere against the Mie series\\
 \code{test_root} & root LU against LAPACK; equal bits; singular matrix\\
 \code{test_solver} & error against dense LU for $\varepsilon=10^{-3},10^{-5},10^{-7}$; equal bits against 1 process\\
+\code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process: error in \code{build}; in \code{sampled_residual}; not a \code{std::exception}; vector of a wrong size\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1520,29 +1623,29 @@ Reference: dense LU of $A$. Error: $\norm{\hat x-x}_2/\norm x_2$. Right-hand sid
 \toprule
 case & $N$ & $\kappa$ & $\varepsilon$ & error & residual & $n_0$ & $k_{\max}$ & skipped & rep.\\
 \midrule
-ellipsoid \eqref{eq:second} & 4000 & 5 & $10^{-3}$ & $4.9\cdot10^{-4}$ & $5.3\cdot10^{-4}$ & 43 & 16 & 8\,\% & 39\\
- & &  & $10^{-4}$ & $5.2\cdot10^{-5}$ & $6.0\cdot10^{-5}$ & 68 & 24 & 11\,\% & 115\\
- & &  & $10^{-5}$ & $4.8\cdot10^{-6}$ & $5.1\cdot10^{-6}$ & 90 & 36 & 15\,\% & 191\\
- & &  & $10^{-6}$ & $4.8\cdot10^{-7}$ & $5.0\cdot10^{-7}$ & 124 & 48 & 21\,\% & 201\\
- & &  & $10^{-7}$ & $4.7\cdot10^{-8}$ & $4.6\cdot10^{-8}$ & 161 & 61 & 36\,\% & 201\\
-2 plates, gap 0.1\,m & 4050 & 5 & $10^{-4}$ & $3.6\cdot10^{-5}$ & $3.5\cdot10^{-5}$ & 62 & 27 & 44\,\% & 174\\
- & &  & $10^{-6}$ & $4.3\cdot10^{-7}$ & $4.0\cdot10^{-7}$ & 117 & 55 & 62\,\% & 248\\
-first kind \eqref{eq:first} & 4000 & 5 & $10^{-4}$ & $6.3\cdot10^{-4}$ & $2.9\cdot10^{-4}$ & 65 & 28 & 3\,\% & 100\\
- & &  & $10^{-6}$ & $7.6\cdot10^{-6}$ & $3.1\cdot10^{-6}$ & 116 & 50 & 9\,\% & 216\\
-RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $6.6\cdot10^{-5}$ & $6.4\cdot10^{-5}$ & 285 & 56 & 15\,\% & 118\\
- & &  & $10^{-6}$ & $5.8\cdot10^{-7}$ & $4.2\cdot10^{-7}$ & 526 & 88 & 63\,\% & 64\\
-RWG EFIE, sphere & 3000 & 3 & $10^{-4}$ & $7.3\cdot10^{-4}$ & $7.5\cdot10^{-4}$ & 267 & 52 & 13\,\% & 120\\
- & &  & $10^{-6}$ & $5.8\cdot10^{-6}$ & $5.5\cdot10^{-6}$ & 482 & 84 & 52\,\% & 68\\
-RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.2\cdot10^{-5}$ & $3.2\cdot10^{-5}$ & 256 & 43 & 17\,\% & 45\\
- & &  & $10^{-6}$ & $2.4\cdot10^{-7}$ & $2.5\cdot10^{-7}$ & 460 & 75 & 39\,\% & 57\\
+ellipsoid \eqref{eq:second} & 4000 & 5 & $10^{-3}$ & $5.1\cdot10^{-4}$ & $5.9\cdot10^{-4}$ & 43 & 16 & 9\,\% & 48\\
+ & &  & $10^{-4}$ & $5.3\cdot10^{-5}$ & $5.8\cdot10^{-5}$ & 68 & 25 & 11\,\% & 190\\
+ & &  & $10^{-5}$ & $4.8\cdot10^{-6}$ & $5.0\cdot10^{-6}$ & 89 & 36 & 15\,\% & 312\\
+ & &  & $10^{-6}$ & $4.6\cdot10^{-7}$ & $4.9\cdot10^{-7}$ & 124 & 49 & 21\,\% & 285\\
+ & &  & $10^{-7}$ & $4.2\cdot10^{-8}$ & $4.7\cdot10^{-8}$ & 161 & 61 & 36\,\% & 282\\
+2 plates, gap 0.1\,m & 4050 & 5 & $10^{-4}$ & $3.5\cdot10^{-5}$ & $3.4\cdot10^{-5}$ & 62 & 27 & 44\,\% & 160\\
+ & &  & $10^{-6}$ & $3.7\cdot10^{-7}$ & $3.6\cdot10^{-7}$ & 118 & 57 & 62\,\% & 221\\
+first kind \eqref{eq:first} & 4000 & 5 & $10^{-4}$ & $6.3\cdot10^{-4}$ & $2.9\cdot10^{-4}$ & 65 & 28 & 3\,\% & 149\\
+ & &  & $10^{-6}$ & $7.5\cdot10^{-6}$ & $3.0\cdot10^{-6}$ & 116 & 51 & 10\,\% & 297\\
+RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $6.6\cdot10^{-5}$ & $6.4\cdot10^{-5}$ & 283 & 57 & 15\,\% & 208\\
+ & &  & $10^{-6}$ & $3.4\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 527 & 89 & 63\,\% & 137\\
+RWG EFIE, sphere & 3000 & 3 & $10^{-4}$ & $7.1\cdot10^{-4}$ & $7.3\cdot10^{-4}$ & 269 & 51 & 13\,\% & 196\\
+ & &  & $10^{-6}$ & $4.0\cdot10^{-6}$ & $4.5\cdot10^{-6}$ & 483 & 83 & 52\,\% & 138\\
+RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.1\cdot10^{-5}$ & 256 & 43 & 17\,\% & 63\\
+ & &  & $10^{-6}$ & $2.4\cdot10^{-7}$ & $2.5\cdot10^{-7}$ & 460 & 75 & 39\,\% & 97\\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item Second kind, CFIE and MFIE: the error is below $\varepsilon$.
-\item First kind and EFIE: the error is 6 to 8\,$\varepsilon$. The bound \eqref{eq:solution-error} contains $\cond_2(A)$: 138 for the first kind and 7.6 for the second kind (matrices of Table~\ref{tab:backward}).
-\item The smallest pivot ratio in the runs of the table is $3.3\cdot10^{-3}$.
-\item The ellipsoid with $\varepsilon=10^{-4}$ and \code{screen} 0 has the same error, $5.2\cdot10^{-5}$.
+\item First kind and EFIE: the error is 4 to 8\,$\varepsilon$. The bound \eqref{eq:solution-error} contains $\cond_2(A)$: 138 for the first kind and 7.6 for the second kind (matrices of Table~\ref{tab:backward}).
+\item The smallest pivot ratio in the runs of the table is $2.6\cdot10^{-3}$.
+\item The ellipsoid with $\varepsilon=10^{-4}$ and \code{screen} 0 has the same error, $5.3\cdot10^{-5}$.
 \end{itemize}
 \begin{figure}[H]
 \centering
@@ -1550,11 +1653,11 @@ RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.2\cdot10^{-5}$ & $3.2\cdot10^{-5}$ 
 \begin{loglogaxis}[width=96mm,height=62mm,xlabel={tolerance $\varepsilon$},ylabel={error of the solution},
  grid=major,grid style={gray!25},legend pos=outer north east,legend style={font=\footnotesize,draw=none},legend cell align=left,
  tick label style={font=\footnotesize},label style={font=\footnotesize}]
-\addplot[blue!70!black,mark=*,thick] coordinates {(1e-3,4.933e-4)(1e-4,5.236e-5)(1e-5,4.808e-6)(1e-6,4.838e-7)(1e-7,4.677e-8)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(1e-4,3.585e-5)(1e-6,4.272e-7)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(1e-4,6.556e-5)(1e-6,5.827e-7)};
-\addplot[red!75!black,mark=diamond*,thick] coordinates {(1e-4,7.321e-4)(1e-6,5.800e-6)};
-\addplot[violet,mark=pentagon*,thick] coordinates {(1e-4,6.318e-4)(1e-6,7.636e-6)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(1e-3,5.116e-4)(1e-4,5.295e-5)(1e-5,4.759e-6)(1e-6,4.647e-7)(1e-7,4.234e-8)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(1e-4,3.474e-5)(1e-6,3.675e-7)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(1e-4,6.602e-5)(1e-6,3.362e-7)};
+\addplot[red!75!black,mark=diamond*,thick] coordinates {(1e-4,7.060e-4)(1e-6,3.958e-6)};
+\addplot[violet,mark=pentagon*,thick] coordinates {(1e-4,6.327e-4)(1e-6,7.496e-6)};
 \addplot[black,dashed] coordinates {(1e-3,1e-3)(1e-7,1e-7)};
 \legend{ellipsoid,2 plates,RWG CFIE,RWG EFIE,first kind,error $=\varepsilon$}
 \end{loglogaxis}
@@ -1572,16 +1675,58 @@ RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.2\cdot10^{-5}$ & $3.2\cdot10^{-5}$ 
 \cmidrule(lr){5-6}\cmidrule(lr){7-8}
 case & $N$ & $\kappa$ & $\varepsilon$ & \code{check} 0 & \code{check} 16 & \code{check} 0 & \code{check} 16 & rep.\\
 \midrule
-ellipsoid & 4000 & 5 & $10^{-7}$ & $5.9\cdot10^{-8}$ & $4.7\cdot10^{-8}$ & 0.62 & 1.00 & 201\\
-ellipsoid & 5000 & 30 & $10^{-5}$ & $2.1\cdot10^{-5}$ & $1.8\cdot10^{-5}$ & 0.69 & 0.84 & 107\\
-2 plates & 4050 & 5 & $10^{-6}$ & $7.8\cdot10^{-7}$ & $4.3\cdot10^{-7}$ & 0.58 & 1.12 & 248\\
-first kind & 4000 & 5 & $10^{-6}$ & $7.7\cdot10^{-6}$ & $7.6\cdot10^{-6}$ & 0.50 & 0.72 & 216\\
+ellipsoid & 4000 & 5 & $10^{-7}$ & $5.9\cdot10^{-8}$ & $4.2\cdot10^{-8}$ & 0.62 & 0.87 & 282\\
+ellipsoid & 5000 & 30 & $10^{-5}$ & $2.1\cdot10^{-5}$ & $1.6\cdot10^{-5}$ & 0.69 & 0.81 & 128\\
+2 plates & 4050 & 5 & $10^{-6}$ & $7.8\cdot10^{-7}$ & $3.7\cdot10^{-7}$ & 0.58 & 0.79 & 221\\
+first kind & 4000 & 5 & $10^{-6}$ & $7.7\cdot10^{-6}$ & $7.5\cdot10^{-6}$ & 0.50 & 0.68 & 297\\
 \bottomrule
 \end{tabular}
 \end{table}
-On these smooth cases the first sample is almost sufficient: the test reduces the error by 1 to 45\,\% and costs 1.2 to 1.9 times the entries.
+On these smooth cases the first sample is almost sufficient: the test reduces the error by 3 to 53\,\% and costs 1.2 to 1.4 times the entries. At a high wave number the first sample is too small (Table~\ref{tab:idtest}).
+\begin{table}[H]
+\centering
+\caption{Test of the ID at different wave numbers. None: \code{check} 0. Held out: 16 columns of the sample test the ID, and a box that fails gets a sample of 2 times the size with all entries evaluated again. Point kernels: $N=3000$, 2 plates: $N=3042$; RWG: $N=3000$, $\alpha=0.5$. $P=1$, $t=1$.}\label{tab:idtest}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrlrrrrrrr@{}}
+\toprule
+ & & & \multicolumn{3}{c}{error$/\varepsilon$} & \multicolumn{3}{c}{entries$/N^2$} & \\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+case & $\kappa$ & $\varepsilon$ & none & held out & \eqref{eq:idtest} & none & held out & \eqref{eq:idtest} & rep.\\
+\midrule
+ellipsoid & 5 & $10^{-4}$ & 0.6 & 0.5 & 0.5 & 0.43 & 0.48 & 0.52 & 96\\
+ & & $10^{-6}$ & 0.5 & 0.5 & 0.5 & 0.63 & 0.92 & 0.85 & 216\\
+ellipsoid & 25 & $10^{-4}$ & 1.6 & 1.6 & 1.6 & 0.77 & 0.90 & 0.89 & 84\\
+ & & $10^{-6}$ & 3.0 & 1.7 & 1.1 & 1.00 & 1.26 & 1.15 & 65\\
+first kind & 25 & $10^{-4}$ & 3.9 & 3.8 & 3.7 & 0.78 & 0.90 & 0.89 & 76\\
+ & & $10^{-6}$ & 7.2 & 5.6 & 3.1 & 1.00 & 1.28 & 1.15 & 61\\
+2 plates, gap 1.5\,m, first kind & 40 & $10^{-4}$ & 2.5 & 3.3 & 0.6 & 0.55 & 0.75 & 0.68 & 157\\
+ & & $10^{-6}$ & 18.8 & 1.5 & 0.7 & 0.79 & 1.45 & 1.01 & 193\\
+2 plates, gap 0.5\,m & 40 & $10^{-4}$ & 0.7 & 0.6 & 0.6 & 0.68 & 0.92 & 0.78 & 90\\
+ & & $10^{-6}$ & 3.2 & 2.2 & 0.7 & 0.94 & 1.36 & 1.11 & 129\\
+RWG CFIE, sphere & 6 & $10^{-4}$ & 0.4 & 0.4 & 0.4 & 0.82 & 0.92 & 1.00 & 102\\
+ & & $10^{-6}$ & 0.2 & 0.2 & 0.2 & 1.15 & 1.42 & 1.37 & 83\\
+\bottomrule
+\end{tabular}
+\end{table}
+Held-out columns come from the sample itself, so they do not see a part of the far field that the sample misses. The columns of Table~\ref{tab:testcolumns} are new columns. At $\varepsilon=10^{-6}$ the incremental sample needs fewer entries than the held-out test in all cases of the table.
 
-\textbf{Warning.} A sparse far field can pass the test, because the test columns come from the same sample. Example: the ellipsoid \eqref{eq:second} with $N=1000$, $\kappa=5$, $n_\text{leaf}=32$, $\varepsilon=10^{-4}$; all rows with $x_1\le0$ are 0 outside the diagonal. $\norm{A-A_{\mathcal H^2}}_F/\norm A_F$ is $2.8\cdot10^{-3}$ with \code{sample} 1, with and without the test, and $1.3\cdot10^{-5}$ with \code{sample} 4. The error is in 1 row. So \code{sampled_residual} also misses it: $3.1\cdot10^{-5}$ with 800 rows, $2.4\cdot10^{-3}$ with all rows.
+\textbf{Warning.} A sparse far field can pass the test (Section~\ref{sec:idtest}).
+\begin{table}[H]
+\centering
+\caption{$\norm{A-A_{\mathcal H^2}}_F/\norm A_F$ if only a part of the rows is not 0 outside the diagonal. Ellipsoid \eqref{eq:second}, $N=1000$, $\kappa=5$, $n_\text{leaf}=32$, $\varepsilon=10^{-4}$, \code{check} 16. Entries: evaluated entries$/N^2$ for 501 rows.}\label{tab:sparse}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+rows that are not 0 & \code{sample} 1 & \code{sample} 2 & \code{sample} 4 & \code{sample} 8\\
+\midrule
+501, $x_1>0$ & $1.0\cdot10^{-3}$ & $1.0\cdot10^{-3}$ & $1.3\cdot10^{-5}$ & $1.3\cdot10^{-5}$\\
+50, scattered & $3.4\cdot10^{-3}$ & $3.2\cdot10^{-4}$ & $3.0\cdot10^{-5}$ & $2.6\cdot10^{-6}$\\
+5, scattered & $5.5\cdot10^{-3}$ & $3.4\cdot10^{-3}$ & $2.0\cdot10^{-3}$ & $<10^{-15}$\\
+\midrule
+entries & 0.91 & 1.22 & 1.70 & 2.14\\
+\bottomrule
+\end{tabular}
+\end{table}
+With 501 rows and \code{sample} 1 all of the error is in 1 row (99.98\,\% of the square sum). So \code{sampled_residual} also misses it: $3.1\cdot10^{-5}$ with 800 rows, $1.3\cdot10^{-3}$ with all rows. With \code{sample} 8 the QR of each box has the full far field.
 
 \begin{table}[H]
 \centering
@@ -1590,30 +1735,37 @@ On these smooth cases the first sample is almost sufficient: the test reduces th
 \toprule
 $\varepsilon$ & \code{equilibrate} & error, $\norm\cdot_D$ & error, $\norm\cdot_2$ & error on small elements, $\norm\cdot_2$ & factors (MB)\\
 \midrule
-$10^{-3}$ & no & $3.3\cdot10^{-2}$ & $1.6\cdot10^{-1}$ & $4.2\cdot10^{-1}$ & 70\\
- & yes & $1.8\cdot10^{-2}$ & $8.5\cdot10^{-2}$ & $2.2\cdot10^{-1}$ & 75\\
-$10^{-4}$ & no & $2.0\cdot10^{-2}$ & $2.5\cdot10^{-1}$ & $7.0\cdot10^{-1}$ & 84\\
- & yes & $1.3\cdot10^{-3}$ & $9.5\cdot10^{-3}$ & $2.6\cdot10^{-2}$ & 93\\
-$10^{-6}$ & no & $8.3\cdot10^{-5}$ & $8.0\cdot10^{-4}$ & $2.2\cdot10^{-3}$ & 120\\
- & yes & $1.9\cdot10^{-5}$ & $1.6\cdot10^{-4}$ & $4.4\cdot10^{-4}$ & 129\\
+$10^{-3}$ & no & $2.5\cdot10^{-2}$ & $9.7\cdot10^{-2}$ & $2.4\cdot10^{-1}$ & 70\\
+ & yes & $2.5\cdot10^{-2}$ & $3.0\cdot10^{-1}$ & $8.3\cdot10^{-1}$ & 75\\
+$10^{-4}$ & no & $8.0\cdot10^{-3}$ & $9.0\cdot10^{-2}$ & $2.5\cdot10^{-1}$ & 85\\
+ & yes & $2.3\cdot10^{-3}$ & $1.8\cdot10^{-2}$ & $4.9\cdot10^{-2}$ & 93\\
+$10^{-6}$ & no & $2.3\cdot10^{-4}$ & $2.9\cdot10^{-3}$ & $8.2\cdot10^{-3}$ & 121\\
+ & yes & $3.1\cdot10^{-5}$ & $2.7\cdot10^{-4}$ & $7.5\cdot10^{-4}$ & 130\\
 \bottomrule
 \end{tabular}
 \end{table}
+On this mesh \eqref{eq:diagonal-scale} is $d_i=|A_{ii}|^{-1/2}$ for all $i$. At $10^{-4}$ and $10^{-6}$ the scaling reduces the error in $\norm\cdot_D$ by a factor of 3 and 7. At $10^{-3}$ it does not help: $\cond_2(A_D)\,\varepsilon>1$ in \eqref{eq:normD}, so no digit is sure.
 
 \begin{table}[H]
 \centering
-\caption{Small tolerances. Ellipsoid \eqref{eq:second}, $N=2000$, $\kappa=5$, $P=1$, $t=1$. Below $10^{-8}$ the recompression does not truncate.}\label{tab:smalleps}
-\begin{tabular}{@{}lllllll@{}}
+\caption{Small tolerances. Ellipsoid, $N=2000$, $\kappa=5$, $P=1$, $t=1$. Below $10^{-8}$ the recompression does not truncate.}\label{tab:smalleps}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}llllllll@{}}
 \toprule
-$\varepsilon$ & $10^{-7}$ & $10^{-8}$ & $5\cdot10^{-9}$ & $10^{-9}$ & $10^{-10}$ & $10^{-12}$\\
+kind & $\varepsilon$ & $10^{-7}$ & $10^{-8}$ & $5\cdot10^{-9}$ & $10^{-9}$ & $10^{-10}$ & $10^{-12}$\\
 \midrule
-error & $4.0\cdot10^{-8}$ & $3.8\cdot10^{-9}$ & $8.0\cdot10^{-10}$ & $1.3\cdot10^{-10}$ & $1.6\cdot10^{-11}$ & $5.5\cdot10^{-12}$\\
-largest $k^U_X$ & 44 & 53 & 64 & 73 & 81 & 102\\
-$k_{\max}$ & 48 & 57 & 73 & 80 & 99 & 159\\
-$n_0$ & 160 & 202 & 270 & 297 & 357 & 565\\
+second \eqref{eq:second} & error & $3.8\cdot10^{-8}$ & $3.5\cdot10^{-9}$ & $6.0\cdot10^{-10}$ & $1.1\cdot10^{-10}$ & $1.4\cdot10^{-11}$ & $7.8\cdot10^{-14}$\\
+ & largest $k^U_X$ & 43 & 53 & 64 & 73 & 83 & 102\\
+ & $k_{\max}$ & 48 & 58 & 72 & 80 & 104 & 207\\
+ & $n_0$ & 162 & 206 & 269 & 297 & 373 & 710\\
+\midrule
+first \eqref{eq:first} & error & $5.3\cdot10^{-7}$ & $4.6\cdot10^{-8}$ & $6.8\cdot10^{-9}$ & $1.6\cdot10^{-9}$ & $1.4\cdot10^{-10}$ & $1.1\cdot10^{-12}$\\
+ & $k_{\max}$ & 48 & 59 & 71 & 77 & 111 & 200\\
+ & $n_0$ & 142 & 190 & 246 & 283 & 396 & 670\\
 \bottomrule
 \end{tabular}
 \end{table}
+The error follows $\varepsilon$ down to $10^{-12}$. \code{test_rss} checks the first kind with $N=600$ for $10^{-9}$, $10^{-10}$ and $10^{-12}$: error at most $2\,\varepsilon$.
 
 \section{Backward error of the LU}
 \label{sec:backward-check}
@@ -1625,14 +1777,14 @@ Direct check of \eqref{eq:backward}. $F$ is the exact product of the factors: th
 \toprule
 kind & $\eta$ & $\varepsilon$ & $\norm{A-A_{\mathcal H^2}}_2/\norm A_2$ & $\norm E_2/\tau$ & bound \eqref{eq:backward} & $s/\norm A_2$\\
 \midrule
-second & 1 & $10^{-3}$ & $1.4\cdot10^{-4}$ & 1.52 & 38.7 & 0.304\\
-second & 1 & $10^{-5}$ & $1.2\cdot10^{-6}$ & 1.41 & 38.7 & 0.304\\
-second & 2 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.20 & 26.5 & 0.304\\
-second & 2 & $10^{-5}$ & $1.6\cdot10^{-6}$ & 1.12 & 26.5 & 0.304\\
+second & 1 & $10^{-3}$ & $1.4\cdot10^{-4}$ & 1.56 & 38.7 & 0.304\\
+second & 1 & $10^{-5}$ & $1.2\cdot10^{-6}$ & 1.40 & 38.7 & 0.304\\
+second & 2 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.22 & 26.5 & 0.304\\
+second & 2 & $10^{-5}$ & $1.6\cdot10^{-6}$ & 1.08 & 26.5 & 0.304\\
 first & 1 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.60 & 38.7 & 0.245\\
-first & 1 & $10^{-5}$ & $2.4\cdot10^{-6}$ & 1.41 & 38.7 & 0.245\\
-first & 2 & $10^{-3}$ & $3.6\cdot10^{-4}$ & 1.19 & 26.5 & 0.245\\
-first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.29 & 26.5 & 0.245\\
+first & 1 & $10^{-5}$ & $2.4\cdot10^{-6}$ & 1.42 & 38.7 & 0.245\\
+first & 2 & $10^{-3}$ & $3.6\cdot10^{-4}$ & 1.20 & 26.5 & 0.245\\
+first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.28 & 26.5 & 0.245\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1646,14 +1798,14 @@ first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.29 & 26.5 & 0.245\\
 \toprule
 $\eta$ & flops ($10^9$) & factors (MB) & $n_0$ & $k_{\max}$ & colours, all levels\\
 \midrule
-1 & 24.7 & 146 & 110 & 28 & 148\\
-1.5 & 17.1 & 104 & 101 & 29 & 106\\
-2 & 14.5 & 87 & 91 & 33 & 79\\
-3 & 12.9 & 76 & 349 & 49 & 62\\
+1 & 24.6 & 146 & 109 & 28 & 148\\
+1.5 & 17.0 & 104 & 99 & 28 & 106\\
+2 & 14.5 & 87 & 92 & 33 & 79\\
+3 & 12.7 & 76 & 343 & 48 & 62\\
 \bottomrule
 \end{tabular}
 \end{table}
-$\eta=3$ needs 11\,\% fewer flops, but its root is 4 times larger and the ranks are larger. The default is $\eta=2$.
+$\eta=3$ needs 12\,\% fewer flops, but its root is 4 times larger and the ranks are larger. The default is $\eta=2$.
 
 \section{Distributed runs}
 \label{sec:distributed}
@@ -1667,10 +1819,10 @@ $\eta=3$ needs 11\,\% fewer flops, but its root is 4 times larger and the ranks 
 \cmidrule(lr){2-4}
 $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \midrule
-1 & 0 & 0 & 0 & 0 & 43.5 & 53.3\\
-2 & 4.3 & 13.5 & 0.15 & 285 & 43.5 & 28.5\\
-3 & 11.6 & 32.9 & 0.45 & 733 & 43.5 & 25.5\\
-4 & 11.7 & 35.3 & 0.40 & 1094 & 43.5 & 16.1\\
+1 & 0 & 0 & 0 & 0 & 43.6 & 54.2\\
+2 & 4.7 & 13.4 & 0.15 & 285 & 43.6 & 28.7\\
+3 & 12.6 & 32.9 & 0.45 & 733 & 43.6 & 25.1\\
+4 & 12.7 & 35.4 & 0.40 & 1094 & 43.6 & 16.0\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1738,9 +1890,10 @@ Published direct solvers with low-rank blocks and strong admissibility stop near
 item & limit & action\\
 \midrule
 tolerance & $\varepsilon<10^{-8}$: no truncation, larger ranks (Section~\ref{sec:recompress}) & QR or SVD in place of Grams\\
-sample & a sparse far field can pass the test \eqref{eq:idtest} (Section~\ref{sec:accuracy}) & increase \code{sample}; residual of all rows\\
+sample & the random part of the test \eqref{eq:idtest} can miss a sparse far field (Table~\ref{tab:sparse}) & larger \code{sample}; residual of all rows\\
+noise of the entries & above $\varepsilon/20$ the ranks of the ID and the build time grow, \eqref{eq:noise} & more accurate entries; larger \code{eps}\\
 pivots & rounding amplified up to $2.5\cdot10^4$ times after the remedy, \eqref{eq:guardbound} & larger \code{guard}\\
-fault on 1 process & ends the MPI job (Section~\ref{sec:errors}) & none\\
+fault on 1 process & ends the MPI job for $P>1$ (Section~\ref{sec:errors}) & none\\
 EFIE & error grows with $\cond_2(A)$ & CFIE on closed bodies; smaller \code{eps}\\
 gap split & a leaf can be larger than \code{nleaf} & use it only for close sheets\\
 colours & 15 to 50 rounds for each level & fewer rounds: asynchronous tasks\\
@@ -1793,11 +1946,13 @@ For comparison: distributed RS-S is published for 2D problems with $1.07\cdot10^
 \bibitem{guo2017} H. Guo, Y. Liu, J. Hu, E. Michielssen. A butterfly-based direct integral-equation solver using hierarchical LU factorization for analyzing scattering from electrically large conducting objects. \emph{IEEE Trans. Antennas Propag.} 65(9), 4742--4750, 2017. arXiv:1610.00042.
 \bibitem{liang2024} T. Liang, C. Chen, P.-G. Martinsson, G. Biros. An $O(N)$ distributed-memory parallel direct solver for planar integral equations. \emph{IPDPS}, 440--452, 2024. arXiv:2310.15458.
 \bibitem{liang2026} T. Liang, C. Chen, J. Demmel, Y. Liu. Scaling $\mathcal H^2$ factorization to billion-unknown three-dimensional problems. arXiv:2610.30131, 2026.
+\bibitem{knight2014} P.~A. Knight, D. Ruiz, B. U\c{c}ar. A symmetry preserving algorithm for matrix scaling. \emph{SIAM J. Matrix Anal. Appl.} 35(3), 931--955, 2014.
 \bibitem{ma2018} M. Ma, D. Jiao. Accuracy directly controlled fast direct solution of general $\mathcal H^2$-matrices and its application to solving electrodynamic volume integral equations. \emph{IEEE Trans. Microw. Theory Techn.} 66(1), 35--48, 2018. arXiv:1703.06155.
 \bibitem{ma2022} Q. Ma, S. Deshmukh, R. Yokota. Scalable linear time dense direct solver for 3-D problems without trailing sub-matrix dependencies. \emph{SC22}, 2022. arXiv:2208.10907.
 \bibitem{ma2024} Q. Ma, R. Yokota. An inherently parallel $\mathcal H^2$-ULV factorization for solving dense linear systems on GPUs. \emph{Int. J. High Perform. Comput. Appl.} 38(4), 2024. arXiv:2502.02395.
 \bibitem{mikhalev2013} A.~Y. Mikhalev, I.~V. Oseledets. Iterative representing set selection for nested cross approximation. arXiv:1309.1773, 2013.
 \bibitem{minden2017} V. Minden, K.~L. Ho, A. Damle, L. Ying. A recursive skeletonization factorization based on strong admissibility. \emph{Multiscale Model. Simul.} 15(2), 768--796, 2017. arXiv:1609.08130.
+\bibitem{ruiz2001} D. Ruiz. A scaling algorithm to equilibrate both rows and columns norms in matrices. Report RAL-TR-2001-034, Rutherford Appleton Laboratory, 2001.
 \bibitem{sushnikova2023} D. Sushnikova, L. Greengard, M. O'Neil, M. Rachh. FMM-LU: a fast direct solver for multiscale boundary integral equations in three dimensions. \emph{Multiscale Model. Simul.} 21(4), 1570--1601, 2023. arXiv:2201.07325.
 \bibitem{yesypenko2026} A. Yesypenko, P.-G. Martinsson. Randomized strong recursive skeletonization: simultaneous compression and LU factorization of hierarchical matrices using matrix-vector products. \emph{J. Sci. Comput.} 106(3), 63, 2026. arXiv:2311.01451.
 \end{thebibliography}

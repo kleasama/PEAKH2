@@ -22,10 +22,12 @@ class RootLu {
   void factor(CommStats& st);
   void solve(Mat& b, CommStats& st) const;  // b: n x nrhs, the same on all processes
   std::int64_t bytes() const;
+  double pivot_ratio() const { return n_ > 0 ? lo_ / hi_ : 1; }  // min |U_kk| / max |U_kk|
 
  private:
   MPI_Comm comm_;
   int rank_ = 0, procs_ = 1, n_ = 0, nb_ = 1;
+  double lo_ = 1e300, hi_ = 0;
   std::vector<Mat> a_;                 // local tiles (n x width), empty if remote
   std::vector<std::vector<int>> piv_;  // per tile, on all processes
 };

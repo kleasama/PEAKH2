@@ -84,6 +84,19 @@ void guarded(MPI_Comm c, const std::function<void()>& f) {
   }
 }
 
+void together(MPI_Comm c, const std::function<void()>& f) {
+  std::exception_ptr err;
+  try {
+    f();
+  } catch (...) {
+    err = std::current_exception();
+  }
+  int bad = err != nullptr;
+  MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, c);
+  if (err) std::rethrow_exception(err);
+  if (bad) throw CollectiveError("error on another process");
+}
+
 Exchange::Exchange(MPI_Comm c) : comm_(c) {
   MPI_Comm_rank(c, &rank_);
   MPI_Comm_size(c, &size_);

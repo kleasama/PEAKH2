@@ -27,16 +27,16 @@ int main(int argc, char** argv) {
   MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
   const char* what = argc > 1 ? argv[1] : "build";
-  const bool late = !std::strcmp(what, "residual"), size = !std::strcmp(what, "size");
+  const bool late = !std::strcmp(what, "residual");
   Bad a;
   a.plain = !std::strcmp(what, "plain");
-  a.on = rank == 1 && !late && !size;
+  a.on = rank == 1 && !late;
   try {
     Solver s(a, Options{});
     s.build();
     s.factor();
     const auto [lo, hi] = s.context().local_range();
-    const Mat b(hi - lo + (size && rank == 1), 1);
+    const Mat b(hi - lo, 1);
     const Mat x = s.solve(b);
     a.on = rank == 1;
     s.sampled_residual(x, b, 100);

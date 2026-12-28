@@ -53,6 +53,7 @@ void RootLu::factor(CommStats& st) {
     MPI_Bcast(piv_[k].data(), w, MPI_INT, home(k), comm_);
     MPI_Bcast(&ok, 1, MPI_INT, home(k), comm_);
     if (!ok) throw CollectiveError("root LU: singular matrix");
+    for (int i = 0; i < w; i++) lo_ = std::min(lo_, std::abs(pan(i, i))), hi_ = std::max(hi_, std::abs(pan(i, i)));
     std::vector<int> mine;
     for (int j = 0; j < tiles(); j++)
       if (home(j) == rank_ && j != k) mine.push_back(j);

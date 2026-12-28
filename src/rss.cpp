@@ -97,7 +97,8 @@ Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
   const double t1 = MPI_Wtime();
   assemble_root(root_level_);
   root_->factor(c.st.c_factor);
-  c.st.t_root = MPI_Wtime() - t1;
+  c.st.t_root += MPI_Wtime() - t1;
+  c.st.root_pivot = root_->pivot_ratio();
   c.st.root_size = root_->size();
   std::int64_t b = root_->bytes() / std::int64_t(sizeof(cplx));
   for (const Pivot& p : piv_)
@@ -111,7 +112,7 @@ Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
   MPI_Allreduce(&min_pivot_, &c.st.min_pivot, 1, MPI_DOUBLE, MPI_MIN, c.comm);
   c.st.guarded = int(cnt[0]);
   c.st.fill_added = int(cnt[1]);
-  c.st.t_factor = MPI_Wtime() - t0;
+  c.st.t_factor += MPI_Wtime() - t0;
 }
 
 // Map entries of a level: later loops only look them up, so that threads can do it.
@@ -134,9 +135,10 @@ void Rss::pivot(int b, Split& u, Split& v) {
   static std::mutex mtx;
   const int n = n_[b];
   Mat& a = near_.at(key(Kind::Near, b, b));
-  // The rounding error of A_RR is relative to the full block: so is the pivot ratio.
-  const double ref = a.norm() / std::sqrt(std::max(1.0, double(n)));
-  if (!std::isfinite(ref)) throw std::runtime_error("RS-S: entries of box " + std::to_string(b) + " are not finite");
+  // The rounding error of A_RR is relative to the full block, and the fill of the other blocks is relative to
+  // the matrix scale (a diagonal block can be tiny): so is the pivot ratio.
+  const double size = a.norm(), ref = std::max(size / std::sqrt(std::max(1.0, double(n))), c_.st.scale);
+  if (!std::isfinite(size)) throw std::runtime_error("RS-S: entries of box " + std::to_string(b) + " are not finite");
   // Order of the S coordinates: basis, extension, pad.  Couplings then need no write.
   const int k0 = std::max(u.s.cols(), v.s.cols());
   u.move(k0 - u.s.cols());

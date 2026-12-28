@@ -99,11 +99,26 @@ TEST(singular_matrix_throws_on_all_processes) {
   CHECK_THROWS(f.factor(st), CollectiveError);
 }
 
+// No pivot is exactly 0: only the ratio shows the fault.
+TEST(pivot_ratio_shows_a_nearly_singular_matrix) {
+  for (double v : {1e-3, 1e-17}) {
+    Mat a = Mat::identity(20);
+    a(7, 7) = v;
+    a(12, 7) = v / 2;
+    RootLu f(MPI_COMM_WORLD, 20, 5);
+    f.add(0, 0, a);
+    CommStats st;
+    f.factor(st);
+    CHECK_LE(std::abs(f.pivot_ratio() / v - 1), 1e-12);
+  }
+}
+
 TEST(empty_root) {
   RootLu f(MPI_COMM_WORLD, 0, 32);
   CommStats st;
   Mat b(0, 2);
   f.factor(st);
   f.solve(b, st);
+  CHECK(f.pivot_ratio() == 1);
   CHECK(f.tiles() == 0 && f.bytes() == 0 && b.cols() == 2);
 }
