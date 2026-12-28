@@ -21,6 +21,13 @@ Handbook: `docs/peakh2.pdf` (source `docs/peakh2.tex`). Commands: `Makefile`, `C
 ## Pull requests
 
 1. Branch from `main`. 1 commit per step. 1 PR per subject.
-2. Before each push: `make build test graph`. After a change of memory or index code: `make asan`.
-3. The CI job `check` (`make ci`) must pass. Before a push, run the local gates: `make coverage graph`, `ruff check .`, `make docs`.
+2. Before each push:
+
+| change | gates |
+|---|---|
+| all | `make build test graph`, `ruff check .` |
+| `src/` | `make coverage`; memory or index code also `make asan` |
+| handbook | `make docs` |
+
+3. The CI job `check` (`make ci`) must pass.
 4. Ask the owner first for a change of maths, defaults, elimination order or public API.

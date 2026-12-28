@@ -18,6 +18,11 @@
   src: [tests/test_solver.cpp#same_bits_as_one_process, tests/test_h2.cpp#product_has_the_same_bits_as_on_one_process,
         tests/test_root.cpp#same_bits_as_one_process, tests/test_rss.cpp#same_bits_for_any_thread_count]
   uses: [test.harness]
+- id: test.heap
+  is: process memory after the LU <= 1.3 factors + 4 MB
+  doc: [tab:tests, tab:heap]
+  src: [tests/test_solver.cpp#factor_gives_the_free_memory_back]
+  uses: [test.harness]
 - id: test.dense
   is: products, factorisations, ID, byte account and task loop against loops and residuals
   doc: [tab:tests]

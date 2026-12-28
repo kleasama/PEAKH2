@@ -1,4 +1,6 @@
 // Contract of the solver: accuracy against dense LU, and equal bits for any process and thread count.
+#include <fstream>
+
 #include "check.hpp"
 #include "solver.hpp"
 
@@ -43,6 +45,26 @@ TEST(error_follows_the_tolerance) {
   }
 }
 
+#if defined(__linux__) && defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+// Memory of the process that the matrices do not explain (bytes).
+double unexplained_memory() {
+  std::ifstream f("/proc/self/status");
+  for (std::string w; f >> w;)
+    if (double kib; w == "VmRSS:" && f >> kib) return kib * 1024 - double(mem::current());
+  throw std::runtime_error("no VmRSS");
+}
+TEST(factor_gives_the_free_memory_back) {
+  Options o;
+  o.eps = 1e-4;
+  const PointKernel a(ellipsoid(8000, {1, 0.6, 0.35}), 5);
+  Solver s(a, o);
+  const double before = unexplained_memory();
+  s.build();
+  s.factor();
+  CHECK(s.h2().near.empty() && s.h2().coup.empty());
+  CHECK_LE(unexplained_memory() - before, 4e6 + 0.3 * double(s.context().st.b_factor));
+}
+#endif
 TEST(same_bits_as_one_process) {
   const PointKernel a(ellipsoid(1500, {1, 0.6, 0.35}), 5);
   Options o;
