@@ -20,10 +20,12 @@ struct Machine {
   double rate = 1, pivot = 2, level = 3, root = 4, sample = 5, id = 6, block = 7, recomp = 8;
   double alpha = 0, beta = 0;  // s per message, s per byte
   double task = 1e-6;          // s per task
+  double tile = 8e6;           // flops of a tile: a product is not split below this
   int threads = 1;
 };
 
-// Clock of each process.  A wave: local work (list-schedule bound), then messages.
+// Clock of each process.  A wave: local work (list-schedule bound), then messages.  big: the longest chain of a
+// task, which is a part `chain` of its work, because the threads split a large box.
 struct Clock {
   const Machine& m;
   std::vector<double> t, sum, big, out, in;
@@ -31,12 +33,13 @@ struct Clock {
   std::map<double, double> total;  // amount of work for each rate
   double bytes = 0, count = 0;
   Clock(int p, const Machine& mm) : m(mm), t(p), sum(p), big(p) {}
-  void work(int p, double amount, double rate) {
+  void work(int p, double amount, double rate, double chain = 1) {
     const double s = amount / rate + m.task;
     total[rate] += amount;
     sum[p] += s;
-    big[p] = std::max(big[p], s);
+    big[p] = std::max(big[p], s * chain);
   }
+  void product(int p, double flops) { work(p, flops, m.rate, std::min(1.0, m.tile / flops)); }
   void send(int a, int b, double by) {
     if (a != b) msg[{a, b}] += by;
   }
@@ -93,14 +96,15 @@ Result replay(const Context& c, const Rss& f, int p, const Machine& m) {
           for (bool row : {true, false}) {
             if (!fill.count(row ? key(Kind::Fill, b, x) : key(Kind::Fill, x, b))) continue;
             const int a = row ? o.own(b, x) : o.own(x, b);
-            w.work(a, 8.0 * n[b] * n[b] * n[x], m.rate);
+            w.product(a, 8.0 * n[b] * n[b] * n[x]);
             w.send(a, o.home(b), z * n[b] * (n[b] + 1) / 2);
           }
       w.run();
       w.deliver();
       for (int b : boxes) {
         const double nb = n[b];
-        w.work(o.home(b), nb * nb * nb, m.pivot);
+        // Measured chain of 1 box (row and column basis in parallel; QR and eigenvalues are serial).
+        w.work(o.home(b), nb * nb * nb, m.pivot, std::min(0.6, 0.2 + 26 / nb));
       }
       w.run();
       for (int b : boxes) {
@@ -116,11 +120,11 @@ Result replay(const Context& c, const Rss& f, int p, const Machine& m) {
         const double nb = n[b], kb = k[b], r = nb - kb;
         for (int y : ls.near[b])
           if (y != b)
-            for (int a : {o.own(b, y), o.own(y, b)}) w.work(a, 8 * n[y] * (nb * nb + kb * r), m.rate);
+            for (int a : {o.own(b, y), o.own(y, b)}) w.product(a, 8 * n[y] * (nb * nb + kb * r));
         for (int x : ls.ring[b])
           for (bool row : {true, false})
             if (fill.count(row ? key(Kind::Fill, b, x) : key(Kind::Fill, x, b)))
-              w.work(row ? o.own(b, x) : o.own(x, b), 8.0 * nb * kb * n[x], m.rate);
+              w.product(row ? o.own(b, x) : o.own(x, b), 8.0 * nb * kb * n[x]);
       }
       w.run();
       for (int b : boxes) {
@@ -141,7 +145,7 @@ Result replay(const Context& c, const Rss& f, int p, const Machine& m) {
       w.deliver();
       for (int b : boxes)
         for (const auto& u : upd[b]) {
-          w.work(o.own(u[1], u[2]), 8.0 * n[u[1]] * n[u[2]] * (n[b] - k[b]), m.rate);
+          w.product(o.own(u[1], u[2]), 8.0 * n[u[1]] * n[u[2]] * (n[b] - k[b]));
           if (!ls.is_near(u[1], u[2])) fill[key(Kind::Fill, u[1], u[2])] = 1;
         }
       w.run();

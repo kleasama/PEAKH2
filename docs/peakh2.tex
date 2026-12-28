@@ -957,7 +957,7 @@ The extension makes the last 2 terms small. Then the LU drops them.
 \end{equation}
 Row side (the column side is the same with $\tilde V_B$, $\Psi^\cc_B$):
 \begin{enumerate}\setlength{\itemsep}{0pt}
-\item $Q$: orthonormal complement of $\tilde U_B$ (Householder QR). $G'=Q^{*}\Psi^\rr_BQ$.
+\item $Q$: orthonormal complement of $\tilde U_B$ (Householder QR, \eqref{eq:wy}). $G'=Q^{*}\Psi^\rr_BQ$.
 \item If $\norm{G'}_F\le\tau^2$: no extension, because $\max_i|\lambda_i(G')|\le\norm{G'}_F$.
 \item Else $G'=\Omega\operatorname{diag}(\lambda_i)\Omega^{*}$, $|\lambda_i|$ descending, $Q\gets Q\Omega$. The columns with $|\lambda_i|>\tau^2$ go to the skeleton.
 \item Pad: $k_B$ is the larger skeleton size of the 2 sides. The other side takes the next columns of its $Q$. So $A_{RR}$ is square.
@@ -1067,7 +1067,8 @@ With \eqref{eq:amplify} the rounding error of an update is about $2.5\cdot10^4u=
 \Else\ all columns to the skeleton: $r_B=0$
 \EndIf
 \EndFor
-\State the other blocks of \eqref{eq:twosided}; $T^\rr_B$, $T^\cc_B$ by \eqref{eq:records}; $A_{BB}\gets A_{SS}-G_{SB}H_{BS}$
+\State in parallel for $n_B>64$: $A_{SS}$; $H_{BS}$; $G_{SB}$; $T^\rr_B$; $T^\cc_B$ by \eqref{eq:twosided}, \eqref{eq:records}
+\State $A_{BB}\gets A_{SS}-G_{SB}H_{BS}$
 \end{algorithmic}
 \end{algorithm}
 
@@ -1287,7 +1288,7 @@ In each compute step each block has at most 1 writer task. This task runs at the
 \begin{proof}
 \eqref{eq:own} is a function, so each block has 1 owner.
 K0: the Grams are temporary; each has 1 task.
-K1 writes $A_{BB}$ at $\own(B,B)=\home(B)$, 1 task for each $B$.
+K1 writes $A_{BB}$ at $\own(B,B)=\home(B)$, 1 task for each $B$. The inner tasks of 1 box write different tiles or different matrices (Section~\ref{sec:boxthreads}).
 K2 writes $A_{BY}$, $A_{XB}$, $\Phi_{BM}$, $\Phi_{MB}$ and the panels with the same indices, at their owners. The targets are in $\mathcal W(B)$. By Proposition~\ref{prop:disjoint} no other box of the colour writes them.
 K3 writes $(X,Y)$, $X,Y\in\Near(B)\setminus\{B\}$, at $\own(X,Y)$. By \eqref{eq:disjoint} $(X,Y)$ belongs to 1 box $B$ of the colour. So the target gets exactly 1 product in this round.
 \end{proof}
@@ -1299,7 +1300,7 @@ So the solver needs no lock, no reduction of blocks and no ghost copy with a wri
 The factors and the solution have equal bits for all $P$ and $t$. Conditions: the same program, the same CPU type, 1 BLAS thread.
 \end{prop}
 \begin{proof}
-A block changes only by BLAS and LAPACK calls on complete blocks. It is sufficient that the sequence of calls and their inputs do not depend on $P$ and $t$. Table~\ref{tab:bits} lists all steps that could depend on them.
+A block changes only by BLAS and LAPACK calls on complete blocks or on fixed tiles. It is sufficient that the sequence of calls and their inputs do not depend on $P$ and $t$. Table~\ref{tab:bits} lists all steps that could depend on them.
 \end{proof}
 \begin{table}[H]
 \centering
@@ -1320,6 +1321,7 @@ root LU & the calls are fixed by the tile width; swaps and updates of a tile use
 solve, forward & by \eqref{eq:disjoint} a segment gets at most 1 product for each colour\\
 solve, backward & $\home(B)$ subtracts $H_{BY}x_Y$ in ascending $Y$\\
 root vector & sum of 1 value and zeros: exact (only the sign of a zero can change)\\
+tiles in 1 box & \eqref{eq:tiles} contains only the sizes of the matrices\\
 memory alignment & all matrices start at 64-byte addresses\\
 \bottomrule
 \end{tabular}
@@ -1429,7 +1431,12 @@ message & bytes $\beta$ & $t_\text{lat}+t_\text{byte}\beta$; defaults 2\,$\mu$s 
 \bottomrule
 \end{tabular}
 \end{table}
-With $t$ threads a process needs for the tasks $j$ of 1 step $\max\big(\max_jT_j,\ \sum_jT_j/t+\frac12(1-1/t)\max_jT_j\big)$: 1 task is never split. Option \code{entry} sets the time of 1 matrix entry, for example $6\cdot10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
+Task $j$ has the time $T_j$ and the chain $S_j=\sigma_jT_j$. With $t$ threads a process needs for 1 step
+\begin{equation}
+\max\Big(\max_jS_j,\ \frac1t\sum_jT_j+\frac12\Big(1-\frac1t\Big)\max_jS_j\Big).
+\label{eq:wave}
+\end{equation}
+Products: $\sigma=\min(1,F/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+26/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. Option \code{entry} sets the time of 1 matrix entry, for example $6\cdot10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
 
 %======================================================================================
 \chapter{Data structures}
@@ -1552,11 +1559,63 @@ Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contra
 \label{sec:threads}
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \code{pfor}: OpenMP loop, dynamic schedule, chunk 1. A task is 1 block operation. It writes only its own output.
-\item BLAS has 1 thread: \code{set_blas_threads(1)} in the constructor of \code{Solver}. Threaded BLAS inside \code{pfor} would use more threads than cores.
+\item \code{pfor} inside \code{pfor}: the inner tasks go to the threads that have no work (Section~\ref{sec:boxthreads}).
+\item BLAS has 1 thread: \code{set_blas_threads(1)} in the constructor of \code{Solver}. Threaded BLAS inside \code{pfor} would use more threads than cores, and its bits depend on the number of threads.
 \item Only the main thread calls MPI: \code{MPI_THREAD_FUNNELED} is sufficient.
 \item No loop changes a map. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid.
 \item The first exception of a loop is thrown again after the loop, on the main thread.
 \end{itemize}
+
+\section{Threads in 1 box}
+\label{sec:boxthreads}
+A coarse level has fewer boxes for each colour than threads. If 1 box is 1 task, the largest box sets the time of the step. So the work of 1 large box is split.
+\begin{table}[H]
+\centering
+\caption{Split of the work of 1 box.}\label{tab:boxthreads}
+\begin{tabular}{@{}lll@{}}
+\toprule
+work & tasks & condition\\
+\midrule
+\code{gemm}: K0, K1, K2, K3 & tiles of $C$, \eqref{eq:tiles} & $8mnk\ge2F$\\
+\code{lu_left_lower}, \code{lu_right_upper} & parts of the columns, rows of $B$ & width $\ge\max(32,F/4n^2)$\\
+\code{sum_herm}: sum of the Grams & parts of the columns & width $\ge32$\\
+K1 & row basis and column basis; 5 products and solves of Algorithm~\ref{alg:pivot} & second part: $n_B>64$\\
+K3 & 1 task for each target $(X,Y)$ & $n_B>64$\\
+\code{zgeqrf}, \code{zheevd}, \code{zgetrf}, \code{zgesdd} & not split & \\
+\bottomrule
+\end{tabular}
+\end{table}
+\paragraph{Tiles.}
+$C$ is $m\times n$, the inner size is $k$. A tile has about $F=8\cdot10^6$ flops (0.5\,ms) and at least 32 rows and columns:
+\begin{equation}
+s=\max\Big(32,\sqrt{F/8k}\Big),\qquad p_m=\max\big(1,\lfloor m/s\rfloor\big),\qquad p_n=\max\big(1,\lfloor n/s\rfloor\big).
+\label{eq:tiles}
+\end{equation}
+Tile $(i,j)$ has the rows $\lfloor im/p_m\rfloor$ to $\lfloor(i+1)m/p_m\rfloor-1$ and the columns $\lfloor jn/p_n\rfloor$ to $\lfloor(j+1)n/p_n\rfloor-1$. $t$ is not in \eqref{eq:tiles}: equal bits for any $t$.
+\paragraph{Complement.}
+The QR of the $n\times k$ basis gives $k$ reflectors: $Q=I-VTV^{*}$, $V=[V_1;V_2]$ with $V_1$ $k\times k$, $T$ $k\times k$ (\code{zlarft}). The complement is the last $n-k$ columns of $Q$. It needs products only, and these are split:
+\begin{equation}
+Q_\perp=\begin{bmatrix}0\\I\end{bmatrix}-V\,(T\,V_2^{*}).
+\label{eq:wy}
+\end{equation}
+\paragraph{Chain.}
+The chain of a task is the longest sequence of its inner tasks that must run in order. Table~\ref{tab:chain} gives its share of the work.
+\begin{table}[H]
+\centering
+\caption{Measured chain divided by work of 1 box, $\kappa=44$, $N=64\,000$. $\bar n_B$: mean active size of the level.}\label{tab:chain}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+level & $\bar n_B$ & K0 & K1, 1 basis & K1, LU and solves & K2 & K3\\
+\midrule
+4 & 192 & 0.23 & 0.67 & 0.27 & 0.25 & 0.05\\
+5 & 149 & 0.32 & 0.78 & 0.43 & 0.42 & 0.08\\
+6 & 110 & 0.59 & 0.88 & 0.57 & 0.71 & 0.15\\
+7 & 82 & 1.00 & 0.95 & 0.71 & 0.99 & 0.20\\
+8 & 60 & 0.99 & 0.98 & 0.91 & 0.99 & 0.77\\
+\bottomrule
+\end{tabular}
+\end{table}
+The rest of the chain is the QR and the eigenvalue solver of the extension.
 
 \section{Error policy}
 \label{sec:errors}
@@ -1593,12 +1652,13 @@ Reason for the abort: the other processes wait for messages of the process with 
 function & routine & use\\
 \midrule
 \code{row_id} & \code{zgeqp3}, \code{ztrsm} & \eqref{eq:rank}, \eqref{eq:id}\\
-\code{qr_thin}, \code{complement} & \code{zgeqrf}, \code{zungqr} & \eqref{eq:trunc}, \ref{sec:extension}\\
+\code{qr_thin} & \code{zgeqrf}, \code{zungqr} & \eqref{eq:trunc}\\
+\code{complement} & \code{zgeqrf}, \code{zlarft}, \code{zgemm} & \eqref{eq:wy}, \ref{sec:extension}\\
 \code{herm_eig} & \code{zheevd} & \eqref{eq:trunc}, \ref{sec:extension}\\
 \code{svd} & \code{zgesdd} & remedy, \ref{sec:guard}\\
 \code{lu}, \code{lu_left_lower}, \code{lu_right_upper} & \code{zgetrf}, \code{zlaswp}, \code{ztrsm} & \eqref{eq:records}, root\\
 \code{lu_update} & \code{zlaswp}, \code{ztrsm}, \code{zgemm} & root tiles, in place\\
-\code{gemm}, \code{mul} & \code{zgemm}; 1 column: \code{zgemv} & all products\\
+\code{gemm}, \code{mul} & \code{zgemm} on tiles \eqref{eq:tiles}; 1 column: \code{zgemv} & all products\\
 \code{norm2} & 12 power steps, fixed start & scale $s$\\
 \bottomrule
 \end{tabular}
@@ -1645,7 +1705,7 @@ reference & \code{dense 1}: error against dense LU on process 0\\
 \toprule
 suite & checks\\
 \midrule
-\code{test_dense} & BLAS wrappers; ID error \eqref{eq:id-error}; eigenvectors; complement; LU; \code{pfor}\\
+\code{test_dense} & BLAS wrappers, tiles with equal bits for each $t$; ID error \eqref{eq:id-error}; eigenvectors; complement; LU; \code{pfor}, inner loops\\
 \code{test_tree} & sizes \eqref{eq:sizes}; gap split \eqref{eq:gap}; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); samples; test columns (Table~\ref{tab:testcolumns})\\
 \code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also with \code{spent}\\
 \code{test_kernel} & \eqref{eq:second} against finite differences; RWG entries \eqref{eq:entry} against point moments; PEC sphere against the Mie series\\

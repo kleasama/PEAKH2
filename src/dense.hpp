@@ -51,7 +51,8 @@ class Mat {
 Mat hcat(const Mat& a, const Mat& b);
 Mat vcat(const Mat& a, const Mat& b);
 
-// c = alpha op(a) op(b) + beta c;  op: 'N' or 'C'.
+// c = alpha op(a) op(b) + beta c;  op: 'N' or 'C'.  A large product runs as parallel tiles.  The tiles depend on
+// the sizes only, so the bits do not depend on the number of threads.
 void gemm(char ta, char tb, cplx alpha, const Mat& a, const Mat& b, cplx beta, Mat& c);
 Mat mul(const Mat& a, const Mat& b, char ta = 'N', char tb = 'N');
 
@@ -59,6 +60,8 @@ Mat mul(const Mat& a, const Mat& b, char ta = 'N', char tb = 'N');
 void hermitise(Mat& a);
 Mat pack_herm(const Mat& a);
 Mat unpack_herm(const Mat& v);
+// Sum of Hermitian n x n matrices in the given order; each one is full (lower triangle used) or packed.
+Mat sum_herm(int n, const std::vector<const Mat*>& v);
 
 // Row interpolative decomposition a ~= p a(piv, :), |R_ii| > cut = max(tol |R_00|, floor).
 struct RowId {
@@ -83,7 +86,7 @@ Mat complement(const Mat& q);
 // In-place LU with partial pivoting; false if a pivot is exactly 0.
 bool lu(Mat& a, std::vector<int>& ipiv);
 void lu_solve(const Mat& f, const std::vector<int>& ipiv, Mat& b);
-// b = L^-1 P b (unit lower) and b = b U^-1 of a square LU factor.
+// b = L^-1 P b (unit lower) and b = b U^-1 of a square LU factor; parallel over parts of b.
 void lu_left_lower(const Mat& f, const std::vector<int>& ipiv, Mat& b);
 void lu_right_upper(const Mat& f, Mat& b);
 // Right-looking step on the rows r.. of a: row swaps, triangular solve and update with the factored panel.
@@ -94,6 +97,9 @@ double norm2(const Mat& a);  // largest singular value, power iteration, 1 % lev
 void set_blas_threads(int n);
 
 // Parallel loop over tasks with dynamic schedule; the first exception is thrown after the loop.
+// Inside another pfor the tasks go to the threads that have no work: threads in 1 box.
 void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f);
+// Independent statements: in parallel if split, else in order.
+void pdo(bool split, const std::vector<std::function<void()>>& f);
 
 }  // namespace ph2

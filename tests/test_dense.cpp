@@ -1,5 +1,9 @@
 // Dense layer: products, factorisations, ID, byte account, parallel loop.
+#include <omp.h>
+
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <random>
 
 #include "check.hpp"
@@ -44,24 +48,41 @@ double sigma1(const Mat& a) {
   herm_eig(mul(a, a, 'C'), l, w);
   return std::sqrt(l.back());
 }
+// f() with t threads, and as 2 tasks of a loop with t threads: all results have equal bits.
+void same_for_any_threads(const std::function<Mat()>& f) {
+  const int before = omp_get_max_threads();
+  omp_set_num_threads(1);
+  const Mat ref = f();
+  for (int t : {2, 3, 4}) {
+    omp_set_num_threads(t);
+    CHECK(diff(f(), ref) == 0);
+    Mat in[2];
+    pfor(2, [&](std::int64_t i) { in[i] = f(); });
+    CHECK(diff(in[0], ref) == 0 && diff(in[1], ref) == 0);
+  }
+  omp_set_num_threads(before);
+}
 }  // namespace
 
+// The large sizes run as tiles.
 TEST(gemm_against_the_triple_loop) {
   const cplx alpha(0.3, -1.1), beta(-0.7, 0.2);
-  for (char ta : {'N', 'C'})
-    for (char tb : {'N', 'C'}) {
-      const Mat a = ta == 'N' ? random(5, 7, 1) : random(7, 5, 1), b = tb == 'N' ? random(7, 4, 2) : random(4, 7, 2);
-      Mat c = random(5, 4, 3), ref = c;
-      for (int i = 0; i < 5; i++)
-        for (int j = 0; j < 4; j++) {
-          cplx s = 0;
-          for (int k = 0; k < 7; k++)
-            s += (ta == 'N' ? a(i, k) : std::conj(a(k, i))) * (tb == 'N' ? b(k, j) : std::conj(b(j, k)));
-          ref(i, j) = alpha * s + beta * c(i, j);
-        }
-      gemm(ta, tb, alpha, a, b, beta, c);
-      CHECK_LE(diff(c, ref), 1e-13);
-    }
+  for (const auto& [m, n, l] : {std::array{5, 4, 7}, std::array{230, 330, 90}, std::array{33, 1200, 60}}) {
+    for (char ta : {'N', 'C'})
+      for (char tb : {'N', 'C'}) {
+        const Mat a = ta == 'N' ? random(m, l, 1) : random(l, m, 1), b = tb == 'N' ? random(l, n, 2) : random(n, l, 2);
+        Mat c = random(m, n, 3), ref = c;
+        for (int i = 0; i < m; i++)
+          for (int j = 0; j < n; j++) {
+            cplx s = 0;
+            for (int k = 0; k < l; k++)
+              s += (ta == 'N' ? a(i, k) : std::conj(a(k, i))) * (tb == 'N' ? b(k, j) : std::conj(b(j, k)));
+            ref(i, j) = alpha * s + beta * c(i, j);
+          }
+        gemm(ta, tb, alpha, a, b, beta, c);
+        CHECK_LE(diff(c, ref) / ref.norm(), 5e-15);
+      }
+  }
 }
 
 TEST(gemm_without_inner_dimension_scales_c) {
@@ -205,6 +226,26 @@ TEST(qr_and_complement) {
     CHECK_LE(off_unitary(hcat(q, c)), 1e-13);
   }
   CHECK(diff(complement(Mat(5, 0)), Mat::identity(5)) == 0);
+  Mat q, r;
+  qr_thin(random(260, 110, 7), q, r);
+  CHECK_LE(off_unitary(hcat(q, complement(q))), 1e-12);
+  same_for_any_threads([&] { return complement(q); });
+}
+
+// Full and packed parts; the upper triangle of a full part is not read.
+TEST(sum_of_hermitian_matrices) {
+  for (int n : {1, 31, 200}) {
+    Mat a = random(n, n, 1), b = random(n, n, 2), c = random(n, n, 3);
+    hermitise(a), hermitise(b), hermitise(c);
+    Mat ref = a;
+    ref.add(0, 0, b), ref.add(0, 0, c);
+    const Mat p = pack_herm(b);
+    for (int j = 0; j < n; j++)
+      for (int i = 0; i < j; i++) a(i, j) = 1e300;
+    CHECK(diff(sum_herm(n, {&a, &p, &c}), ref) == 0);
+    same_for_any_threads([&] { return sum_herm(n, {&a, &p, &c}); });
+  }
+  CHECK(sum_herm(3, {}).norm() == 0);
 }
 
 TEST(lu_factors_and_solutions) {
@@ -219,6 +260,27 @@ TEST(lu_factors_and_solutions) {
   lu_left_lower(f, p, e);  // L^-1 P A U^-1 = I
   lu_right_upper(f, e);
   CHECK_LE(diff(e, Mat::identity(30)), 1e-11);
+}
+
+// Right-hand sides in parallel parts.
+TEST(triangular_solves_of_a_large_block) {
+  const int n = 150;
+  Mat f = random(n, n, 8);
+  for (int i = 0; i < n; i++) f(i, i) = 0;  // needs row exchanges
+  const Mat a = f, b = random(n, 330, 9), c = random(330, n, 10);
+  std::vector<int> p;
+  CHECK(lu(f, p));
+  Mat l = Mat::identity(n), u(n, n), pb = b;
+  for (int j = 0; j < n; j++)
+    for (int i = 0; i < n; i++) (i > j ? l : u)(i, j) = f(i, j);
+  for (int i = 0; i < n; i++)
+    for (int j = 0; j < b.cols(); j++) std::swap(pb(i, j), pb(p[i] - 1, j));
+  const auto left = [&] { Mat x = b; lu_left_lower(f, p, x); return x; };
+  const auto right = [&] { Mat x = c; lu_right_upper(f, x); return x; };
+  CHECK_LE(diff(mul(l, left()), pb) / b.norm(), 1e-11);
+  CHECK_LE(diff(mul(right(), u), c) / c.norm(), 1e-11);
+  same_for_any_threads(left);
+  same_for_any_threads(right);
 }
 
 // 1 step on the rows r..: the rows above do not change, the others get [L11^-1 P a1; a2 - L21 (L11^-1 P a1)].
@@ -277,6 +339,72 @@ TEST(pfor_runs_each_task_one_time_and_throws_after_the_loop) {
     if (i % 100 == 7) throw std::range_error("task");
   }), std::range_error);
   CHECK(std::count(n.begin(), n.end(), 2) == 1000);
+}
+
+// Threads in 1 box: task 1 starts a loop while task 0 is short.  Each inner task waits for a second thread.
+TEST(idle_threads_join_an_inner_loop) {
+  const int before = omp_get_max_threads();
+  omp_set_num_threads(2);
+  for (int outer : {1, 2}) {
+    std::atomic<int> here{0};
+    bool met = true;
+    pfor(outer, [&](std::int64_t i) {
+      if (i == 0 && outer == 2) return;
+      pfor(2, [&](std::int64_t) {
+        here++;
+        const double t0 = omp_get_wtime();
+        while (here < 2 && omp_get_wtime() - t0 < 5) {}
+        if (here < 2) met = false;
+      });
+    });
+    CHECK(met);
+  }
+  omp_set_num_threads(before);
+}
+
+// Also with many tasks: 200 is above the limit of open tasks of libgomp for 2 threads (128).
+TEST(long_inner_loops_use_the_idle_threads) {
+  const int before = omp_get_max_threads();
+  omp_set_num_threads(2);
+  std::vector<int> who(200, -1);
+  pfor(2, [&](std::int64_t i) {
+    if (i == 0) return;
+    pfor(200, [&](std::int64_t j) {
+      who[j] = omp_get_thread_num();
+      const double t0 = omp_get_wtime();
+      while (omp_get_wtime() - t0 < 1e-3) {}
+    });
+  });
+  CHECK(std::count(who.begin(), who.end(), 0) > 0 && std::count(who.begin(), who.end(), 1) > 0);
+  omp_set_num_threads(before);
+}
+
+TEST(inner_loops_run_each_task_one_time_and_throw) {
+  std::vector<int> n(400, 0);
+  const auto loop = [&](bool bad) {
+    pfor(20, [&](std::int64_t i) {
+      pfor(20, [&](std::int64_t j) {
+        n[20 * i + j]++;
+        if (bad && i == 11 && j == 3) throw std::range_error("task");
+      });
+    });
+  };
+  loop(false);
+  CHECK(std::count(n.begin(), n.end(), 1) == 400);
+  CHECK_THROWS(loop(true), std::range_error);
+  CHECK(std::count(n.begin(), n.end(), 2) == 400);
+}
+
+TEST(statements_of_pdo) {
+  for (bool split : {false, true}) {
+    int a = 0, b = 0;
+    pdo(split, {[&] { a = 1; }, [&] { b = 2; }});
+    CHECK(a == 1 && b == 2);
+    CHECK_THROWS(pdo(split, {[&] { throw std::range_error("task"); }, [&] { b = 3; }}), std::range_error);
+  }
+  std::vector<int> order;  // not split: in order
+  pdo(false, {[&] { order.push_back(0); }, [&] { order.push_back(1); }, [&] { order.push_back(2); }});
+  CHECK((order == std::vector<int>{0, 1, 2}));
 }
 
 TEST(blas_thread_control_is_linked) {
