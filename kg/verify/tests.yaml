@@ -19,7 +19,7 @@
         tests/test_root.cpp#same_bits_as_one_process, tests/test_rss.cpp#same_bits_for_any_thread_count]
   uses: [test.harness]
 - id: test.heap
-  is: process memory after the LU <= 1.3 factors + 4 MB
+  is: process memory after the LU <= 1.16 factors + 4 MB on 1 process, <= 1.3 factors + 4 MB on more
   doc: [tab:tests, tab:heap]
   src: [tests/test_solver.cpp#factor_gives_the_free_memory_back]
   uses: [test.harness]
@@ -118,7 +118,7 @@
         tests/test_rss.cpp#build_that_fails_after_a_good_one]
   uses: [test.harness, test.reference]
 - id: test.abort
-  is: "a fault on 1 of 3 processes ends the job with its message: 2 kernel errors, no std::exception"
+  is: "a fault on 1 of 3 processes (kernel error, no memory) ends the job with its message"
   doc: [tab:tests, tab:errors]
   src: [tests/test_abort.cpp, tests/solver.cmake]
 - id: test.solver

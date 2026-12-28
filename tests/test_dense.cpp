@@ -235,6 +235,11 @@ TEST(qr_and_complement) {
   qr_thin(random(260, 110, 7), q, r);
   CHECK_LE(off_unitary(hcat(q, complement(q))), 1e-12);
   same_for_any_threads([&] { return complement(q); });
+  const Mat wide = random(10, 14, 8);
+  qr_thin(wide, q, r);
+  CHECK(q.cols() == 10 && r.rows() == 10 && r.cols() == 14);
+  CHECK_LE(diff(mul(q, r), wide) / wide.norm(), 1e-14);
+  CHECK_LE(off_unitary(q), 1e-13);
 }
 
 // Full and packed parts; the upper triangle of a full part is not read.

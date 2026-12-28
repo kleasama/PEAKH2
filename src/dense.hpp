@@ -78,7 +78,7 @@ void herm_eig(const Mat& a, std::vector<double>& lam, Mat& w);
 // Singular values of a square matrix a = x diag(s) y^H, ascending.
 void svd(const Mat& a, Mat& x, std::vector<double>& s, Mat& y);
 
-// Thin QR a = q r (rows >= cols).
+// Thin QR a = q r of an m x n matrix: q is m x k, r is k x n (upper trapezoid), k = min(m, n).
 void qr_thin(const Mat& a, Mat& q, Mat& r);
 
 // Orthonormal complement (n x (n - k)) of the span of q (n x k, orthonormal columns).  (eq:wy)

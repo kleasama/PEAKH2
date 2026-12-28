@@ -1,4 +1,5 @@
-// The kernel throws on process 1 only: the job must end.  ctest needs the message of the solver (solver.cmake).
+// A fault on process 1 only (kernel error, or no memory): the job must end.  ctest needs the message of the solver (solver.cmake).
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <cstdio>
@@ -30,12 +31,20 @@ int main(int argc, char** argv) {
   const bool late = !std::strcmp(what, "residual");
   Bad a;
   a.plain = !std::strcmp(what, "plain");
-  a.on = rank == 1 && !late;
+  a.on = rank == 1 && !late && std::strcmp(what, "memory");
   try {
     Solver s(a, Options{});
     s.build();
     s.factor();
     const auto [lo, hi] = s.context().local_range();
+    if (!std::strcmp(what, "memory")) {  // process 1 gets no new memory
+      const Mat many(hi - lo, 20000);
+      rlimit r;
+      getrlimit(RLIMIT_AS, &r);
+      r.rlim_cur = 0;
+      if (rank == 1) setrlimit(RLIMIT_AS, &r);
+      s.solve(many);
+    }
     const Mat b(hi - lo, 1);
     const Mat x = s.solve(b);
     a.on = rank == 1;

@@ -384,8 +384,10 @@ H2 build_h2(Context& c) {
   MPI_Allreduce(MPI_IN_PLACE, &c.st.scale, 1, MPI_DOUBLE, MPI_MAX, c.comm);
   c.st.t_near += MPI_Wtime() - t0;
   tasks.clear();
-  const auto xyz = tree_points(c);
-  for (int l = t.depth; l >= c.lists.top; l--) id_level(c, h, l, xyz, count);
+  {
+    const auto xyz = tree_points(c);  // 24 N bytes: during the ID only
+    for (int l = t.depth; l >= c.lists.top; l--) id_level(c, h, l, xyz, count);
+  }
   h.ru.assign(t.nodes(), 0);
   h.rv.assign(t.nodes(), 0);
   for (int x = 1; x < t.nodes(); x++) h.ru[x] = int(h.su[x].size()), h.rv[x] = int(h.sv[x].size());

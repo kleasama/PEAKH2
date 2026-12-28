@@ -268,7 +268,7 @@ int main(int argc, char** argv) {
   Options o;
   o.eps = a["eps"], o.eta = a["eta"], o.nleaf = int(a["nleaf"]), o.trace = true;
   omp_set_num_threads(1);  // the rates are for 1 thread
-  Solver s(ker, o);
+  Solver s(ker, o, MPI_COMM_SELF);  // the model needs the full trace on 1 process
   const double t0 = MPI_Wtime();
   s.build();
   const double tb = MPI_Wtime() - t0;
