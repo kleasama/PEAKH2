@@ -1,5 +1,6 @@
 # deps       PEAKMOM at the pinned commit -> deps/peakmom (PEAKMOM=<url or local clone>)
 # build test configure, build, all suites (PRESET release | coverage | asan)
+# ci         all that the CI does: graph, build without PEAKMOM, the suites that fit on 2 cores
 # coverage   line coverage of src/ >= 95 % -> reports/coverage.md
 # asan       all suites with address and undefined-behaviour checks
 # bench      strong scaling and replay model -> reports/ (N, K, EPS, CASE, PROCS)
@@ -25,7 +26,7 @@ SHELL := bash
 export OMPI_ALLOW_RUN_AS_ROOT := 1
 export OMPI_ALLOW_RUN_AS_ROOT_CONFIRM := 1
 
-.PHONY: deps build test coverage asan bench docs graph clean
+.PHONY: deps build test ci coverage asan bench docs graph clean
 
 deps: $(PM)
 $(PM): cmake/peakmom.cmake
@@ -44,6 +45,11 @@ build:
 
 test:
 	ctest --test-dir $(B) --output-on-failure --no-tests=error -j $(JOBS)
+
+ci: graph
+	cmake --preset release -B $(D)/ci -DPEAKH2_PEAKMOM=OFF
+	cmake --build $(D)/ci -j $(JOBS)
+	ctest --test-dir $(D)/ci --output-on-failure --no-tests=error -j $(JOBS) -R '\.p(1t1|1t2|2t1)$$'
 
 coverage: | reports
 	find $(D)/coverage -name '*.gcda' -delete 2>/dev/null || true
