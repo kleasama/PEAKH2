@@ -68,7 +68,7 @@ double nested_defect(const Context& c, const H2& h) {
       }
   return e;
 }
-void check_product(const std::string& name, const Kernel& a, const Options& o, double factor) {
+Stats check_product(const std::string& name, const Kernel& a, const Options& o, double factor) {
   Context c(a, o, MPI_COMM_WORLD);
   H2 h = build_blocks(c);
   recompress(c, h);
@@ -77,11 +77,12 @@ void check_product(const std::string& name, const Kernel& a, const Options& o, d
   within(name + ", near", e.near, 1e-15);
   within(name + ", far", e.far, factor * o.eps);
   within(name + ", bases", nested_defect(c, h), 1e-12);
+  return c.st;
 }
 }  // namespace
 
 TEST(product_follows_the_tolerance) {
-  for (double eps : {1e-3, 1e-5, 1e-7}) check_product("second kind", *body(1000), options(eps), 3);
+  for (double eps : {1e-3, 1e-5, 1e-7, 1e-9, 1e-10}) check_product("second kind", *body(1000), options(eps), 3);
   check_product("first kind", *body(1000, 5, true), options(1e-4), 3);
   check_product("eta 1", *body(1000), options(1e-4, 32, 1), 3);
   check_product("eta 3", *body(1000), options(1e-4, 32, 3), 3);
@@ -98,6 +99,47 @@ TEST(product_of_two_plates) {
 TEST(product_of_the_rwg_cfie) { check_product("cfie", *cfie_sphere(3, 2), options(1e-4, 16), 3); }
 #endif
 
+// 3 points per wavelength: the first sample of some boxes is too small.
+TEST(boxes_that_fail_the_test_get_a_larger_sample) {
+  const PointKernel a(two_plates(1152, 0.3), 40);
+  Options o = options(1e-6, 50);
+  CHECK(check_product("k 40", a, o, 3).resampled > 0);
+  o.check = 0;
+  Context c(a, o, MPI_COMM_WORLD);
+  const H2 h = build_blocks(c);
+  CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 3 * o.eps);  // the case needs the test
+}
+
+TEST(scale_gives_a_unit_diagonal) {
+  const KernelPtr g = graded(3).a;
+  const Spoiled a(g, 5, 5, 0);  // 1 zero on the diagonal: the factor of the largest entry
+  Context c(a, options(1e-4), MPI_COMM_WORLD);
+  int zero = -1;
+  for (int i = 0; i < a.size(); i++)
+    if (c.tree.perm[i] == 5) zero = i;
+    else CHECK_LE(std::abs(c.entries({i}, {i})(0, 0) - 1.0), 1e-14);
+  CHECK(c.scale[zero] == *std::min_element(c.scale.begin(), c.scale.end()));
+  CHECK_LE(std::abs(*std::max_element(c.scale.begin(), c.scale.end()) / c.scale[zero] - 8), 1e-12);  // cells 1 : 4
+}
+
+// The product error of the smallest cells is relative to their own entries.
+TEST(product_on_a_graded_mesh) {
+  const KernelPtr a = graded(6).a;
+  const int n = a->size(), m = 256;
+  const Mat d = dense(*a);
+  double e[2];
+  for (bool scaled : {false, true}) {
+    Options o = options(1e-4, 20);
+    o.equilibrate = scaled;
+    Solver s(*a, o);
+    s.build();
+    const Mat h = s.gather(s.apply(s.scatter(Mat::identity(n))));
+    e[scaled] = diff(h.block(n - m, n - m, m, m), d.block(n - m, n - m, m, m)) / o.eps;
+  }
+  CHECK_LE(e[1], 1);
+  CHECK(e[0] > 10);  // the case needs the scale
+}
+
 TEST(recompression_lowers_ranks_and_keeps_the_error) {
   const auto a = body(1000);
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
@@ -113,10 +155,23 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
   CHECK_LE(error(c, h, d).far / c.opt.eps, 3);
 }
 
+// A far field below the absolute floor has rank 0, although its relative rank is 20.
+TEST(weak_far_field_has_rank_0) {
+  const auto a = lossy(1000, 40);
+  Context c(*a, options(1e-4), MPI_COMM_WORLD);
+  H2 h = build_blocks(c);
+  CHECK(c.lists.top < c.tree.depth && total(h.ru) == 0 && total(h.rv) == 0);
+  const Mat d = tree_order(c, dense(*a));
+  CHECK(error(c, h, d).far > 0);  // the far field is not 0
+  CHECK_LE(diff(as_dense(c, h), d), c.opt.eps);
+}
+
+namespace {
 // Z = Gram matrix of the far field of a leaf, all levels: the kept rank is the number of singular
-// values above eps * largest, for the rows and for the columns.
-TEST(weights_give_the_singular_values_of_the_far_field) {
-  const auto a = body(1000);
+// values above max(eps * largest, 0.02 eps s), for the rows and for the columns.
+// Returns the number of boxes that keep a smaller rank because of the absolute floor.
+int check_ranks(const KernelPtr& a) {
+  int floor = 0;
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
   H2 h = build_blocks(c);
   const Mat d = as_dense(c, h);
@@ -137,8 +192,50 @@ TEST(weights_give_the_singular_values_of_the_far_field) {
       const auto above = [&](double v) { return int(std::count_if(lam.begin(), lam.end(), [&](double q) { return q > v; })); };
       const int r = (s ? h.rv : h.ru)[x];
       CHECK(above(1.0001 * cut) <= r && r <= above(0.9999 * cut));
-      CHECK(r > 0);
+      floor += r < above(1.0001 * 1e-8 * lam.back());
     }
+  return int(sum(floor));
+}
+}  // namespace
+
+TEST(weights_give_the_singular_values_of_the_far_field) {
+  CHECK(check_ranks(body(1000)) == 0);
+  CHECK(check_ranks(lossy(1000, 10)) > 0);
+}
+
+// Contributions and Grams travel as triangles.  Full squares of the contributions alone: 1.0.
+TEST(recompression_sends_triangles) {
+  const auto a = body(1000);
+  Context c(*a, options(1e-4, 16), MPI_COMM_WORLD);
+  H2 h = build_h2(c);
+  double full = 0;
+  for (int l = c.lists.top; l <= c.tree.depth; l++)
+    for (int x = c.tree.first(l); x < 2 * c.tree.first(l); x++)
+      for (int y : c.lists.far[x]) {
+        const int o = c.owner.own(x, y);
+        if (o != c.owner.home(x)) full += 16.0 * h.ru[x] * h.ru[x];
+        if (o != c.owner.home(y)) full += 16.0 * h.rv[y] * h.rv[y];
+      }
+  const auto before = c.st.c_build.bytes;
+  recompress(c, h);
+  const double sent = sum(double(c.st.c_build.bytes - before));
+  CHECK((sent > 0) == (check::procs() > 1));
+  CHECK_LE(sent, 1.2 * full);
+}
+
+// The near blocks are the largest part: they are built after the work arrays are free.
+TEST(memory_of_the_build) {
+  if (check::procs() > 1) return;
+  const auto a = body(1000);
+  const auto base = mem::current();
+  Solver s(*a, options(1e-4));
+  for (int twice = 0; twice < 2; twice++) {  // a second build() frees the first H2 matrix
+    mem::reset_peak();
+    s.build();
+    const double b = double(s.context().st.b_h2);
+    CHECK(mem::current() - base == s.context().st.b_h2);
+    CHECK_LE(double(mem::peak() - base) / b, 1.1);
+  }
 }
 
 TEST(small_systems_have_no_far_field) {
@@ -206,12 +303,36 @@ TEST(product_has_the_same_bits_as_on_one_process) {
   CHECK(diff(y[0], y[1]) == 0);
 }
 
+TEST(options_are_checked) {
+  const auto a = body(100);
+  const double nan = std::nan("");
+  const auto bad = [&](const char* name, auto Options::*field, auto... values) {
+    for (const double v : {double(values)...}) {
+      Options o;
+      o.*field = std::remove_reference_t<decltype(o.*field)>(v);
+      std::string what;
+      try {
+        Context c(*a, o, MPI_COMM_WORLD);
+      } catch (const std::invalid_argument& e) {
+        what = e.what();
+      }
+      if (what != std::string("Options: ") + name) check::fail(name, 0, std::to_string(v) + " gives: " + what);
+    }
+  };
+  bad("eps", &Options::eps, 0, -1, 1, nan);
+  bad("eta", &Options::eta, 0, -1, nan);
+  bad("nleaf", &Options::nleaf, 0, -1);
+  bad("id_factor", &Options::id_factor, 0, 0.9, nan);
+  bad("sample", &Options::sample, 0, -1, nan);
+  bad("check", &Options::check, -1);
+  bad("gap", &Options::gap, -0.1, nan);
+  bad("guard", &Options::guard, -0.1, 1.1, nan);
+  bad("screen", &Options::screen, -1, nan);
+  bad("root_tile", &Options::root_tile, 0);
+}
+
 TEST(errors) {
   const auto a = body(100);
-  CHECK_THROWS(Context(*a, options(0), MPI_COMM_WORLD), std::invalid_argument);
-  CHECK_THROWS(Context(*a, options(std::nan("")), MPI_COMM_WORLD), std::invalid_argument);
-  CHECK_THROWS(Context(*a, options(1e-4, 0), MPI_COMM_WORLD), std::invalid_argument);
-  CHECK_THROWS(Context(*a, options(1e-4, 32, -1), MPI_COMM_WORLD), std::invalid_argument);
   CHECK_THROWS(Context(PointKernel(PointCloud{}, 1), options(1e-4), MPI_COMM_WORLD), std::invalid_argument);
   // A lost near block is an error, not a wrong product.
   Context c(*a, options(1e-4, 100), MPI_COMM_SELF);

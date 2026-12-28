@@ -76,13 +76,27 @@ TEST(tiles_are_shared_evenly) {
   CHECK_LE(double(top), double(sum) / check::procs() + 6 * 100 * 16);
 }
 
+TEST(factor_needs_the_memory_of_2_panels) {
+  if (check::procs() > 1) return;
+  const int n = 300, tile = 60;
+  RootLu f(MPI_COMM_SELF, n, tile);
+  f.add(0, 0, matrix(n));
+  CommStats st;
+  const auto base = mem::current();
+  CHECK(f.bytes() == 16 * n * n);
+  mem::reset_peak();
+  f.factor(st);
+  CHECK(mem::peak() - base <= 2 * 16 * n * tile);
+  CHECK(mem::current() == base);
+}
+
 TEST(singular_matrix_throws_on_all_processes) {
   Mat a = random(20, 20, 4);
   for (int i = 0; i < 20; i++) a(i, 13) = 0;
   RootLu f(MPI_COMM_WORLD, 20, 5);
   f.add(0, 0, a);
   CommStats st;
-  CHECK_THROWS(f.factor(st), std::runtime_error);
+  CHECK_THROWS(f.factor(st), CollectiveError);
 }
 
 TEST(empty_root) {

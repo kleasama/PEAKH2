@@ -159,6 +159,34 @@ TEST(exchange_rejects_a_message_above_the_count_limit) {
   CHECK(st.messages == 0);
 }
 
+TEST(an_error_before_the_exchange_sends_nothing) {
+  const int me = check::rank();
+  if (check::procs() < 3) return;
+  MPI_Comm c;
+  MPI_Comm_dup(MPI_COMM_WORLD, &c);
+  if (me == 0) {
+    const Mat m = stamp(4, 4, 0);
+    Exchange ex(c);
+    ex.add(key(Kind::Near, 1), 0, 1);
+    ex.add(key(Kind::Near, 2), 0, 2);
+    BlockMap got;
+    CommStats st;
+    const auto get = [&](std::uint64_t k) -> const Mat& {
+      if (k == key(Kind::Near, 2)) throw std::runtime_error("block is missing");
+      return m;
+    };
+    CHECK_THROWS(ex.run(get, got, st), std::runtime_error);
+    CHECK(st.messages == 0 && st.bytes == 0);
+    MPI_Send(nullptr, 0, MPI_INT, 1, 5, c);
+  } else if (me == 1) {
+    MPI_Recv(nullptr, 0, MPI_INT, 0, 5, c, MPI_STATUS_IGNORE);
+    int open = 0;  // a message to process 1 would be here before the empty one
+    MPI_Iprobe(0, MPI_ANY_TAG, c, &open, MPI_STATUS_IGNORE);
+    CHECK(!open);
+  }
+  MPI_Comm_free(&c);
+}
+
 TEST(integers_survive_the_block_format) {
   const std::vector<int> v = {0, -1, 7, INT_MAX, INT_MIN};
   CHECK(unpack_ints(pack_ints(v)) == v && unpack_ints(pack_ints({})).empty());
@@ -171,4 +199,16 @@ TEST(share_max_collects_the_entries_of_all_processes) {
   share_max(MPI_COMM_WORLD, v);
   for (int i = 0; i < p; i++) CHECK(v[i] == 10 * i);
   CHECK(v[p] == -1);
+}
+
+TEST(share_sum_and_share_from_in_small_chunks) {
+  const int me = check::rank(), p = check::procs();
+  for (std::int64_t chunk : {1, 5, 35, 36, 1 << 28})
+    for (const auto& [m, n] : {std::pair(7, 5), {0, 3}}) {
+      Mat a = stamp(m, n, me + 1), b = me == p - 1 ? stamp(m, n, 9) : Mat(m, n);
+      share_sum(MPI_COMM_WORLD, a, chunk);
+      for (std::int64_t i = 0; i < a.size(); i++) CHECK(a.data()[i] == cplx(p * (p + 1) / 2, double(p * i)));
+      share_from(MPI_COMM_WORLD, p - 1, b, chunk);
+      CHECK(same(b, stamp(m, n, 9)));
+    }
 }

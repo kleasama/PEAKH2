@@ -45,9 +45,11 @@ Output: 1 JSON line. `python3 scripts/show.py N,P,t_build,t_factor,residual` pri
 | `nrhs` | 1 | right-hand sides |
 | `dense` | 0 | 1: error against dense LU |
 | `gap` | 0 | > 0: cut the tree at coordinate gaps (multi-sheet bodies) |
-| `sample` | 1 | scale of the far-field sample |
+| `sample` | 1 | scale of the first far-field sample |
+| `check` | 16 | sample columns that test the ID; a box that fails gets 2 x the sample; 0: no test |
+| `equilibrate` | 1 | scale to a unit diagonal, for meshes with small and large elements; 0: off |
 | `id` | 20 | ID tolerance = eps / id |
-| `guard` | 1e-8 | smallest pivot ratio before the common-basis step |
+| `guard` | 2e-5 | smallest pivot ratio; weaker directions go to the skeleton |
 | `screen` | 200 | skip updates below eps x scale / screen; 0: never |
 | `root` | 96 | column tile of the root LU |
 

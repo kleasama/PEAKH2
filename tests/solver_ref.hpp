@@ -1,8 +1,11 @@
 // Dense references and special matrices for test_h2 and test_rss.
 #pragma once
 #include <cmath>
+#include <functional>
 #include <memory>
+#include <numbers>
 #include <numeric>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -123,11 +126,95 @@ class Permuted : public Derived {
   std::vector<int> p_;
 };
 
+// 1 entry is `v`.
+class Spoiled : public Derived {
+ public:
+  Spoiled(KernelPtr g, int i, int j, cplx v) : Derived(std::move(g)), i_(i), j_(j), v_(v) {}
+  void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override {
+    g_->block(rows, cols, out);
+    for (std::size_t j = 0; j < cols.size(); j++)
+      for (std::size_t i = 0; i < rows.size(); i++)
+        if (rows[i] == i_ && cols[j] == j_) out(int(i), int(j)) = v_;
+  }
+
+ private:
+  int i_, j_;
+  cplx v_;
+};
+
+// a(i, j) = f(i, j, distance).
+class Formula : public Kernel {
+ public:
+  using F = std::function<cplx(int, int, double)>;
+  Formula(std::vector<double> x, F f) : x_(std::move(x)), f_(std::move(f)) {}
+  int size() const override { return int(x_.size() / 3); }
+  std::vector<double> points() const override { return x_; }
+  void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override {
+    for (std::size_t j = 0; j < cols.size(); j++)
+      for (std::size_t i = 0; i < rows.size(); i++) {
+        const double *p = &x_[3 * std::size_t(rows[i])], *q = &x_[3 * std::size_t(cols[j])];
+        out(int(i), int(j)) = f_(rows[i], cols[j], std::hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
+      }
+  }
+
+ private:
+  std::vector<double> x_;
+  F f_;
+};
+
 inline KernelPtr body(int n, double k = 5, bool first = false) {
   return std::make_shared<PointKernel>(ellipsoid(n, {1, 0.6, 0.35}), k, first);
 }
 inline KernelPtr plates(int n, bool first = false) { return std::make_shared<PointKernel>(two_plates(n, 0.1), 5.0, first); }
 inline KernelPtr needle(int n) { return std::make_shared<PointKernel>(ellipsoid(n, {1, 0.1, 0.1}), 5.0); }
+// Medium with loss: the field decreases by exp(-al) per unit length.
+inline KernelPtr lossy(int n, double al) {
+  const double w = 1.0 / n;
+  return std::make_shared<Formula>(ellipsoid(n, {1, 0.6, 0.35}).x, [=](int i, int j, double r) {
+    return i == j ? cplx(0.5) : w / r * std::exp(cplx(-al, al) * r);
+  });
+}
+// First-kind Galerkin matrix on a unit sheet.  The cells halve `levels` times to 1 corner, 8 x 8 cells per square.
+// The last 256 DoFs are the smallest cells.  b: tested plane wave.
+struct Graded {
+  KernelPtr a;
+  Mat b;
+};
+inline Graded graded(int levels) {
+  std::vector<double> x, w;
+  const auto square = [&](double u, double v, double h) {
+    for (int c = 0; c < 64; c++) {
+      x.insert(x.end(), {u + (c % 8 + 0.5) * h, v + (c / 8 + 0.5) * h, 0.0});
+      w.push_back(h * h);
+    }
+  };
+  double s = 1;
+  for (int l = 0; l < levels; l++) {
+    s /= 2;
+    square(s, 0, s / 8), square(0, s, s / 8), square(s, s, s / 8);
+  }
+  square(0, 0, s / 8);
+  Mat b(int(w.size()), 1);
+  for (int i = 0; i < b.rows(); i++) b(i, 0) = std::polar(w[i], x[3 * std::size_t(i)]);
+  return {std::make_shared<Formula>(x, [w](int i, int j, double r) {
+            return w[i] * w[j] * std::polar(1 / (4 * std::numbers::pi * (i == j ? 0.3 * std::sqrt(w[i]) : r)), r);
+          }), b};
+}
+// 1/2 I + smooth matrix with column factors 1, -1 - d, 1, ...; m points with q DoFs each.  Condition 1.4, but the
+// block between the row and column complements of a box has singular values of size d (d = 0: rounding noise).
+inline KernelPtr coincident(int m, int q, double d) {
+  std::mt19937 g(1);
+  std::vector<double> x;
+  for (int i = 0; i < m; i++) {
+    double p[3];
+    for (double& c : p) c = g() / 4294967296.0;
+    for (int j = 0; j < q; j++) x.insert(x.end(), p, p + 3);
+  }
+  const double w = 1.0 / (m * q);
+  return std::make_shared<Formula>(x, [=](int i, int j, double r) {
+    return cplx((i == j ? 0.5 : 0) + (j % q % 2 ? -w * (1 + d) : w) / (4 * std::numbers::pi * std::sqrt(r * r + w)));
+  });
+}
 #ifdef PEAKH2_WITH_PEAKMOM
 inline KernelPtr cfie_sphere(int q, double k) { return std::make_shared<RwgKernel>(icosphere(q, {1, 1, 1}), k, 0.5); }
 #endif

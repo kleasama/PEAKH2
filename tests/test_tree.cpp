@@ -46,6 +46,20 @@ TEST(rank_median_split_sizes) {
   }
 }
 
+TEST(no_leaf_is_empty) {
+  const auto x = ellipsoid(1000, {1, 0.6, 0.35}).x;
+  for (int n : {1, 3, 5, 33, 100, 1000})
+    for (int nleaf : {1, 2, 3})
+      for (double gap : {0.0, 0.005, 0.02, 0.1}) {
+        const Tree t = tree({x.begin(), x.begin() + 3 * n}, nleaf, gap);
+        int low = n, sum = 0;
+        for (int i = t.first(t.depth); i < t.nodes(); i++) low = std::min(low, t.size(i)), sum += t.size(i);
+        CHECK(low >= 1 && sum == n);
+        CHECK(t.depth == 0 || n > nleaf);
+        CHECK(2 * t.count(t.depth) > n || (n - 1) / t.count(t.depth) + 1 <= nleaf);  // the tree is deep enough
+      }
+}
+
 TEST(split_is_at_the_median_of_the_longest_side) {
   for (const auto& x : clouds()) {
     const Tree t = tree(x, 20);
@@ -105,6 +119,15 @@ TEST(box_distance_and_admissibility) {
   CHECK(dist(b, a) == dist(a, b) && dist(a, c) == 0);
   CHECK(admissible(a, b, 0.61) && !admissible(a, b, 0.59));
   CHECK(!admissible(a, c, 1e9));  // boxes in contact are never far
+}
+
+TEST(a_node_is_near_to_itself) {
+  // The box of an empty node is inverted: its distance to itself is infinite.
+  Tree t;
+  t.beg = t.end = {0, 0};
+  t.box.assign(2, Box3{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}});
+  const Lists l = build_lists(t, 2);
+  CHECK(l.near[1] == std::vector<int>({1}) && l.far[1].empty() && l.top == 1);
 }
 
 TEST(traversal_covers_each_index_pair_one_time) {
@@ -201,10 +224,10 @@ TEST(far_sample_is_in_the_far_field) {
     for (int i = 0; i < t.n; i++) far.insert(far.end(), i);
     for (int r : l.near[s])
       for (int i = t.beg[r]; i < t.end[r]; i++) far.erase(i);
-    for (int count : {1, 10, 40, 1800}) {
+    for (int count : {1, 10, 40, 300, 1800}) {
       const auto p = far_sample(t, l, s, count);
       const std::set<int> q(p.begin(), p.end());
-      CHECK(q.size() == p.size() && int(p.size()) <= count);
+      CHECK(q.size() == p.size() && p.size() == std::min(far.size(), std::size_t(count)));  // no short sample
       CHECK(std::includes(far.begin(), far.end(), q.begin(), q.end()));
       CHECK(far.empty() || !p.empty());
       if (count == 1800) CHECK(q == far);  // a large count takes the full far field
