@@ -34,7 +34,7 @@ Entry nodes: `solver.facade`, `h2.build`, `rss.factor`, `par.round`.
 |---|---|
 | ownership | each block has 1 owner and 1 writer (`par.owner`, `par.writer`) |
 | bits | equal bits for any P and any t (`par.bits`) |
-| messages | only generators travel, never dense products (`par.wires`) |
+| messages | in a colour round only Grams, records and panels travel, never a product G H; between levels and to the root: skeleton blocks (`par.wires`) |
 | order | the global elimination order (level, colour, node) is fixed (`rss.order`) |
 | scaling | `build_h2` sets D from the near field; ID, couplings, near blocks and LU see `D A D` only, through `Context::entries` (`h2.equilibrate`) |
 | errors | input checks run in `together` (exception on all); code that reads entries or sends blocks runs in `guarded` (a fault on 1 process ends the MPI job); there, throw `CollectiveError` only if all processes throw it (`par.errors`) |

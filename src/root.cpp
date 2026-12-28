@@ -37,7 +37,7 @@ void swap_rows(Mat& a, int off, const std::vector<int>& p) {
 }
 }  // namespace
 
-// Right-looking LU.  The tile update calls do not depend on the process count: equal bits for any P.
+// Right-looking LU.  The tile update calls do not depend on the process count: equal bits for any P.  (sec:root)
 void RootLu::factor(CommStats& st) {
   for (int k = 0; k < tiles(); k++) {
     const int r = begin(k), w = width(k), m = n_ - r;
@@ -79,8 +79,7 @@ void RootLu::solve(Mat& b, CommStats& st) const {
         std::vector<int> id(w);
         for (int i = 0; i < w; i++) id[i] = i + 1;
         if (pass) {
-          Mat g(w, w);  // x = U^-1 x through the right-sided kernel on the adjoint form
-          for (int i = 0; i < w; i++) g(i, i) = 1.0;
+          Mat g = Mat::identity(w);  // g = U^-1, x = g x
           lu_right_upper(f, g);
           x = mul(g, x);
         } else {

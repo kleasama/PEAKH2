@@ -74,7 +74,7 @@ void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols
   for (int j = 0; j < out.cols(); j++) std::fill_n(out.col(j), out.rows(), cplx(0));
   const bool l = alpha_ != 0, nk = alpha_ != 1;
   const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
-  // 1 call per triangle pair, then a signed scatter.
+  // 1 call per triangle pair, then a signed scatter.  (eq:entry)
   for (std::size_t c0 = 0, c1; c0 < uc.size(); c0 = c1) {
     for (c1 = c0; c1 < uc.size() && uc[c1].first == uc[c0].first; c1++) {}
     for (std::size_t r0 = 0, r1; r0 < ur.size(); r0 = r1) {
@@ -124,13 +124,13 @@ std::vector<cplx> RwgKernel::moments(const std::array<double, 3>& u, const std::
 }
 
 Mat RwgKernel::plane_wave(const std::array<double, 3>& pol, const std::array<double, 3>& dir) const {
-  // EFIE: <f, E> / eta.  MFIE: <f, n x H> = -<n x f, H>, eta H = dir x E.  Rows are divided by eta.
-  constexpr double eta = 376.730313668;
+  // EFIE: <f, E> / zeta.  MFIE: <f, n x H> = -<n x f, zeta H> / zeta, zeta H = dir x E.  (eq:planewave)
+  constexpr double zeta = 376.730313668;
   const std::array<double, 3> h = {dir[1] * pol[2] - dir[2] * pol[1], dir[2] * pol[0] - dir[0] * pol[2],
                                    dir[0] * pol[1] - dir[1] * pol[0]};
   const auto e = moments(pol, dir, false), m = moments(h, dir, true);
   Mat b(size(), 1);
-  for (int i = 0; i < size(); i++) b(i, 0) = (alpha_ * e[i] - (1 - alpha_) * m[i]) / eta;
+  for (int i = 0; i < size(); i++) b(i, 0) = (alpha_ * e[i] - (1 - alpha_) * m[i]) / zeta;
   return b;
 }
 

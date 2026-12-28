@@ -18,8 +18,8 @@ class Kernel {
 };
 
 // Synthetic Nystrom matrices on an ellipsoid (Fibonacci lattice) with semi-axes s.
-// Second kind: A_ii = 1/2, A_ij = w (dG/dn_j - i k G): complex, non-symmetric if the axes differ.
-// First kind: A_ij = w G, A_ii = w / (4 pi 0.3 h): ill-conditioned.
+// Second kind: A_ii = 1/2, A_ij = w (dG/dn_j - i k G): complex, non-symmetric if the axes differ.  (eq:second)
+// First kind: A_ij = w G, A_ii = w / (4 pi 0.3 h): ill-conditioned.  (eq:first)
 struct PointCloud {
   std::vector<double> x, n;  // 3 x size: points, unit normals
   double w = 1;              // quadrature weight
@@ -48,8 +48,8 @@ Mesh icosphere(int divisions, std::array<double, 3> semi_axes);  // 20 divisions
 Mesh plate(int nx, int ny, double lx, double ly);                // z = 0, normal +z
 
 #ifdef PEAKH2_WITH_PEAKMOM
-// PEC surface integral equation on RWG functions, entries from PEAKMOM, rows divided by eta.
-// alpha 1: EFIE; 0: MFIE; between: CFIE = alpha EFIE + (1 - alpha) MFIE.
+// PEC surface integral equation on RWG functions, entries from PEAKMOM.  zeta: wave impedance.
+// alpha 1: EFIE / zeta; 0: MFIE; between: CFIE / zeta = alpha EFIE / zeta + (1 - alpha) MFIE.  (eq:system, eq:entry)
 class RwgKernel : public Kernel {
  public:
   RwgKernel(Mesh m, cplx k, double alpha, int order = 0);

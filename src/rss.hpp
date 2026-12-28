@@ -22,27 +22,36 @@ class Rss {
   const std::vector<std::array<int, 3>>& trace() const { return trace_; }
 
  private:
-  struct Pivot {  // factors of 1 box, at home
+  struct Pivot {  // factors of 1 box, at home  (eq:records)
     Mat tr, us, gs, tc, vs, hs;
+    const Mat& get(Kind k) const;
   };
   struct Level {
     int level;
     std::vector<std::vector<int>> colours;   // boxes that touch this process, per colour
     BlockMap g, h;                           // panels G(X, B), H(B, Y) at the block owner
   };
-  struct Split {  // orthonormal basis of a box: skeleton part s, redundant part r
+  struct Split {  // orthonormal basis of a box: skeleton part s = U, redundant part r = U_perp  (eq:split)
     Mat s, r;
     int added = 0;
     void move(int n);
   };
+  struct Slot;   // 1 block of the row or column of a pivot box
+  struct Round;  // the slots of 1 colour
+  struct Panel;  // a panel G or H and its norm
   static Split extend(Mat u, const Mat& gram, double tau);
   void open_level(int level);
-  void eliminate(Level& lv, const std::vector<int>& boxes);
+  void eliminate(Level& lv, const std::vector<int>& boxes);        // 1 colour: K0 to K3
+  std::vector<Mat> fill_grams(const Round& r);                     // K0, W1
+  void extend_and_pivot(const Round& r, std::vector<Mat> gram);    // K1
   void pivot(int b, Split& u, Split& v);
+  void panels(const Round& r);                                     // W2, K2
+  std::vector<Panel> send_panels(const Round& r, BlockMap& got);   // W3
+  void updates(const Round& r);                                    // W3, K3
   Mat child_block(int x, int y);
-  void assemble_parent(int level);
-  void assemble_root(int level);
-  void panels(Level& lv, const std::vector<int>& boxes, bool forward, std::vector<Mat>& x, std::vector<Mat>& yr);
+  void assemble_parent(int level);  // near and fill blocks of a level, each from its 4 child blocks
+  void assemble_root(int level);    // dense root from all blocks of the level
+  void apply_panels(Level& lv, const std::vector<int>& boxes, bool forward, std::vector<Mat>& x, std::vector<Mat>& yr);
 
   Context& c_;
   H2& h_;

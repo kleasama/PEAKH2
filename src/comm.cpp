@@ -36,7 +36,9 @@ Owner build_owner(const Tree& t, const Lists& l, int procs) {
   std::vector<double> w(nb, 0.0);
   for (int x = f; x < 2 * f; x++)
     for (int y : l.near[x]) w[(x - f) >> (t.depth - o.cut)] += double(t.size(x)) * t.size(y);
-  // Contiguous runs with the smallest maximum weight (bisection on the bottleneck).
+  const double mean = std::accumulate(w.begin(), w.end(), 0.0) / nb;
+  for (double& v : w) v += mean;  // far field and LU: almost equal for all boxes  (eq:cutweight)
+  // Contiguous runs with the smallest maximum weight (bisection on the bottleneck).  (sec:ownership)
   const auto runs = [&](double cap) {
     std::vector<int> r(nb);
     double s = 0;

@@ -8,9 +8,6 @@
 namespace ph2 {
 
 namespace {
-int node(std::uint64_t k) { return int((k >> 29) & 0x1fffffff); }
-int other(std::uint64_t k) { return int(k & 0x1fffffff); }
-Kind kind(std::uint64_t k) { return Kind(k >> 58); }
 constexpr int kSplit = 64;  // a box with more rows than this is split into parallel tasks
 }  // namespace
 
@@ -19,7 +16,7 @@ void Rss::Split::move(int n) {  // the first n columns of r go to s
   r = r.block(0, n, r.rows(), r.cols() - n);
 }
 
-// Basis extension: complement directions, sorted by fill energy; those above tau^2 go to the skeleton.
+// Basis extension: complement directions, sorted by fill energy; those above tau^2 go to the skeleton.  (sec:extension)
 Rss::Split Rss::extend(Mat u, const Mat& gram, double tau) {
   Split q;
   q.r = complement(u);
@@ -45,6 +42,7 @@ Rss::Split Rss::extend(Mat u, const Mat& gram, double tau) {
   return q;
 }
 
+// (alg:rss)
 Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
   const Tree& t = c.tree;
   const double t0 = MPI_Wtime();
@@ -70,7 +68,7 @@ Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
         if (keep) to = e; else to = std::move(e);
         return;
       }
-      // Stacked transfers, zero rows for the extension and pad coordinates of the children.
+      // Stacked transfers, zero rows for the extension and pad coordinates of the children.  (eq:parentbasis)
       const int r0 = (s ? h.rv : h.ru)[2 * x];
       Mat b(n_[x], e.cols());
       b.set(0, 0, e.block(0, 0, r0, e.cols()));
@@ -130,27 +128,27 @@ void Rss::open_level(int l) {
   }
 }
 
-// Local work of the pivot box: unitary change, LU of the redundant block, generators.
+// Local work of the pivot box: unitary change, LU of the redundant block, generators.  (alg:pivot)
 void Rss::pivot(int b, Split& u, Split& v) {
   static std::mutex mtx;
   const int n = n_[b];
   Mat& a = near_.at(key(Kind::Near, b, b));
   // The rounding error of A_RR is relative to the full block, and the fill of the other blocks is relative to
-  // the matrix scale (a diagonal block can be tiny): so is the pivot ratio.
+  // the matrix scale (a diagonal block can be tiny): so is the pivot ratio.  (eq:guard)
   const double size = a.norm(), ref = std::max(size / std::sqrt(std::max(1.0, double(n))), c_.st.scale);
   if (!std::isfinite(size)) throw std::runtime_error("RS-S: entries of box " + std::to_string(b) + " are not finite");
   // Order of the S coordinates: basis, extension, pad.  Couplings then need no write.
   const int k0 = std::max(u.s.cols(), v.s.cols());
   u.move(k0 - u.s.cols());
   v.move(k0 - v.s.cols());
-  Mat f, ar;
+  Mat f, ar;  // f: A_RR, then its LU.  ar: A_BB V_perp.  (eq:twosided)
   std::vector<int> ip;
   double ratio = 1;
   int tries = 0;
   for (; u.r.cols() > 0; tries++) {
     ar = mul(a, v.r);
     f = mul(u.r, ar, 'C');
-    const Mat rr = tries == 0 ? f : Mat();
+    const Mat rr = tries == 0 ? f : Mat();  // A_RR for the SVD
     lu(f, ip);
     double lo = 1e300, hi = ref;
     for (int i = 0; i < f.rows(); i++) {
@@ -173,9 +171,10 @@ void Rss::pivot(int b, Split& u, Split& v) {
     u.move(weak);
     v.move(weak);
   }
+  // Factors and Schur complement of A_SS.  (eq:records, eq:twosided)
   Pivot& p = piv_[b];
   const int k = u.s.cols();
-  const Mat as = mul(a, v.s);
+  const Mat as = mul(a, v.s);  // A_BB V
   Mat ss, tr = u.r.adjoint(), tc = std::move(v.r), hs(0, k), gs(k, 0);
   pdo(n > kSplit, {[&] { ss = mul(u.s, as, 'C'); },
                    [&] {
@@ -202,182 +201,223 @@ void Rss::pivot(int b, Split& u, Split& v) {
   min_pivot_ = std::min(min_pivot_, ratio);
 }
 
-// One colour round: Gram, pivot, panel, update; an exchange before each of the last 3.
+// Block (b, x) or (x, b) of the pivot box b.
+struct Rss::Slot {
+  int b, x;
+  bool row;  // (b, x)
+  int own;   // owner of the block
+  std::uint64_t key(Kind k) const { return row ? ph2::key(k, b, x) : ph2::key(k, x, b); }
+};
+// The blocks of a colour round.  Each box has first its row slots, then as many column slots.
+struct Rss::Round {
+  const std::vector<int>& boxes;    // pivot boxes of 1 colour that touch this process
+  BlockMap &g, &h;                  // panels of the level
+  std::vector<Slot> ring, near;     // partners x in D2(b); in N(b) without b
+  std::vector<std::size_t> r0, n0;  // first slot of each box in ring, in near; then the end
+};
+// Panel of a near slot; no matrix if this process does not have it.
+struct Rss::Panel {
+  const Mat* m = nullptr;
+  double norm = 0;
+};
+
+// 1 colour round: steps K0 to K3, message waves W1 to W3.  (fig:round, tab:messages)
 void Rss::eliminate(Level& lv, const std::vector<int>& boxes) {
-  const Owner& o = c_.owner;
-  const Lists& ls = c_.lists;
-  const int me = c_.rank;
-  const bool wire = c_.procs > 1;
-  CommStats& cs = c_.st.c_factor;
   double t0 = MPI_Wtime();
   const auto lap = [&](double& acc) {
     const double t = MPI_Wtime();
     acc += t - t0;
     t0 = t;
   };
-  // Slots: the partners of all boxes in 1 array, row side (b, x) and column side (x, b).
-  struct Slot {
-    int b, x;
-    bool row;
-  };
-  const auto owner = [&](const Slot& s) { return s.row ? o.own(s.b, s.x) : o.own(s.x, s.b); };
-  const auto name = [&](Kind k, const Slot& s) { return s.row ? key(k, s.b, s.x) : key(k, s.x, s.b); };
-  std::vector<Slot> ring, near;
-  std::vector<std::size_t> r0{0}, n0{0};  // first slot of each box
+  const Owner& o = c_.owner;
+  const auto slot = [&](int b, int x, bool row) { return Slot{b, x, row, row ? o.own(b, x) : o.own(x, b)}; };
+  Round r{boxes, lv.g, lv.h, {}, {}, {0}, {0}};
   for (int b : boxes) {
-    for (bool row : {true, false})
-      for (int m : ls.ring[b]) ring.push_back({b, m, row});
-    for (bool row : {true, false})
-      for (int y : ls.near[b])
-        if (y != b) near.push_back({b, y, row});
-    r0.push_back(ring.size());
-    n0.push_back(near.size());
+    for (bool row : {true, false}) {
+      for (int x : c_.lists.ring[b]) r.ring.push_back(slot(b, x, row));
+      for (int x : c_.lists.near[b])
+        if (x != b) r.near.push_back(slot(b, x, row));
+    }
+    r.r0.push_back(r.ring.size());
+    r.n0.push_back(r.near.size());
   }
+  std::vector<Mat> gram = fill_grams(r);
+  lap(c_.st.t_gram);
+  extend_and_pivot(r, std::move(gram));
+  lap(c_.st.t_pivot);
+  panels(r);
+  lap(c_.st.t_panel);
+  updates(r);
+  lap(c_.st.t_update);
+}
 
-  // Fill Grams at the block owners.  A block below the threshold is not used (its bound: tau / 20).
-  std::vector<Mat> gram(ring.size());
-  pfor(std::int64_t(ring.size()), [&](std::int64_t i) {
-    const Slot& s = ring[i];
-    if (owner(s) != me) return;
-    const Mat& f = fill_.at(name(Kind::Fill, s));
+// K0: terms of the fill Grams at the block owners (eq:fillgram).  W1: terms to home(b), packed.
+// Result: 1 term for each ring slot of a box with home here; empty if the block is below tau / 20.
+std::vector<Mat> Rss::fill_grams(const Round& r) {
+  std::vector<Mat> gram(r.ring.size());
+  pfor(std::int64_t(gram.size()), [&](std::int64_t i) {
+    const Slot& s = r.ring[i];
+    if (s.own != c_.rank) return;
+    const Mat& f = fill_.at(s.key(Kind::Fill));
     if (f.empty() || f.norm() <= tau_ / 20) return;
     Mat g = s.row ? mul(f, f, 'N', 'C') : mul(f, f, 'C', 'N');
     gram[i] = c_.mine(s.b) ? std::move(g) : pack_herm(g);
   });
-  BlockMap got;
-  if (wire) {
-    std::unordered_map<std::uint64_t, const Mat*> out;
-    Exchange ex(c_.comm);
-    for (std::size_t i = 0; i < ring.size(); i++) {
-      const Slot& s = ring[i];
-      const auto k = name(s.row ? Kind::GramR : Kind::GramC, s);
-      const int own = owner(s), h = o.home(s.b);
-      if (own == me && h != me) out[k] = &gram[i];
-      ex.add(k, own, h);
-    }
-    ex.run([&](std::uint64_t k) -> const Mat& { return *out.at(k); }, got, cs);
+  if (c_.procs == 1) return gram;
+  const auto name = [](const Slot& s) { return s.key(s.row ? Kind::GramR : Kind::GramC); };
+  Exchange ex(c_.comm);
+  BlockMap out, got;
+  for (std::size_t i = 0; i < gram.size(); i++) {
+    const Slot& s = r.ring[i];
+    ex.add(name(s), s.own, c_.owner.home(s.b));
+    if (s.own == c_.rank && !c_.mine(s.b)) out[name(s)] = std::move(gram[i]);
   }
-  lap(c_.st.t_gram);
+  ex.run([&](std::uint64_t k) -> const Mat& { return out.at(k); }, got, c_.st.c_factor, &out);
+  for (std::size_t i = 0; i < gram.size(); i++)
+    if (r.ring[i].own != c_.rank && c_.mine(r.ring[i].b)) gram[i] = std::move(got.at(name(r.ring[i])));
+  return gram;
+}
 
+// K1: basis extension and pivot at home(b).
+void Rss::extend_and_pivot(const Round& r, std::vector<Mat> gram) {
   std::vector<std::size_t> mine;
-  for (std::size_t q = 0; q < boxes.size(); q++)
-    if (c_.mine(boxes[q])) mine.push_back(q);
-  std::vector<Split> sp(2 * mine.size());
+  for (std::size_t q = 0; q < r.boxes.size(); q++)
+    if (c_.mine(r.boxes[q])) mine.push_back(q);
+  std::vector<Split> sp(2 * mine.size());  // row basis, column basis of each box
   pfor(std::int64_t(sp.size()), [&](std::int64_t i) {
-    const std::size_t q = mine[i / 2], half = (r0[q + 1] - r0[q]) / 2, a = r0[q] + (i % 2) * half;
+    const std::size_t q = mine[i / 2], half = (r.r0[q + 1] - r.r0[q]) / 2, a = r.r0[q] + (i % 2) * half;
+    const int b = r.boxes[q];
     std::vector<const Mat*> part;
-    for (std::size_t j = a; j < a + half; j++) {
-      const Slot& s = ring[j];
-      const Mat& m = owner(s) == me ? gram[j] : got.at(name(s.row ? Kind::GramR : Kind::GramC, s));
-      if (!m.empty()) part.push_back(&m);
-    }
-    const Mat g = part.empty() ? Mat() : sum_herm(n_[boxes[q]], part);
+    for (std::size_t j = a; j < a + half; j++)
+      if (!gram[j].empty()) part.push_back(&gram[j]);
+    const Mat g = part.empty() ? Mat() : sum_herm(n_[b], part);
     for (std::size_t j = a; j < a + half; j++) gram[j] = Mat();
-    sp[i] = extend(std::move((i % 2 ? vb_ : ub_)[boxes[q]]), g, tau_);
+    sp[i] = extend(std::move((i % 2 ? vb_ : ub_)[b]), g, tau_);
   });
-  pfor(std::int64_t(mine.size()), [&](std::int64_t i) { pivot(boxes[mine[i]], sp[2 * i], sp[2 * i + 1]); });
-  got.clear();
-  gram.clear();
-  lap(c_.st.t_pivot);
+  pfor(std::int64_t(mine.size()), [&](std::int64_t i) { pivot(r.boxes[mine[i]], sp[2 * i], sp[2 * i + 1]); });
+}
 
-  // Pivot records to the owners of row b and column b.
-  const auto rec = [&](Kind k, int b) -> const Mat& {
-    if (!c_.mine(b)) return got.at(key(k, b));
-    const Pivot& p = piv_[b];
-    switch (k) {
-      case Kind::Tr: return p.tr;
-      case Kind::Us: return p.us;
-      case Kind::Gs: return p.gs;
-      case Kind::Tc: return p.tc;
-      case Kind::Vs: return p.vs;
-      default: return p.hs;
-    }
-  };
-  if (wire) {
+const Mat& Rss::Pivot::get(Kind k) const {
+  switch (k) {
+    case Kind::Tr: return tr;
+    case Kind::Us: return us;
+    case Kind::Gs: return gs;
+    case Kind::Tc: return tc;
+    case Kind::Vs: return vs;
+    default: return hs;
+  }
+}
+
+// W2: pivot records to the owners of row b and column b.
+// K2: panels (eq:panels), projection of the near and fill blocks to the skeleton (eq:schur-skeleton).
+void Rss::panels(const Round& r) {
+  BlockMap got;
+  if (c_.procs > 1) {
     Exchange ex(c_.comm);
-    for (const Slot& s : near)
+    for (const Slot& s : r.near)
       for (Kind k : s.row ? std::array{Kind::Tr, Kind::Us, Kind::Gs} : std::array{Kind::Tc, Kind::Vs, Kind::Hs})
-        ex.add(key(k, s.b), o.home(s.b), owner(s));
-    for (const Slot& s : ring) ex.add(key(s.row ? Kind::Us : Kind::Vs, s.b), o.home(s.b), owner(s));
-    ex.run([&](std::uint64_t k) -> const Mat& { return rec(kind(k), node(k)); }, got, cs);
+        ex.add(key(k, s.b), c_.owner.home(s.b), s.own);
+    for (const Slot& s : r.ring) ex.add(key(s.row ? Kind::Us : Kind::Vs, s.b), c_.owner.home(s.b), s.own);
+    ex.run([&](std::uint64_t k) -> const Mat& { return piv_[x_of(k)].get(kind_of(k)); }, got, c_.st.c_factor);
   }
-  pfor(std::int64_t(near.size() + ring.size()), [&](std::int64_t i) {
-    const bool panel = i < std::int64_t(near.size());
-    const Slot& s = panel ? near[i] : ring[i - near.size()];
-    if (owner(s) != me) return;
-    Mat& a = panel ? near_.at(name(Kind::Near, s)) : fill_.at(name(Kind::Fill, s));
-    if (!panel && a.empty()) return;
-    Mat r = s.row ? mul(rec(Kind::Us, s.b), a, 'C') : mul(a, rec(Kind::Vs, s.b));
-    if (panel && s.row) {
-      Mat& h = lv.h.at(name(Kind::H, s));
+  const auto rec = [&](Kind k, int b) -> const Mat& { return c_.mine(b) ? piv_[b].get(k) : got.at(key(k, b)); };
+  const auto near_block = [&](const Slot& s) {
+    Mat& a = near_.at(s.key(Kind::Near));
+    Mat p;
+    if (s.row) {  // H = T^r A,  A <- U^* A - G_S H
+      Mat& h = r.h.at(s.key(Kind::H));
       h = mul(rec(Kind::Tr, s.b), a);
-      gemm('N', 'N', -1.0, rec(Kind::Gs, s.b), h, 1.0, r);
-    } else if (panel) {
-      Mat& g = lv.g.at(name(Kind::G, s));
+      p = mul(rec(Kind::Us, s.b), a, 'C');
+      gemm('N', 'N', -1.0, rec(Kind::Gs, s.b), h, 1.0, p);
+    } else {  // G = A T^c,  A <- A V - G H_S
+      Mat& g = r.g.at(s.key(Kind::G));
       g = mul(a, rec(Kind::Tc, s.b));
-      gemm('N', 'N', -1.0, g, rec(Kind::Hs, s.b), 1.0, r);
+      p = mul(a, rec(Kind::Vs, s.b));
+      gemm('N', 'N', -1.0, g, rec(Kind::Hs, s.b), 1.0, p);
     }
-    a = std::move(r);
-  });
-  got.clear();
-  lap(c_.st.t_panel);
-
-  // Schur updates: only panels travel, each target block has 1 writer.
-  if (wire) {
-    Exchange ex(c_.comm);
-    for (const Slot& s : near)
-      for (int z : ls.near[s.b]) {
-        if (z == s.b) continue;
-        ex.add(name(s.row ? Kind::H : Kind::G, s), owner(s), s.row ? o.own(z, s.x) : o.own(s.x, z));
-      }
-    ex.run([&](std::uint64_t k) -> const Mat& { return (kind(k) == Kind::H ? lv.h : lv.g).at(k); }, got, cs);
-  }
-  struct Panel {
-    const Mat* m = nullptr;
-    double norm = 0;
+    a = std::move(p);
   };
-  std::vector<Panel> pan(near.size());
-  pfor(std::int64_t(near.size()), [&](std::int64_t i) {
-    const auto k = name(near[i].row ? Kind::H : Kind::G, near[i]);
-    const bool here = owner(near[i]) == me;
-    const BlockMap& from = here ? (near[i].row ? lv.h : lv.g) : got;
-    const auto it = from.find(k);
+  const auto fill_block = [&](const Slot& s) {  // F <- U^* F  or  F V
+    Mat& f = fill_.at(s.key(Kind::Fill));
+    if (!f.empty()) f = s.row ? mul(rec(Kind::Us, s.b), f, 'C') : mul(f, rec(Kind::Vs, s.b));
+  };
+  const std::int64_t n = std::int64_t(r.near.size());
+  pfor(n + std::int64_t(r.ring.size()), [&](std::int64_t i) {
+    const Slot& s = i < n ? r.near[i] : r.ring[i - n];
+    if (s.own == c_.rank) i < n ? near_block(s) : fill_block(s);
+  });
+}
+
+// W3: panels to the owners of the targets; only panels travel, no products.  Result: 1 panel for each near slot.
+std::vector<Rss::Panel> Rss::send_panels(const Round& r, BlockMap& got) {
+  const auto name = [](const Slot& s) { return s.key(s.row ? Kind::H : Kind::G); };
+  if (c_.procs > 1) {
+    Exchange ex(c_.comm);
+    for (const Slot& s : r.near)
+      for (int z : c_.lists.near[s.b])
+        if (z != s.b) ex.add(name(s), s.own, s.row ? c_.owner.own(z, s.x) : c_.owner.own(s.x, z));
+    const auto get = [&](std::uint64_t k) -> const Mat& { return (kind_of(k) == Kind::H ? r.h : r.g).at(k); };
+    ex.run(get, got, c_.st.c_factor);
+  }
+  std::vector<Panel> pan(r.near.size());
+  pfor(std::int64_t(pan.size()), [&](std::int64_t i) {
+    const Slot& s = r.near[i];
+    const BlockMap& from = s.own != c_.rank ? got : s.row ? r.h : r.g;
+    const auto it = from.find(name(s));
     if (it != from.end()) pan[i] = {&it->second, it->second.norm()};
   });
-  // Screen: a product with |G| |H| below tau / screen changes no digit that the tolerance keeps.
+  return pan;
+}
+
+// K3: Schur updates A(x, y) -= G(x, b) H(b, y) of near and fill blocks (eq:schur); each target has 1 writer.
+void Rss::updates(const Round& r) {
+  const Lists& ls = c_.lists;
+  BlockMap got;
+  const std::vector<Panel> pan = send_panels(r, got);
+  // 1 task for each panel G(x, b): slot g; its partners H(b, y) are the slots h0 to h1 - 1.
+  struct Task {
+    std::size_t g, h0, h1;
+    std::int64_t done = 0, skipped = 0;
+    std::vector<std::array<int, 3>> log;
+  };
+  std::vector<Task> tasks;
+  for (std::size_t q = 0; q < r.boxes.size(); q++) {
+    const std::size_t h0 = r.n0[q], h1 = (h0 + r.n0[q + 1]) / 2;
+    for (std::size_t g = h1; g < r.n0[q + 1]; g++)
+      if (c_.owner.in_group(c_.rank, r.near[g].x)) tasks.push_back({g, h0, h1, 0, 0, {}});
+  }
+  // Screen: a product with |G| |H| below tau / screen changes no digit that the tolerance keeps.  (eq:screen)
   const double cut = c_.opt.screen > 0 ? tau_ / c_.opt.screen : -1;
-  std::vector<std::size_t> rows, first;
-  for (std::size_t q = 0; q < boxes.size(); q++)
-    for (std::size_t i = (n0[q] + n0[q + 1]) / 2; i < n0[q + 1]; i++)
-      if (o.in_group(me, near[i].x)) rows.push_back(i), first.push_back(n0[q]);
-  std::vector<std::array<int, 2>> done(rows.size());
-  std::vector<std::vector<std::array<int, 3>>> log(c_.opt.trace ? rows.size() : 0);
-  pfor(std::int64_t(rows.size()), [&](std::int64_t i) {
-    const Panel& g = pan[rows[i]];
-    const int b = near[rows[i]].b, x = near[rows[i]].x;
+  pfor(std::int64_t(tasks.size()), [&](std::int64_t i) {
+    Task& t = tasks[i];
+    const Panel& g = pan[t.g];
+    const int b = r.near[t.g].b, x = r.near[t.g].x;
     std::vector<std::function<void()>> todo;
-    for (std::size_t j = first[i]; j < near.size() && near[j].b == b && near[j].row; j++) {
-      const int y = near[j].x;
-      if (o.own(x, y) != me) continue;
+    for (std::size_t j = t.h0; j < t.h1; j++) {
+      const int y = r.near[j].x;
       const Panel& h = pan[j];
-      const bool skip = g.norm * h.norm <= cut;
-      done[i][skip]++;
-      if (skip) continue;
+      if (c_.owner.own(x, y) != c_.rank) continue;
+      if (g.norm * h.norm <= cut) {
+        t.skipped++;
+        continue;
+      }
+      t.done++;
+      if (c_.opt.trace) t.log.push_back({b, x, y});
       todo.push_back([&, x, y] {
         Mat& a = ls.is_near(x, y) ? near_.at(key(Kind::Near, x, y)) : fill_.at(key(Kind::Fill, x, y));
         if (a.empty()) a = Mat(g.m->rows(), h.m->cols());
         gemm('N', 'N', -1.0, *g.m, *h.m, 1.0, a);
       });
-      if (c_.opt.trace) log[i].push_back({b, x, y});
     }
     pdo(n_[b] > kSplit, todo);
   });
-  for (const auto& d : done) c_.st.updates += d[0], c_.st.skipped += d[1];
-  for (const auto& v : log) trace_.insert(trace_.end(), v.begin(), v.end());
-  lap(c_.st.t_update);
+  for (const Task& t : tasks) {
+    c_.st.updates += t.done, c_.st.skipped += t.skipped;
+    trace_.insert(trace_.end(), t.log.begin(), t.log.end());
+  }
 }
 
-// S x S content of a child pair: near remainder, or padded coupling plus fill; empty if it is 0.
+// S x S content of a child pair: near remainder, or padded coupling plus fill; empty if it is 0.  (eq:pad)
 // Each child block has 1 reader, thus it moves out.
 Mat Rss::child_block(int x, int y) {
   if (c_.lists.is_near(x, y)) return std::move(near_.at(key(Kind::Near, x, y)));
@@ -394,6 +434,7 @@ Mat Rss::child_block(int x, int y) {
   return m;
 }
 
+// (eq:parentnear, eq:parentfill)
 void Rss::assemble_parent(int l) {
   const double t0 = MPI_Wtime();
   const Owner& o = c_.owner;
@@ -442,6 +483,7 @@ void Rss::assemble_parent(int l) {
   c_.st.t_level += MPI_Wtime() - t0;
 }
 
+// (sec:root)
 void Rss::assemble_root(int l) {
   const Owner& o = c_.owner;
   const int f = c_.tree.first(l);
@@ -464,11 +506,11 @@ void Rss::assemble_root(int l) {
       }
       if (here) use[y - f].push_back(k);
     }
-  pfor(std::int64_t(own.size()), [&](std::int64_t i) { part.at(own[i]) = child_block(node(own[i]), other(own[i])); });
+  pfor(std::int64_t(own.size()), [&](std::int64_t i) { part.at(own[i]) = child_block(x_of(own[i]), y_of(own[i])); });
   ex.run([&](std::uint64_t k) -> const Mat& { return part.at(k); }, part, c_.st.c_factor);
   pfor(f, [&](std::int64_t j) {
     for (auto k : use[j]) {
-      root_->add(root_off_[node(k) - f], root_off_[j], part.at(k));
+      root_->add(root_off_[x_of(k) - f], root_off_[j], part.at(k));
       part.at(k) = Mat();
     }
   });
@@ -478,7 +520,7 @@ void Rss::assemble_root(int l) {
 
 // Products of the off-diagonal panels at the block owners, then the sums at the home of the target.
 // Forward: x(q) -= G(q, p) y(p).  Backward: y(p) -= H(p, q) x(q).  p is a box of the colour, q a neighbour.
-void Rss::panels(Level& lv, const std::vector<int>& boxes, bool fwd, std::vector<Mat>& x, std::vector<Mat>& yr) {
+void Rss::apply_panels(Level& lv, const std::vector<int>& boxes, bool fwd, std::vector<Mat>& x, std::vector<Mat>& yr) {
   const Owner& o = c_.owner;
   struct Job {
     int p, q;
@@ -505,7 +547,7 @@ void Rss::panels(Level& lv, const std::vector<int>& boxes, bool fwd, std::vector
   std::unordered_map<std::uint64_t, const Mat*> out;
   if (c_.procs > 1) {
     for (const Job& j : jobs) out[key(Kind::Aux, j.q, j.p)] = &j.out;
-    e1.run([&](std::uint64_t k) -> const Mat& { return (fwd ? yr : x)[node(k)]; }, in, c_.st.c_solve);
+    e1.run([&](std::uint64_t k) -> const Mat& { return (fwd ? yr : x)[x_of(k)]; }, in, c_.st.c_solve);
   }
   pfor(std::int64_t(jobs.size()), [&](std::int64_t i) {
     Job& j = jobs[i];
@@ -526,6 +568,7 @@ void Rss::panels(Level& lv, const std::vector<int>& boxes, bool fwd, std::vector
   });
 }
 
+// (alg:solve, eq:forward, eq:backward-sweep)
 void Rss::solve(Mat& b) {
   const Tree& t = c_.tree;
   const Owner& o = c_.owner;
@@ -546,7 +589,7 @@ void Rss::solve(Mat& b) {
       BlockMap got;
       for (int p : c_.groups(lv.level))
         for (int ch : {2 * p, 2 * p + 1}) ex.add(key(Kind::Vec, ch), o.home(ch), o.home(p));
-      ex.run([&](std::uint64_t k) -> const Mat& { return x[node(k)]; }, got, cs);
+      ex.run([&](std::uint64_t k) -> const Mat& { return x[x_of(k)]; }, got, cs);
       const auto in = [&](int ch) -> const Mat& { return c_.mine(ch) ? x[ch] : got.at(key(Kind::Vec, ch)); };
       for (int p : c_.homes(lv.level)) x[p] = vcat(in(2 * p), in(2 * p + 1));
     }
@@ -559,7 +602,7 @@ void Rss::solve(Mat& b) {
         gemm('N', 'N', -1.0, p.gs, yr[v[i]], 1.0, s);
         x[v[i]] = std::move(s);
       });
-      panels(lv, boxes, true, x, yr);
+      apply_panels(lv, boxes, true, x, yr);
     }
   }
 
@@ -575,7 +618,7 @@ void Rss::solve(Mat& b) {
     for (auto boxes = lv->colours.rbegin(); boxes != lv->colours.rend(); ++boxes) {
       const auto v = my(*boxes);
       pfor(std::int64_t(v.size()), [&](std::int64_t i) { gemm('N', 'N', -1.0, piv_[v[i]].hs, x[v[i]], 1.0, yr[v[i]]); });
-      panels(*lv, *boxes, false, x, yr);
+      apply_panels(*lv, *boxes, false, x, yr);
       pfor(std::int64_t(v.size()), [&](std::int64_t i) {
         const Pivot& p = piv_[v[i]];
         Mat s = mul(p.vs, x[v[i]]);

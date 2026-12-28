@@ -13,7 +13,7 @@ double diam(const Box3& a);
 double dist(const Box3& a, const Box3& b);
 
 struct TreeOptions {
-  int nleaf = 64;
+  int nleaf = 50;  // largest leaf size
   double gap = 0;  // > 0: cut at a coordinate gap above gap * side in the middle 25 % (multi-sheet bodies)
 };
 
@@ -30,29 +30,29 @@ struct Tree {
 };
 int level_of(int node);
 
-// points: 3 x n coordinates.  The order is a pure function of the coordinates and the DoF numbers.
+// points: 3 x n coordinates.  The order is a pure function of the coordinates and the DoF numbers.  (sec:split)
 Tree build_tree(const std::vector<double>& points, const TreeOptions& opt);
 
 struct Lists {
-  double eta = 1;
+  double eta = 2;
   std::vector<std::vector<int>> near, far, ring;  // N (with the node itself), I, D2; sorted
   int top = 0;             // coarsest level with a far pair; depth + 1 if there is none
   bool is_near(int s, int t) const;
 };
-bool admissible(const Box3& a, const Box3& b, double eta);
-Lists build_lists(const Tree& t, double eta);
+bool admissible(const Box3& a, const Box3& b, double eta);  // (eq:adm)
+Lists build_lists(const Tree& t, double eta);                // (alg:traverse, eq:ring)
 
-// Greedy colours of the squared neighbour graph, in node order: classes[c] = nodes of colour c.
+// Greedy colours of the squared neighbour graph, in node order: classes[c] = nodes of colour c.  (sec:colouring)
 std::vector<std::vector<int>> colour_level(const Tree& t, const Lists& l, int level);
 
-// Local positions 0..n-1 in bit-reversed order (positions >= n are skipped).
+// Local positions 0..n-1 in bit-reversed order (positions >= n are skipped).  (eq:bitrev)
 std::vector<int> bit_reversed(int n, int count);
 
-// Far-field sample of a node: tree positions, dense near the node, bit-reversed inside each far cluster.
+// Far-field sample of a node: tree positions, dense near the node, bit-reversed inside each far cluster.  (alg:sample)
 std::vector<int> far_sample(const Tree& t, const Lists& l, int node, int count);
 // Columns for the test of the ID.  far_nearest: from each of the `count` nearest far boxes of the node the
 // nearest point that is not in `skip` (x: coordinates in tree order).  far_random: `count` pseudo-random
-// points of the full far field.
+// points of the full far field.  (tab:testcolumns)
 std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<double>& x, int node, int count,
                              const std::vector<int>& skip);
 std::vector<int> far_random(const Tree& t, const Lists& l, int node, int count, std::uint64_t seed);

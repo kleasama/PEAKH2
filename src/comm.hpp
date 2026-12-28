@@ -15,7 +15,7 @@
 namespace ph2 {
 
 // Owner of box rows and blocks.  Level >= cut: the process of the cut-level ancestor of the row box.
-// Level < cut: the blocks of row x go round robin to the processes below x (its group).
+// Level < cut: the blocks of row x go round robin to the processes below x (its group).  (eq:cut, eq:own)
 struct Owner {
   int procs = 1, cut = 0;
   std::vector<int> cut_rank;  // process of each cut-level box, ascending
@@ -29,7 +29,11 @@ Owner build_owner(const Tree& t, const Lists& l, int procs);
 enum class Kind : std::uint64_t {
   Near, Fill, Coup, GramR, GramC, Tr, Us, Gs, Tc, Vs, Hs, G, H, SkelU, SkelV, Chunk, WorkU, WorkV, Vec, Aux
 };
+// Key of block (x, y): kind (6 bits), x, y (29 bits each); and its parts.  (eq:key, tab:kinds)
 std::uint64_t key(Kind k, int x, int y = 0);
+inline Kind kind_of(std::uint64_t k) { return Kind(k >> 58); }
+inline int x_of(std::uint64_t k) { return int(k >> 29 & 0x1fffffff); }
+inline int y_of(std::uint64_t k) { return int(k & 0x1fffffff); }
 
 using BlockMap = std::unordered_map<std::uint64_t, Mat>;
 
@@ -50,7 +54,7 @@ struct CommStats {
 };
 
 // A set of block copies.  Each process adds the same items (or at least all items it sends or
-// receives); own copies are dropped.  run() sends 1 packed message per destination and clears the set.
+// receives); own copies are dropped.  run() sends 1 packed message per destination and clears the set.  (alg:exchange)
 class Exchange {
  public:
   explicit Exchange(MPI_Comm c);

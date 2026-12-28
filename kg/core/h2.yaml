@@ -26,13 +26,13 @@
   val: {steps: 6, weak: 0.5}
 - id: h2.scale
   is: "s: largest 2-norm of a leaf diagonal block of D A D; unit of all absolute thresholds"
-  doc: [eq:rank, sec:buildorder]
+  doc: [eq:scale, sec:buildorder]
   src: [src/h2_build.cpp#build_h2, src/h2.hpp#scale]
   uses: [h2.equilibrate, dense.norm2]
 - id: h2.floor
   is: "absolute rank cuts 0.02 eps s (recompression) and 0.02 eps s / id_factor (ID)"
   doc: [eq:rank, eq:trunc, sec:recompress]
-  src: [src/h2_build.cpp#id_level, src/h2_build.cpp#recompress]
+  src: [src/h2_build.cpp#kFloor, src/h2_build.cpp#find_basis, src/h2_build.cpp#truncate]
   uses: [h2.scale]
   tests: [test.floor]
   val: {factor: 0.02}
@@ -50,21 +50,21 @@
 - id: h2.id
   is: "nested ID, 1 level: group members form the new sample tiles, the home does the row ID and its test"
   doc: [alg:id, eq:id-nested]
-  src: [src/h2_build.cpp#id_level]
+  src: [src/h2_build.cpp#id_level, src/h2_build.cpp#IdSide, src/h2_build.cpp#sample_tiles, src/h2_build.cpp#find_basis]
   uses: [tree.sample, dense.row_id, h2.floor, h2.id_test, h2.entries, par.exchange]
   tests: [test.h2]
   val: {tolerance: eps / 20, tile: 64}
 - id: h2.id_test
   is: "row error on near (weight 1) and random (m / h) far columns outside the QR <= 10 x cut"
   doc: [sec:idtest, eq:idtest, tab:check, tab:idtest]
-  src: [src/h2_build.cpp#id_margin, src/h2.hpp#check]
+  src: [src/h2_build.cpp#passes, src/h2.hpp#check]
   uses: [tree.testcolumns, dense.row_id, h2.floor, par.share]
   tests: [test.id]
   val: {check: 16, margin: 10}
 - id: h2.resample
   is: "a box that fails keeps all columns and adds columns up to 1.5 x the sample; stop: no box fails"
   doc: [sec:idtest, alg:id]
-  src: [src/h2_build.cpp#id_level, src/tree.cpp#add_new, src/h2.hpp#resampled]
+  src: [src/h2_build.cpp#id_level, src/h2_build.cpp#add_columns, src/tree.cpp#add_new, src/h2.hpp#resampled]
   uses: [h2.id_test, tree.sample]
   tests: [test.id]
   val: {growth: 1.5}
@@ -95,25 +95,25 @@
 - id: h2.recomp_memory
   is: "recompression: received Grams of 1 level; a level frees its Grams after its weights"
   doc: [eq:recompmemory, tab:recompmemory]
-  src: [src/h2_build.cpp#recompress]
+  src: [src/h2_build.cpp#grams_at_owners, src/h2_build.cpp#weights]
   uses: [h2.gram, par.exchange, dense.mem]
   tests: [test.memory]
 - id: h2.gram
   is: basis Grams bottom-up; far-field weights top-down
   doc: [eq:weight, eq:basisgram]
-  src: [src/h2_build.cpp#recompress, src/h2_build.cpp#child_part]
+  src: [src/h2_build.cpp#basis_grams, src/h2_build.cpp#weight_term, src/h2_build.cpp#weights]
   uses: [h2.form, dense.gemm, dense.pack, par.exchange]
   tests: [test.h2]
 - id: h2.truncate
   is: orthonormal basis from the far-field Gram, relative and absolute cut; no cut if eps < 1e-8
-  doc: [eq:trunc]
-  src: [src/h2_build.cpp#recompress]
+  doc: [eq:trunc, eq:basischange]
+  src: [src/h2_build.cpp#truncate]
   uses: [h2.gram, h2.floor, dense.eig, dense.qr]
   tests: [test.h2]
 - id: h2.recompress
   is: "Gram recompression to eps: truncate all bases, project the coupling blocks"
-  doc: [alg:recompress, eq:recomp-error]
-  src: [src/h2_build.cpp#recompress]
+  doc: [alg:recompress, eq:newcoupling, eq:recomp-error]
+  src: [src/h2_build.cpp#recompress, src/h2_build.cpp#project_couplings]
   uses: [h2.build, h2.truncate]
   tests: [test.h2]
 - id: h2.apply

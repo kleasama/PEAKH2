@@ -25,6 +25,8 @@ std::vector<double> weights(const Setup& s, int cut) {
   std::vector<double> w(1 << cut, 0.0);
   for (int x = s.t.first(s.t.depth); x < s.t.nodes(); x++)
     for (int y : s.l.near[x]) w[(x >> (s.t.depth - cut)) - (1 << cut)] += double(s.t.size(x)) * s.t.size(y);
+  const double mean = std::accumulate(w.begin(), w.end(), 0.0) / double(w.size());
+  for (double& v : w) v += mean;  // far field and LU
   return w;
 }
 // Smallest maximum weight of a cut of w into at most p contiguous runs (dynamic programme).
@@ -64,6 +66,17 @@ TEST(partition_is_contiguous_and_optimal) {
       load[o.cut_rank[i]] += w[i];
     }
     CHECK_LE(*std::max_element(load.begin(), load.end()), bottleneck(w, p) * (1 + 1e-12));
+  }
+}
+
+// With the near-field size alone as weight, the largest number of boxes is 1.5 times the mean.
+TEST(no_process_has_many_more_boxes_than_the_mean) {
+  const Setup s(16000, 20);
+  for (int p : {16, 32, 64}) {
+    const Owner o = build_owner(s.t, s.l, p);
+    std::vector<int> boxes(p, 0);
+    for (int r : o.cut_rank) boxes[r]++;
+    CHECK_LE(*std::max_element(boxes.begin(), boxes.end()), 1.25 * double(o.cut_rank.size()) / p);
   }
 }
 

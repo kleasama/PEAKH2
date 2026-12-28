@@ -14,7 +14,7 @@ description: Measure or model the parallel scaling of PEAKH2. Use after a change
 
 | check | pass |
 |---|---|
-| bits | `residual`, `root`, `updates` are equal for each P and t |
+| bits | `residual`, `n_root`, `updates` are equal for each P and t |
 | memory | `MB_factor` is equal for each P; `MB_peak_max` falls with P |
 | messages | `MB_msg_factor` and `msgs_factor` do not rise against the old code |
 | model | `build_s`, `factor_s` for P = 2, 4 against `t_build`, `t_factor`: note the ratio |

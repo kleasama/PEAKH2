@@ -14,11 +14,11 @@ namespace ph2 {
 struct Options {
   double eps = 1e-4;       // target tolerance
   double eta = 2;          // admissibility: far if max diameter <= eta * distance
-  int nleaf = 50;
+  int nleaf = 50;          // largest leaf size
   double id_factor = 20;   // ID tolerance = eps / id_factor
   double sample = 1;       // scale of the first far-field sample
   int check = 16;          // near and random columns (each) that test the ID; a failure gives 1.5 x the sample (0: no test)
-  double gap = 0;          // gap-snap split (0: pure rank-median)
+  double gap = 0;          // > 0: cut a box at a coordinate gap above gap x side, near its middle; 0: rank median
   bool equilibrate = true; // scale A to D A D: the tolerance holds on small and large mesh elements
   double guard = 2e-5;     // smallest pivot ratio of A_RR; weaker directions go to the skeleton
   double screen = 200;     // skip a Schur update with |G| |H| <= eps * scale / screen (0: never skip)
@@ -73,7 +73,7 @@ struct H2 {
 };
 
 H2 build_h2(Context& c);                 // nested bases, couplings, diagonal near blocks
-void recompress(Context& c, H2& h);
+void recompress(Context& c, H2& h);      // orthonormal nested bases with the ranks of eps, couplings in these bases
 void build_near(Context& c, H2& h);      // the other near blocks: last, they are the largest part
 // y = A_H2 x for the local parts (rows = local_range).
 Mat h2_apply(Context& c, const H2& h, const Mat& x);

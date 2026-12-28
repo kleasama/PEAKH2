@@ -53,7 +53,7 @@ Mat hcat(const Mat& a, const Mat& b);
 Mat vcat(const Mat& a, const Mat& b);
 
 // c = alpha op(a) op(b) + beta c;  op: 'N' or 'C'.  A large product runs as parallel tiles.  The tiles depend on
-// the sizes only, so the bits do not depend on the number of threads.
+// the sizes only, so the bits do not depend on the number of threads.  (eq:tiles)
 void gemm(char ta, char tb, cplx alpha, const Mat& a, const Mat& b, cplx beta, Mat& c);
 Mat mul(const Mat& a, const Mat& b, char ta = 'N', char tb = 'N');
 
@@ -64,7 +64,7 @@ Mat unpack_herm(const Mat& v);
 // Sum of Hermitian n x n matrices in the given order; each one is full (lower triangle used) or packed.
 Mat sum_herm(int n, const std::vector<const Mat*>& v);
 
-// Row interpolative decomposition a ~= p a(piv, :), |R_ii| > cut = max(tol |R_00|, floor).
+// Row interpolative decomposition a ~= p a(piv, :), |R_ii| > cut = max(tol |R_00|, floor).  (eq:rank, eq:id)
 struct RowId {
   std::vector<int> piv;
   Mat p;
@@ -81,7 +81,7 @@ void svd(const Mat& a, Mat& x, std::vector<double>& s, Mat& y);
 // Thin QR a = q r (rows >= cols).
 void qr_thin(const Mat& a, Mat& q, Mat& r);
 
-// Orthonormal complement (n x (n - k)) of the span of q (n x k, orthonormal columns).
+// Orthonormal complement (n x (n - k)) of the span of q (n x k, orthonormal columns).  (eq:wy)
 Mat complement(const Mat& q);
 
 // In-place LU with partial pivoting; false if a pivot is exactly 0.
