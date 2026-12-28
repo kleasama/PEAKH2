@@ -4,6 +4,7 @@ Prints 1 line per fault, else "kg: ok".  Exit code 1 on a fault.
 --no-docs accepts a missing handbook; labels are then not checked.
 """
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -72,11 +73,21 @@ def check(root, no_docs=False):
     for p in files(root, COVER):
         if p not in used:
             faults.append(f"{p}: no node names this file")
-    return faults + cites(root, labels) + front(root)
+    return faults + hidden(root) + cites(root, labels) + front(root)
 
 
 def files(root, globs):
     return [p.relative_to(root).as_posix() for g in globs for p in sorted(root.glob(g)) if p.is_file()]
+
+
+def hidden(root):
+    """Files of the project that .gitignore keeps out of a commit."""
+    if not (root / ".git").exists():
+        return []
+    r = subprocess.run(["git", "ls-files", "-oi", "--exclude-standard"], cwd=root, capture_output=True, text=True,
+                       check=True)
+    ignored = set(r.stdout.splitlines())
+    return [f"{p}: ignored by git" for p in files(root, COVER + ("kg/**/*.yaml",)) if p in ignored]
 
 
 def cites(root, labels):
