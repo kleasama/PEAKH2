@@ -1,0 +1,69 @@
+# H2-matrix: data, nested ID build, Gram recompression, product.
+- id: h2.options
+  is: tolerance, admissibility, sample, guard and tile parameters of 1 solver
+  doc: [tab:options]
+  src: [src/h2.hpp#Options]
+  val: {eps: 1.0e-4, eta: 2, nleaf: 50, id_factor: 20, guard: 1.0e-8, screen: 200, root_tile: 96}
+- id: h2.context
+  is: tree, lists, owner map, options and counters that all modules share
+  doc: [tab:source]
+  src: [src/h2.hpp#Context, src/h2_build.cpp#Context::Context]
+  uses: [kernel.interface, tree.lists, par.owner, h2.options, h2.stats]
+- id: h2.stats
+  is: phase times, message counters, entry, update and byte counts of 1 process
+  src: [src/h2.hpp#Stats]
+  uses: [par.stats]
+- id: h2.form
+  is: "nested bases U, V at home; near and coupling blocks at the block owner"
+  doc: [sec:h2form, eq:h2]
+  src: [src/h2.hpp#H2]
+  uses: [tree.lists, dense.mat, par.key]
+- id: h2.id
+  is: "nested ID, 1 level: group members form sample tiles, the home box does the row ID"
+  doc: [alg:id, eq:id-nested]
+  src: [src/h2_build.cpp#id_level]
+  uses: [tree.sample, dense.row_id, h2.context, par.exchange]
+  tests: [test.h2]
+  val: {tolerance: eps / 20, tile: 64}
+- id: h2.coupling
+  is: coupling block = matrix entries at row and column skeletons; only skeleton lists travel
+  doc: [eq:coupling]
+  src: [src/h2_build.cpp#build_h2]
+  uses: [h2.id]
+  tests: [test.h2]
+- id: h2.near
+  is: dense leaf block of each near pair, formed at its owner
+  doc: [sec:coupling]
+  src: [src/h2_build.cpp#build_h2]
+  uses: [h2.context]
+  tests: [test.h2]
+- id: h2.build
+  is: levels bottom-up by nested ID, then coupling and near blocks
+  doc: [alg:id]
+  src: [src/h2_build.cpp#build_h2]
+  uses: [h2.form, h2.id, h2.coupling, h2.near]
+  tests: [test.h2]
+- id: h2.gram
+  is: basis Grams bottom-up; far-field weights top-down
+  doc: [eq:weight, eq:basisgram]
+  src: [src/h2_build.cpp#recompress, src/h2_build.cpp#child_part]
+  uses: [h2.form, dense.gemm, par.exchange]
+  tests: [test.h2]
+- id: h2.truncate
+  is: orthonormal basis from the far-field Gram, cut at eps^2 times the largest eigenvalue
+  doc: [eq:trunc]
+  src: [src/h2_build.cpp#recompress]
+  uses: [h2.gram, dense.eig, dense.qr]
+  tests: [test.h2]
+- id: h2.recompress
+  is: "Gram recompression to eps: truncate all bases, project the coupling blocks"
+  doc: [alg:recompress, eq:recomp-error]
+  src: [src/h2_build.cpp#recompress]
+  uses: [h2.build, h2.truncate]
+  tests: [test.h2]
+- id: h2.apply
+  is: "H2 matrix-vector product: up, couple, down, near"
+  doc: [sec:apply]
+  src: [src/h2_build.cpp#h2_apply]
+  uses: [h2.form, par.exchange]
+  tests: [test.h2, test.bits]

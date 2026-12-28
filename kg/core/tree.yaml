@@ -1,0 +1,49 @@
+# Cluster tree, block lists, colours, samples.
+- id: tree.cluster
+  is: complete binary tree, rank-median split along the longest side; heap numbers
+  doc: [sec:split, eq:depth]
+  src: [src/tree.cpp#build_tree, src/tree.hpp#Tree]
+  tests: [test.tree]
+  val: {nleaf: 50}
+- id: tree.gap
+  is: optional cut at a coordinate gap in the middle 25 % (multi-sheet bodies)
+  doc: [eq:gap]
+  src: [src/tree.cpp#gap, src/tree.hpp#TreeOptions]
+  uses: [tree.cluster]
+  tests: [test.tree]
+- id: tree.admissible
+  is: "far pair: distance > 0 and maximum diameter <= eta x distance"
+  doc: [eq:adm]
+  src: [src/tree.cpp#admissible]
+  tests: [test.tree]
+  val: {eta: 2}
+- id: tree.lists
+  is: dual traversal gives near and far lists of each node; pairs join boxes of 1 level
+  doc: [alg:traverse, prop:cover, fig:lists]
+  src: [src/tree.cpp#traverse, src/tree.cpp#build_lists, src/tree.hpp#Lists]
+  uses: [tree.cluster, tree.admissible]
+  tests: [test.tree]
+- id: tree.ring
+  is: "distance-2 ring D2: not near, but with a common neighbour"
+  doc: [eq:ring]
+  src: [src/tree.hpp#ring]
+  uses: [tree.lists]
+  tests: [test.tree]
+- id: tree.top
+  is: coarsest level with a far pair; the elimination stops there
+  doc: [sec:root, tab:symbols]
+  src: [src/tree.hpp#top]
+  uses: [tree.lists]
+  tests: [test.tree]
+- id: tree.colour
+  is: greedy distance-2 colours in node order; boxes of 1 colour have disjoint write sets
+  doc: [sec:colouring, prop:disjoint]
+  src: [src/tree.cpp#colour_level]
+  uses: [tree.lists, tree.ring]
+  tests: [test.tree]
+- id: tree.sample
+  is: "far-field sample: half own far list, half ancestor lists; bit-reversed inside each cluster"
+  doc: [alg:sample, eq:bitrev]
+  src: [src/tree.cpp#far_sample, src/tree.cpp#sample_group, src/tree.cpp#bit_reversed]
+  uses: [tree.lists]
+  tests: [test.tree, test.h2]

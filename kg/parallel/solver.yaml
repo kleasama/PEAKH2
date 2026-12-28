@@ -1,0 +1,24 @@
+# Public class.
+- id: solver.facade
+  is: "Solver: build, factor, solve; each call is collective"
+  doc: [sec:use]
+  src: [src/solver.hpp#Solver, src/solver.cpp#Solver::factor]
+  uses: [h2.recompress, rss.factor, rss.solve, solver.vector]
+  tests: [test.accuracy, test.solver]
+- id: solver.vector
+  is: local vector rows = contiguous tree positions; scatter and gather change to DoF order
+  doc: [sec:use]
+  src: [src/solver.cpp#Solver::scatter, src/solver.cpp#Solver::gather, src/h2_build.cpp#Context::local_range]
+  uses: [conv.numbering, par.partition]
+- id: solver.residual
+  is: relative residual of the true matrix on a bit-reversed row sample
+  doc: [sec:use]
+  src: [src/solver.cpp#Solver::sampled_residual]
+  uses: [solver.vector, tree.sample]
+  tests: [test.solver]
+- id: solver.keep_h2
+  is: the LU consumes the H2 blocks; keep_h2 keeps a copy for products after the LU
+  doc: [tab:data, tab:options]
+  src: [src/solver.cpp#Solver::apply, src/h2.hpp#keep_h2]
+  uses: [h2.apply, rss.factor]
+  tests: [test.solver]

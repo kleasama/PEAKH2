@@ -1,0 +1,88 @@
+# Ownership, messages, rounds, threads.
+- id: par.owner
+  is: block (x, y) has 1 owner and 1 writer; home(x) = own(x, x)
+  doc: [eq:own, sec:ownership]
+  src: [src/comm.hpp#Owner, src/comm.cpp#Owner::own]
+  uses: [par.cut]
+  tests: [test.comm]
+- id: par.writer
+  is: in each compute step a block has at most 1 writer task, at its owner; no locks
+  doc: [prop:writer]
+  src: [src/rss.cpp#Rss::eliminate]
+  uses: [par.owner, tree.colour]
+  tests: [test.bits]
+- id: par.cut
+  is: cut level = min(depth, ceil(log2 P) + 2); above it the row group shares the blocks round robin
+  doc: [eq:cut, fig:owner]
+  src: [src/comm.cpp#Owner::group, src/comm.cpp#build_owner]
+  uses: [tree.cluster]
+  tests: [test.comm]
+- id: par.partition
+  is: contiguous runs of cut boxes with the smallest maximum near-field weight (bisection)
+  doc: [sec:ownership, tab:partition]
+  src: [src/comm.cpp#build_owner]
+  uses: [par.cut, tree.lists]
+  tests: [test.comm]
+- id: par.key
+  is: "64-bit block key: kind, row node, column node"
+  doc: [eq:key, tab:kinds]
+  src: [src/comm.hpp#Kind, src/comm.cpp#key, src/comm.hpp#BlockMap]
+  uses: [dense.mat]
+  tests: [test.comm]
+- id: par.exchange
+  is: "set of block copies: sorted, unique, 1 packed message per destination"
+  doc: [alg:exchange]
+  src: [src/comm.hpp#Exchange, src/comm.cpp#Exchange::run]
+  uses: [par.key, par.stats]
+  tests: [test.comm]
+- id: par.stats
+  is: counters of bytes, messages, rounds and wait time
+  src: [src/comm.hpp#CommStats]
+- id: par.share
+  is: skeleton sizes to all processes by element-wise maximum
+  doc: [tab:messages]
+  src: [src/comm.cpp#share_max]
+  tests: [test.comm]
+- id: par.wires
+  is: only skeletons, Grams, generators and panels travel, never dense products
+  doc: [tab:messages]
+  src: [src/rss.cpp#Rss::eliminate]
+  uses: [par.exchange, rss.generators]
+- id: par.round
+  is: "colour round: Gram, pivot, panel, update; an exchange before each of the last 3"
+  doc: [sec:round, fig:round]
+  src: [src/rss.cpp#Rss::eliminate]
+  uses: [par.owner, par.wires, rss.pivot, rss.panel, rss.update, rss.screen, dense.pfor]
+  tests: [test.bits, test.rss]
+- id: par.bits
+  is: "equal bits for any P and t: 1 writer, fixed order, no sum of rounded parts across processes"
+  doc: [prop:bits, tab:bits]
+  src: [src/rss.cpp#Rss::eliminate, src/root.cpp#RootLu::factor]
+  uses: [par.writer, par.partition, rss.order, dense.blas_threads]
+  tests: [test.bits]
+- id: par.hybrid
+  is: MPI calls from the main thread only (FUNNELED); OpenMP tasks inside each round
+  doc: [sec:threads]
+  src: [bench/run.cpp#MPI_THREAD_FUNNELED, src/dense.cpp#pfor]
+  uses: [dense.pfor, dense.blas_threads]
+- id: par.root_lu
+  is: right-looking LU of the root, column tiles in cyclic order over the processes
+  doc: [sec:root]
+  src: [src/root.hpp#RootLu, src/root.cpp#RootLu::factor, src/root.cpp#RootLu::solve]
+  uses: [dense.lu, par.stats]
+  tests: [test.root, test.bits]
+  val: {tile: 96}
+- id: par.approaches
+  is: "3 designs compared: subdomain RS-S, owner-computes rounds (chosen), task graph"
+  doc: [tab:approaches]
+  uses: [par.round]
+- id: par.cost
+  is: flops, words, messages and memory of the LU per box and in total
+  doc: [sec:cost, tab:flops, eq:time, eq:memory]
+  uses: [par.round]
+- id: par.model
+  is: "replay model: trace of 1 run, then task and message costs of the rounds for P processes"
+  doc: [sec:replay]
+  src: [bench/replay.cpp#replay, src/rss.hpp#trace_, src/h2.hpp#trace]
+  uses: [par.round, par.root_lu, par.cost]
+  tests: [test.rss]

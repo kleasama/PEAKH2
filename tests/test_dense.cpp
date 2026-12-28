@@ -1,0 +1,211 @@
+// Dense layer: products, factorisations, ID, byte account, parallel loop.
+#include <algorithm>
+#include <random>
+
+#include "check.hpp"
+#include "dense.hpp"
+
+extern "C" int openblas_get_num_threads() __attribute__((weak));
+using namespace ph2;
+
+namespace {
+Mat random(int m, int n, unsigned seed) {
+  std::mt19937 g(seed);
+  std::normal_distribution<double> d;
+  Mat a(m, n);
+  for (int j = 0; j < n; j++)
+    for (int i = 0; i < m; i++) a(i, j) = {d(g), d(g)};
+  return a;
+}
+double diff(Mat a, const Mat& b) {
+  if (a.rows() != b.rows() || a.cols() != b.cols()) return 1e300;
+  for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] -= b.data()[i];
+  return a.norm();
+}
+double off_unitary(const Mat& q) { return diff(mul(q, q, 'C'), Mat::identity(q.cols())); }
+// Singular values 10^(-j / 3), random bases.
+Mat decaying(int m, int n) {
+  Mat u, v, r;
+  const int k = std::min(m, n);
+  qr_thin(random(m, k, 1), u, r);
+  qr_thin(random(n, k, 2), v, r);
+  for (int j = 0; j < k; j++)
+    for (int i = 0; i < m; i++) u(i, j) *= std::pow(10, -j / 3.0);
+  return mul(u, v, 'N', 'C');
+}
+Mat rows(const Mat& a, const std::vector<int>& p) {
+  Mat b(int(p.size()), a.cols());
+  for (std::size_t i = 0; i < p.size(); i++) b.set(int(i), 0, a.block(p[i], 0, 1, a.cols()));
+  return b;
+}
+double sigma1(const Mat& a) {
+  std::vector<double> l;
+  Mat w;
+  herm_eig(mul(a, a, 'C'), l, w);
+  return std::sqrt(l.back());
+}
+}  // namespace
+
+TEST(gemm_against_the_triple_loop) {
+  const cplx alpha(0.3, -1.1), beta(-0.7, 0.2);
+  for (char ta : {'N', 'C'})
+    for (char tb : {'N', 'C'}) {
+      const Mat a = ta == 'N' ? random(5, 7, 1) : random(7, 5, 1), b = tb == 'N' ? random(7, 4, 2) : random(4, 7, 2);
+      Mat c = random(5, 4, 3), ref = c;
+      for (int i = 0; i < 5; i++)
+        for (int j = 0; j < 4; j++) {
+          cplx s = 0;
+          for (int k = 0; k < 7; k++)
+            s += (ta == 'N' ? a(i, k) : std::conj(a(k, i))) * (tb == 'N' ? b(k, j) : std::conj(b(j, k)));
+          ref(i, j) = alpha * s + beta * c(i, j);
+        }
+      gemm(ta, tb, alpha, a, b, beta, c);
+      CHECK_LE(diff(c, ref), 1e-13);
+    }
+}
+
+TEST(gemm_without_inner_dimension_scales_c) {
+  Mat c = random(3, 2, 4), ref = c;
+  for (std::int64_t i = 0; i < ref.size(); i++) ref.data()[i] *= cplx(0, 2);
+  gemm('N', 'N', 1.0, Mat(3, 0), Mat(0, 2), cplx(0, 2), c);
+  CHECK(diff(c, ref) == 0);
+  CHECK(mul(Mat(0, 3), Mat(3, 2)).cols() == 2);
+  CHECK_THROWS(mul(Mat(3, 2), Mat(3, 2)), std::logic_error);
+  CHECK_THROWS(gemm('C', 'N', 1.0, Mat(3, 2), Mat(3, 2), 0.0, c), std::logic_error);
+}
+
+TEST(block_operations_agree_with_the_block_product) {
+  const Mat a = random(4, 3, 1), b = random(4, 2, 2), c = random(3, 5, 3), d = random(2, 5, 4);
+  Mat s = mul(a, c);
+  s.add(0, 0, mul(b, d));
+  const Mat ab = hcat(a, b), cd = vcat(c, d);
+  CHECK_LE(diff(mul(ab, cd), s), 1e-13);
+  CHECK(diff(ab.block(1, 3, 3, 2), b.block(1, 0, 3, 2)) == 0);
+  CHECK_LE(diff(mul(cd, ab, 'C', 'C'), s.adjoint()), 1e-13);
+  CHECK(diff(hcat(Mat(4, 0), b), b) == 0 && diff(vcat(c, Mat(0, 5)), c) == 0);
+}
+
+TEST(byte_account_follows_the_live_matrices) {
+  const auto base = mem::current();
+  mem::reset_peak();
+  {
+    Mat a(10, 20), b = a, c = std::move(a);
+    CHECK(mem::current() - base == 2 * 200 * 16);
+    b = Mat(1, 1);
+    CHECK(mem::current() - base == 201 * 16);
+    CHECK(mem::peak() - base == 401 * 16);
+  }
+  CHECK(mem::current() == base);
+  mem::reset_peak();
+  CHECK(mem::peak() == base);
+}
+
+TEST(row_id_error_follows_the_tolerance) {
+  const Mat a = decaying(60, 40);
+  int last = 0;
+  for (double tol : {1e-2, 1e-5, 1e-8}) {
+    const RowId id = row_id(a, tol);
+    const int r = int(id.piv.size());
+    CHECK_LE(diff(mul(id.p, rows(a, id.piv)), a), 5 * tol);  // sigma_1 = 1
+    CHECK(r > last && r <= -3 * std::log10(tol) + 6);
+    CHECK(diff(rows(id.p, id.piv), Mat::identity(r)) == 0);
+    last = r;
+  }
+}
+
+TEST(row_id_finds_the_exact_rank) {
+  const Mat a = mul(random(30, 4, 1), random(4, 50, 2));
+  const RowId id = row_id(a, 1e-10);
+  CHECK(id.piv.size() == 4);
+  CHECK_LE(diff(mul(id.p, rows(a, id.piv)), a) / a.norm(), 1e-12);
+  CHECK(row_id(random(3, 9, 1), 0).piv.size() == 3);  // full row rank: p is a permutation
+  for (const Mat& z : {Mat(6, 5), Mat(6, 0)}) {
+    const RowId e = row_id(z, 1e-10);
+    CHECK(e.piv.empty() && e.p.rows() == 6 && e.p.cols() == 0);
+  }
+}
+
+TEST(hermitian_eigenvectors) {
+  const Mat x = random(25, 25, 5), a = mul(x, x, 'C');
+  std::vector<double> l;
+  Mat w;
+  herm_eig(a, l, w);
+  Mat wl = w;
+  for (int j = 0; j < 25; j++)
+    for (int i = 0; i < 25; i++) wl(i, j) *= l[j];
+  CHECK_LE(diff(mul(a, w), wl) / a.norm(), 1e-13);
+  CHECK_LE(off_unitary(w), 1e-12);
+  CHECK(std::is_sorted(l.begin(), l.end()));
+  herm_eig(Mat(0, 0), l, w);
+  CHECK(l.empty() && w.empty());
+}
+
+TEST(qr_and_complement) {
+  for (int n : {1, 6, 20}) {
+    const Mat a = random(20, n, 7);
+    Mat q, r;
+    qr_thin(a, q, r);
+    CHECK_LE(diff(mul(q, r), a) / a.norm(), 1e-14);
+    CHECK_LE(off_unitary(q), 1e-13);
+    double low = 0;
+    for (int j = 0; j < n; j++)
+      for (int i = j + 1; i < n; i++) low += std::abs(r(i, j));
+    CHECK(low == 0);
+    const Mat c = complement(q);
+    CHECK(c.cols() == 20 - n);
+    CHECK_LE(off_unitary(hcat(q, c)), 1e-13);
+  }
+  CHECK(diff(complement(Mat(5, 0)), Mat::identity(5)) == 0);
+}
+
+TEST(lu_factors_and_solutions) {
+  Mat a = random(30, 30, 8);
+  for (int i = 0; i < 30; i++) a(i, i) = 0;  // needs row exchanges
+  const Mat x = random(30, 3, 9);
+  Mat f = a, b = mul(a, x), e = a;
+  std::vector<int> p;
+  CHECK(lu(f, p));
+  lu_solve(f, p, b);
+  CHECK_LE(diff(b, x) / x.norm(), 1e-11);
+  lu_left_lower(f, p, e);  // L^-1 P A U^-1 = I
+  lu_right_upper(f, e);
+  CHECK_LE(diff(e, Mat::identity(30)), 1e-11);
+}
+
+TEST(lu_reports_a_zero_pivot) {
+  Mat a = random(6, 6, 1);
+  for (int i = 0; i < 6; i++) a(i, 3) = 0;
+  std::vector<int> p;
+  CHECK(!lu(a, p));
+  Mat e, b(0, 2), c(3, 0);
+  CHECK(lu(e, p) && p.empty());
+  lu_solve(e, p, b), lu_left_lower(e, p, b), lu_right_upper(e, c);  // empty systems are legal
+}
+
+TEST(norm2_against_the_eigenvalues) {
+  for (const Mat& a : {decaying(50, 30), random(40, 40, 3), random(80, 10, 4), random(1, 9, 5)}) {
+    const double s = sigma1(a), t = norm2(a);
+    CHECK_LE(t, s * (1 + 1e-12));
+    CHECK_LE(0.97 * s, t);
+  }
+  CHECK(norm2(Mat(4, 4)) == 0 && norm2(Mat(4, 0)) == 0);
+}
+
+TEST(pfor_runs_each_task_one_time_and_throws_after_the_loop) {
+  std::vector<int> n(1000, 0);
+  pfor(1000, [&](std::int64_t i) { n[i]++; });
+  CHECK(std::count(n.begin(), n.end(), 1) == 1000);
+  CHECK_THROWS(pfor(1000, [&](std::int64_t i) {
+    n[i]++;
+    if (i % 100 == 7) throw std::range_error("task");
+  }), std::range_error);
+  CHECK(std::count(n.begin(), n.end(), 2) == 1000);
+}
+
+TEST(blas_thread_control_is_linked) {
+  if (!openblas_get_num_threads) return;  // other BLAS
+  const int n = openblas_get_num_threads();
+  set_blas_threads(2);
+  CHECK(openblas_get_num_threads() == 2);
+  set_blas_threads(n);
+}

@@ -1,0 +1,28 @@
+# Matrix entry providers and test geometries.
+- id: kernel.interface
+  is: "abstract Kernel: size, 1 point per DoF, block(rows, cols); reentrant, any process gets any entry"
+  doc: [sec:use]
+  src: [src/kernel.hpp#Kernel]
+  uses: [dense.mat]
+- id: kernel.rwg
+  is: RWG block; 1 PEAKMOM call per triangle pair, then a signed scatter
+  doc: [sec:peakmom, eq:entry]
+  src: [src/kernel_rwg.cpp#RwgKernel::block]
+  uses: [kernel.interface, int.cfie, build.peakmom]
+  tests: [test.rwg, test.mie]
+- id: kernel.point
+  is: point kernel block for fast accuracy and scaling runs
+  doc: [sec:pointkernel]
+  src: [src/kernel_synth.cpp#PointKernel, src/kernel.hpp#PointKernel]
+  uses: [kernel.interface, int.nystrom]
+  tests: [test.point_kernel]
+- id: kernel.cloud
+  is: "point clouds: Fibonacci lattice on an ellipsoid; 2 parallel unit plates"
+  doc: [sec:pointkernel]
+  src: [src/kernel_synth.cpp#ellipsoid, src/kernel_synth.cpp#two_plates]
+  tests: [test.point_kernel]
+- id: kernel.mesh
+  is: "triangle meshes: icosphere (20 q^2 triangles) on an ellipsoid; flat plate"
+  doc: [tab:build]
+  src: [src/kernel_synth.cpp#icosphere, src/kernel_synth.cpp#plate]
+  tests: [test.mesh]

@@ -1,0 +1,83 @@
+# Test suites.  A suite is 1 MPI program; ctest runs it for several process and thread counts.
+- id: test.harness
+  is: "TEST and CHECK macros; all processes run each case; a fault on 1 process fails the program"
+  doc: [sec:tests]
+  src: [tests/check.hpp, tests/CMakeLists.txt#ph2_test, tests/unit.cmake, tests/solver.cmake]
+- id: test.reference
+  is: dense references and special matrices for the H2 and RS-S suites
+  src: [tests/solver_ref.hpp]
+  uses: [test.harness]
+- id: test.accuracy
+  is: error against dense LU <= 10 eps for eps = 1e-3, 1e-5, 1e-7
+  doc: [tab:tests, sec:accuracy]
+  src: [tests/test_solver.cpp#error_follows_the_tolerance, tests/test_rss.cpp#error_against_dense_lu]
+  uses: [test.harness, test.reference]
+- id: test.bits
+  is: solution on P processes and t threads has the bits of 1 process
+  doc: [tab:tests, sec:distributed, tab:distributed]
+  src: [tests/test_solver.cpp#same_bits_as_one_process, tests/test_h2.cpp#product_has_the_same_bits_as_on_one_process,
+        tests/test_root.cpp#same_bits_as_one_process]
+  uses: [test.harness]
+- id: test.dense
+  is: products, factorisations, ID, byte account and task loop against loops and residuals
+  doc: [tab:tests]
+  src: [tests/test_dense.cpp]
+  uses: [test.harness]
+- id: test.tree
+  is: split, admissibility, exact cover of all index pairs, ring, colours, samples
+  doc: [tab:tests]
+  src: [tests/test_tree.cpp]
+  uses: [test.harness]
+- id: test.comm
+  is: partition, owner map, keys and block exchange for 1 to 9 processes
+  doc: [tab:tests]
+  src: [tests/test_comm.cpp]
+  uses: [test.harness]
+- id: test.root
+  is: root LU against LAPACK for each tile size and process count; singular matrix
+  doc: [tab:tests]
+  src: [tests/test_root.cpp]
+  uses: [test.harness]
+- id: test.point_kernel
+  is: "point kernels: weights, normals, finite differences, potentials of a sphere"
+  doc: [tab:tests]
+  src: [tests/test_kernel.cpp#second_kind_entries_against_finite_differences,
+        tests/test_kernel.cpp#row_sums_against_the_potentials_of_a_sphere,
+        tests/test_kernel.cpp#normals_point_out_of_the_body]
+  uses: [test.harness]
+- id: test.mesh
+  is: "meshes: closed and oriented icosphere; plate area and boundary"
+  doc: [tab:tests]
+  src: [tests/test_kernel.cpp#icosphere_is_closed_and_oriented,
+        tests/test_kernel.cpp#plate_has_the_correct_area_and_boundary]
+  uses: [test.harness]
+- id: test.rwg
+  is: RWG entries against point moments; symmetry, loop currents, request independence, bad meshes
+  doc: [tab:tests]
+  src: [tests/test_kernel.cpp#rwg_entries_against_point_moments, tests/test_kernel.cpp#efie_is_symmetric,
+        tests/test_kernel.cpp#loop_currents_have_no_charge,
+        tests/test_kernel.cpp#block_entries_do_not_depend_on_the_request,
+        tests/test_kernel.cpp#rwg_rejects_an_edge_with_3_triangles]
+  uses: [test.harness]
+- id: test.mie
+  is: far field of a PEC sphere against the Mie series, dense LU and RS-S LU
+  doc: [tab:tests]
+  src: [tests/test_kernel.cpp#pec_sphere_against_the_mie_series,
+        tests/test_rss.cpp#cfie_sphere_against_the_mie_series]
+  uses: [test.harness, test.reference]
+- id: test.h2
+  is: H2 build, recompression and product, block by block against the dense matrix
+  doc: [tab:tests]
+  src: [tests/test_h2.cpp]
+  uses: [test.harness, test.reference]
+- id: test.rss
+  is: "RS-S LU: skeletons, guard, screen, trace, small systems, more processes than boxes"
+  doc: [tab:tests]
+  src: [tests/test_rss.cpp]
+  uses: [test.harness, test.reference]
+- id: test.solver
+  is: "facade: keep_h2, several right-hand sides, sampled residual, errors of wrong use"
+  doc: [tab:tests]
+  src: [tests/test_rss.cpp#keep_h2_allows_products_and_a_second_lu, tests/test_rss.cpp#right_hand_sides_are_independent,
+        tests/test_rss.cpp#sampled_residual_is_the_residual, tests/test_rss.cpp#errors]
+  uses: [test.harness, test.reference]

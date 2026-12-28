@@ -1,0 +1,1546 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage[margin=22mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\DisableLigatures[>,<,-]{encoding=T1,family=tt*}
+\usepackage{amsmath,amssymb,amsthm,booktabs,array,longtable}
+\usepackage{listings,xcolor,tikz,pgfplots,float}
+\usepackage[chapter]{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{etoolbox,needspace,multicol}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{calc,arrows.meta,positioning,fit}
+\tikzset{box/.style={draw,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  dep/.style={-{Latex[length=1.6mm]},semithick},lab/.style={font=\scriptsize\itshape,inner sep=1pt}}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,frame=single,
+  framerule=0.2pt,breaklines=true,xleftmargin=4pt,aboveskip=4pt,belowskip=4pt}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\ii}{\mathrm{i}}
+\newcommand{\vc}[1]{\mathbf{#1}}
+\newcommand{\nrm}{\hat{\vc n}}
+\newcommand{\Near}{\mathcal N}
+\newcommand{\Far}{\mathcal I}
+\newcommand{\Ring}{\mathcal D_2}
+\newcommand{\rr}{\mathrm r}
+\newcommand{\cc}{\mathrm c}
+\newcommand{\Up}{\hat U^{\perp}}
+\newcommand{\Vp}{\hat V^{\perp}}
+\newcommand{\Ups}{\hat U^{\perp*}}
+\newcommand{\norm}[1]{\lVert #1\rVert}
+\DeclareMathOperator{\diam}{diam}
+\DeclareMathOperator{\dist}{dist}
+\DeclareMathOperator{\adm}{adm}
+\DeclareMathOperator{\tr}{tr}
+\DeclareMathOperator{\own}{own}
+\DeclareMathOperator{\home}{home}
+\DeclareMathOperator{\cond}{cond}
+\DeclareMathOperator{\range}{range}
+\newtheorem{prop}{Proposition}[chapter]
+\makeatletter
+\providecommand{\theHalgorithm}{\thechapter.\arabic{algorithm}}
+\newcommand{\theHALG@line}{\thealgorithm.\arabic{ALG@line}}
+% A chapter starts a new page only if less than 40 % of the page is left.
+\patchcmd{\chapter}{\if@openright\cleardoublepage\else\clearpage\fi}{\par\vskip 22pt\Needspace{0.4\textheight}}{}{\errmessage{chapter patch failed}}
+\patchcmd{\chapter}{\thispagestyle{plain}}{}{}{}
+\def\@makechapterhead#1{{\raggedright\normalfont\huge\bfseries\thechapter\quad#1\par}\nobreak\vskip 12pt}
+\def\@makeschapterhead#1{{\raggedright\normalfont\huge\bfseries#1\par}\nobreak\vskip 12pt}
+\makeatother
+\setlength{\parskip}{3pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\arraystretch}{1.12}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.8}
+\algrenewcommand\algorithmicindent{1.1em}
+\algrenewcommand{\algorithmiccomment}[1]{\hfill{\footnotesize\itshape #1}}
+
+\begin{document}
+\begin{center}
+{\LARGE\bfseries PEAKH2 0.1}\\[4pt]
+{\large Parallel direct solver for electromagnetic surface integral equations}\\[2pt]
+{\large $\mathcal H^2$-matrix, nested ID, RS-S LU; MPI and OpenMP}
+\end{center}
+\makeatletter
+\section*{Contents}
+{\footnotesize\setlength{\parskip}{0pt}\setlength{\columnsep}{9mm}\begin{multicols}{2}\@starttoc{toc}\end{multicols}}
+\makeatother
+
+%======================================================================================
+\chapter{Purpose and conventions}
+\label{ch:conventions}
+\section{Purpose}
+\label{sec:purpose}
+PEAKH2 solves $Ax=b$ for the dense matrix $A\in\mathbb C^{N\times N}$ of a surface integral equation.
+$A$ is complex and not symmetric. Each entry of $A$ is computable from the geometry alone.
+The solver has 3 phases: build, factor, solve (Figure~\ref{fig:pipeline}). One factorisation serves many right-hand sides.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=5mm]
+\node[box,text width=24mm] (t) {cluster tree, lists\\ Chapter~\ref{ch:tree}};
+\node[box,text width=24mm,right=of t] (h) {nested ID, couplings, near blocks\\ Chapter~\ref{ch:h2}};
+\node[box,text width=24mm,right=of h] (g) {Gram recompression\\ Section~\ref{sec:recompress}};
+\node[box,text width=26mm,right=of g] (r) {RS-S LU: level, colour, box\\ Chapter~\ref{ch:rss}};
+\node[box,text width=20mm,right=of r] (o) {root LU, solve\\ Section~\ref{sec:solve}};
+\node[box,text width=24mm,above=6mm of h] (k) {entries $A_{ij}$\\ Chapter~\ref{ch:integral}};
+\draw[dep] (t)--(h);\draw[dep] (h)--(g);\draw[dep] (g)--(r);\draw[dep] (r)--(o);\draw[dep] (k)--(h);
+\node[lab,below=1mm of h] {build};\node[lab,below=1mm of r] {factor};\node[lab,below=1mm of o] {solve};
+\end{tikzpicture}
+\caption{Phases of the solver.}
+\label{fig:pipeline}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Properties and the place of their derivation.}\label{tab:properties}
+\begin{tabular}{@{}L{60mm}L{44mm}L{46mm}@{}}
+\toprule
+property & condition & derivation\\
+\midrule
+backward error of order $\varepsilon\norm{A}_2$ & Section~\ref{sec:error} & \eqref{eq:recomp-error}, \eqref{eq:backward}\\
+equal bits for any number of processes and threads & 1 CPU type, 1 BLAS thread & Section~\ref{sec:bits}\\
+1 owner and 1 writer for each block & none & Proposition~\ref{prop:writer}\\
+sum of stored blocks independent of $P$ & none & \eqref{eq:memory}\\
+$O(N)$ time and memory & bounded ranks & \eqref{eq:flops-total}, \eqref{eq:memory}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conventions}
+\label{sec:conventions}
+\begin{table}[H]
+\centering
+\caption{Conventions.}\label{tab:conventions}
+\begin{tabular}{@{}lL{122mm}@{}}
+\toprule
+item & rule\\
+\midrule
+time factor & $e^{-\ii\omega t}$; outgoing wave $e^{+\ii\kappa R}$; loss: $\operatorname{Im}\kappa>0$\\
+adjoint & $M^*$ is the conjugate transpose. $H$ always is a panel, not an adjoint\\
+norms & $\norm{\cdot}_2$ spectral norm, $\norm{\cdot}_F$ Frobenius norm\\
+box & a node of the cluster tree and its set of DoFs (degrees of freedom)\\
+numbers & heap numbers: root 1, children $2X$ and $2X+1$, parent $X^+=\lfloor X/2\rfloor$. Level $\ell$: nodes $2^\ell$ to $2^{\ell+1}-1$\\
+order & tree order: the DoFs of a box are a contiguous range. All blocks use tree order; \code{Tree::perm} maps to the DoF number\\
+blocks & $M_{XY}$: rows of box $X$, columns of box $Y$; column-major storage\\
+rows, columns & superscript $U$ or $\rr$: row side; $V$ or $\cc$: column side\\
+$R$, $S$ & as an index: redundant part and skeleton part of a box\\
+units & SI. $x$ in A/m, scaled entries in m$^2$ (Section~\ref{sec:scaling})\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Symbols}
+\label{sec:symbols}
+\begin{longtable}{@{}L{30mm}L{84mm}L{38mm}@{}}
+\caption{Symbols.}\label{tab:symbols}\\
+\toprule
+symbol & meaning (code) & size\\
+\midrule
+\endfirsthead
+\toprule
+symbol & meaning (code) & size\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+$A$, $A_{\mathcal H^2}$ & matrix, its $\mathcal H^2$ approximation & $N\times N$\\
+$\kappa$, $\zeta$, $g$ & wave number (\code{k}), wave impedance, Green function & rad/m, $\Omega$, 1/m\\
+$\mathcal S$, $\vc f_n$, $\alpha$ & surface, RWG function, CFIE weight & \\
+$X,Y,B,M$ & boxes; $B$: pivot box; $M$: box of $\Ring(B)$ & index sets\\
+$X^+$; $X_1,X_2$ & parent; children of $X$ & \\
+$L$, $\ell_\text{top}$, $\ell_\text{cut}$ & leaf level, coarsest level with a far pair (\code{top}), cut level (\code{cut}) & integers\\
+$n_\text{leaf}$, $\eta$, $\gamma$ & leaf size, admissibility parameter, gap option & scalars\\
+$\Near,\Far,\Ring$ & neighbours, interaction list, 2-hop ring (\code{near}, \code{far}, \code{ring}) & lists of boxes\\
+$\nu_B$, $\delta_B$ & $|\Near(B)|-1$, $|\Ring(B)|$ & integers\\
+$U_X$, $V_X$ & row and column basis & $|X|\times k^U_X$, $|X|\times k^V_X$\\
+$E_X$, $F_X$ & row and column transfer matrix of $X$ to $X^+$ & $k^U_X\times k^U_{X^+}$, $k^V_X\times k^V_{X^+}$\\
+$C_{XY}$ & coupling block (\code{coup}) & $k^U_X\times k^V_Y$\\
+$\hat X$, $\check X$ & row and column skeleton (\code{su}, \code{sv}) & $k^U_X$, $k^V_X$ indices\\
+$\mathcal C_X$, $J_X$, $\Xi_X$ & candidates, far-field sample, interpolation matrix & $c$, $m$; $c\times k$\\
+$\Theta_X$, $Z_X$, $\Gamma_X$ & basis Gram, weight, basis change (\code{gram}, \code{weight}, \code{red}) & $k\times k$; $\Gamma$: $k'\times k$\\
+$\varepsilon$, $\varepsilon_\text{ID}$ & tolerance (\code{eps}), ID tolerance $\varepsilon/20$ & scalars\\
+$s$, $\tau$, $\theta$ & scale $\max_X\norm{A_{XX}}_2$ (leaves), $\varepsilon s$, screen factor (\code{screen}) & scalars\\
+$n_X$, $k_X$, $r_X$ & active size, skeleton size, redundant size $n_X-k_X$ & integers\\
+$A_{XY}$, $\Phi_{XY}$ & near block, fill block in active coordinates & $n_X\times n_Y$\\
+$\tilde U_B$, $\tilde V_B$ & bases in active coordinates (\code{ub_}, \code{vb_}) & $n_B\times k^U_B$, $n_B\times k^V_B$\\
+$\hat U_B$, $\hat V_B$ & skeleton bases (\code{us}, \code{vs}) & $n_B\times k_B$\\
+$\Up_B$, $\Vp_B$ & redundant bases & $n_B\times r_B$\\
+$\Psi^\rr_B$, $\Psi^\cc_B$ & fill Grams & $n_B\times n_B$\\
+$T^\rr_B$, $T^\cc_B$ & scaled redundant bases (\code{tr}, \code{tc}) & $r_B\times n_B$, $n_B\times r_B$\\
+$G_{SB}$, $H_{BS}$ & skeleton panels of the pivot box (\code{gs}, \code{hs}) & $k_B\times r_B$, $r_B\times k_B$\\
+$G_{XB}$, $H_{BY}$ & panels (\code{Level::g}, \code{Level::h}) & $n_X\times r_B$, $r_B\times n_Y$\\
+$P$, $t$, $p$ & processes, threads of a process, process number & integers\\
+$[a_X,b_X]$, $g_X$ & group of $X$: first and last process, $b_X-a_X+1$ & integers\\
+$n_0$, $w$ & root size, root tile width (\code{root_tile}) & integers\\
+\end{longtable}
+
+\section{Options}
+\label{sec:options}
+\begin{table}[H]
+\centering
+\caption{Options (\code{struct Options}, \code{src/h2.hpp}).}\label{tab:options}
+\begin{tabular}{@{}llL{84mm}l@{}}
+\toprule
+name & default & meaning & use\\
+\midrule
+\code{eps} & $10^{-4}$ & tolerance $\varepsilon$ & all\\
+\code{eta} & 2 & admissibility $\eta$ & \eqref{eq:adm}\\
+\code{nleaf} & 50 & largest leaf size & \eqref{eq:depth}\\
+\code{id_factor} & 20 & $\varepsilon/\varepsilon_\text{ID}$ & \eqref{eq:rank}\\
+\code{sample} & 1 & factor of the far-field sample size & \eqref{eq:samplesize}\\
+\code{gap} & 0 & gap split $\gamma$; 0: rank-median split & \eqref{eq:gap}\\
+\code{guard} & $10^{-8}$ & smallest pivot ratio of $A_{RR}$ & \eqref{eq:guard}\\
+\code{screen} & 200 & $\theta$: skip small Schur updates; 0: keep all & \eqref{eq:screen}\\
+\code{root_tile} & 96 & width of a root column tile & Section~\ref{sec:root}\\
+\code{keep_h2} & false & keep near and coupling blocks for products after the LU & Table~\ref{tab:data}\\
+\code{trace} & false & record the Schur updates for the replay model & Section~\ref{sec:replay}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================================
+\chapter{Integral equations and discretisation}
+\label{ch:integral}
+\section{Fields of a surface current}
+\label{sec:fields}
+Body: perfect electric conductor (PEC) with surface $\mathcal S$, unit normal $\nrm$ to the exterior, exterior medium $(\kappa,\zeta)$. The unknown is the surface current $\vc J$. With $R=|\vc r-\vc r'|$:
+\begin{equation}
+g(\vc r,\vc r')=\frac{e^{\ii\kappa R}}{4\pi R}.
+\label{eq:green}
+\end{equation}
+Continuity gives the charge density $\rho=\nabla'\!\cdot\vc J/(\ii\omega)$. The potentials are $\mu\int g\vc J$ and $\epsilon^{-1}\int g\rho$. Then $\vc E^s=\ii\omega\mu\int g\vc J-\nabla\epsilon^{-1}\int g\rho$. Use $\omega\mu=\kappa\zeta$ and $1/(\omega\epsilon)=\zeta/\kappa$:
+\begin{align}
+\vc E^s&=-\zeta\,\mathcal L\vc J, &
+\mathcal L\vc J&=-\ii\kappa\Big[\int_{\mathcal S}g\,\vc J\dd S'+\frac1{\kappa^2}\nabla\!\int_{\mathcal S}g\,\nabla'\!\cdot\vc J\dd S'\Big],
+\label{eq:L}\\
+\vc H^s&=\mathcal K\vc J, &
+\mathcal K\vc J&=\nabla\times\!\int_{\mathcal S}g\,\vc J\dd S'=\int_{\mathcal S}\nabla g\times\vc J\dd S'.
+\label{eq:K}
+\end{align}
+At $\mathcal S$ the exterior limit of $\mathcal K$ has a jump: $\mathcal K^+\vc J=\mathcal K\vc J-\frac12\nrm\times\vc J$. Here and below $\mathcal K$ is the principal value.
+
+\section{EFIE, MFIE, CFIE}
+\label{sec:efie}
+The PEC conditions are $\nrm\times(\vc E^{inc}+\vc E^s)=0$ and $\nrm\times(\vc H^{inc}+\vc H^{s})=\vc J$. Put in \eqref{eq:L}, \eqref{eq:K} and the jump, with $\nrm\times(\nrm\times\vc J)=-\vc J$:
+\begin{align}
+\text{EFIE:}\quad&\zeta(\mathcal L\vc J)_{\tan}=\vc E^{inc}_{\tan},\label{eq:efie}\\
+\text{MFIE:}\quad&\tfrac12\vc J-\nrm\times\mathcal K\vc J=\nrm\times\vc H^{inc},\label{eq:mfie}\\
+\text{CFIE:}\quad&\alpha\,\text{EFIE}+(1-\alpha)\,\zeta\,\text{MFIE},\qquad 0<\alpha<1.\label{eq:cfie}
+\end{align}
+\begin{table}[H]
+\centering
+\caption{Use of the equations \cite{adrian2021}.}\label{tab:equations}
+\begin{tabular}{@{}lllL{72mm}@{}}
+\toprule
+equation & $\alpha$ & surface & condition\\
+\midrule
+EFIE & 1 & open or closed & condition number grows as $\kappa^{-2}$ and as $h^{-2}$ ($h$: edge length); interior resonances on closed bodies\\
+MFIE & 0 & closed & second kind; interior resonances\\
+CFIE & $0.5$ & closed & no interior resonance; default choice for closed bodies\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Galerkin form with RWG functions}
+\label{sec:rwg}
+Edge $n$ joins the triangles $T_n^\pm$ with areas $a_n^\pm$. $l_n$ is the edge length. $\vc p_n^\pm$ is the vertex opposite the edge.
+\begin{equation}
+\vc f_n(\vc r)=\pm\frac{l_n}{2a_n^\pm}(\vc r-\vc p_n^\pm),\qquad \nabla\!\cdot\vc f_n=\pm\frac{l_n}{a_n^\pm},\qquad \vc r\in T_n^\pm .
+\label{eq:rwg}
+\end{equation}
+The component of $\vc f_n$ normal to the edge is 1 on both sides. A boundary edge has no unknown. Set $\vc J=\sum_nx_n\vc f_n$ and test with $\vc f_m$, $\langle\vc a,\vc b\rangle=\int_{\mathcal S}\vc a\cdot\vc b\dd S$.
+
+\paragraph{EFIE block.}
+Apply the divergence theorem to $\langle\vc f_m,\nabla\psi\rangle$ on $T_m^+$ and $T_m^-$. The 2 line integrals over the common edge cancel, because the normal component is continuous. On the other edges it is 0. So $\langle\vc f_m,\nabla\psi\rangle=-\int(\nabla\!\cdot\vc f_m)\psi$, and \eqref{eq:L} gives
+\begin{equation}
+Z^{\mathcal L}_{mn}=\langle\vc f_m,\mathcal L\vc f_n\rangle=-\ii\kappa\iint g\Big[\vc f_m\!\cdot\vc f_n-\frac1{\kappa^2}(\nabla\!\cdot\vc f_m)(\nabla'\!\cdot\vc f_n)\Big]\dd S'\dd S .
+\label{eq:zl}
+\end{equation}
+\paragraph{MFIE block.}
+Use $\vc a\cdot(\nrm\times\vc v)=-(\nrm\times\vc a)\cdot\vc v$ in \eqref{eq:mfie}:
+\begin{equation}
+Z^{\mathcal M}_{mn}=\tfrac12\langle\vc f_m,\vc f_n\rangle+\langle\nrm\times\vc f_m,\mathcal K\vc f_n\rangle .
+\label{eq:znk}
+\end{equation}
+
+\section{Row scaling}
+\label{sec:scaling}
+Divide each row of \eqref{eq:cfie} by $\zeta$. The solution $x$ does not change. The system is
+\begin{equation}
+A_{mn}=\alpha Z^{\mathcal L}_{mn}+(1-\alpha)Z^{\mathcal M}_{mn},\qquad
+b_m=\frac\alpha\zeta\langle\vc f_m,\vc E^{inc}\rangle+(1-\alpha)\langle\vc f_m,\nrm\times\vc H^{inc}\rangle .
+\label{eq:system}
+\end{equation}
+$\vc f_n$ has no unit, so both terms of $A_{mn}$ have the unit m$^2$. One absolute threshold $\tau$ (Section~\ref{sec:extension}) then is correct for both. For $\alpha=0$ the code gives \eqref{eq:mfie} without the factor $\zeta$; for $\alpha=1$ it gives \eqref{eq:efie}$/\zeta$.
+\paragraph{Plane wave.}
+$\vc E^{inc}=\hat{\vc e}\,e^{\ii\kappa\hat{\vc d}\cdot\vc r}$ and $\zeta\vc H^{inc}=\hat{\vc d}\times\vc E^{inc}$ in \eqref{eq:system}:
+\begin{equation}
+b_m=\frac1\zeta\Big[\alpha\langle\vc f_m,\vc E^{inc}\rangle-(1-\alpha)\langle\nrm\times\vc f_m,\hat{\vc d}\times\vc E^{inc}\rangle\Big].
+\label{eq:planewave}
+\end{equation}
+\code{RwgKernel::plane_wave} uses $\zeta=376.730313668\ \Omega$ (vacuum).
+
+\section{Entries from PEAKMOM}
+\label{sec:peakmom}
+PEAKMOM gives, for 1 ordered triangle pair $(T,T')$, the $3\times3$ blocks of the local half functions $\vc f_a=\frac{l_a}{2a_T}(\vc r-\vc p_a)$, without signs. DoF $m$ is the pair of uses $(T_h,a_h,\sigma_h)$, $h=1,2$, $\sigma_1=1$, $\sigma_2=-1$. Equations \eqref{eq:zl} to \eqref{eq:system} give
+\begin{equation}
+A_{mn}=\sum_{h=1}^{2}\sum_{h'=1}^{2}\sigma_h\sigma_{h'}\Big[\alpha\,z^{L}+(1-\alpha)\big(z^{nK}+\tfrac12\,i_4^{nK}\big)\Big]_{a_h,\,a_{h'}}(T_h,T'_{h'}).
+\label{eq:entry}
+\end{equation}
+\begin{table}[H]
+\centering
+\caption{Moments of \code{peakmom_eval_tested_pair} (order 0; entry contract $10^{-6}$ of the block maximum).}\label{tab:moments}
+\begin{tabular}{@{}lllL{70mm}@{}}
+\toprule
+output & operator bit & quantity & note\\
+\midrule
+\code{zl} & \code{PEAKMOM_OP_L} & \eqref{eq:zl} & the line term is dropped; it cancels in \eqref{eq:entry}\\
+\code{znk} & \code{PEAKMOM_OP_NK} & $\langle\nrm\times\vc f_a,\mathcal K\vc f_b\rangle$ & principal value\\
+\code{i4nk} & \code{PEAKMOM_OP_NK} & $\langle\vc f_a,\vc f_b\rangle$ & 0 if $T\ne T'$\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \code{RwgKernel::block} sorts the uses by triangle. It makes 1 call for each triangle pair and adds the block with signs.
+\item A compact set of $n$ DoFs of a closed mesh has about $2n/3$ triangles. A block $|I|\times|J|$ then needs about $\frac49|I||J|$ calls.
+\item The order of the 4 terms of \eqref{eq:entry} depends on the triangle numbers only. So an entry has equal bits in each block that contains it.
+\item The point of a DoF for the cluster tree is the midpoint of its edge.
+\end{itemize}
+
+\section{Point kernels}
+\label{sec:pointkernel}
+Tests and benchmarks use matrices of point collocation. $\vc x_i$: points, $\nrm_j$: normals, $q$: weight ($4\pi/N$ on an ellipsoid), $R_{ij}=|\vc x_i-\vc x_j|$. The second-kind operator is $\frac12+\mathcal D-\ii\kappa\mathcal V$ (double and single layer). With $\partial_{n'}g=(\ii\kappa-1/R)\,g\,\partial_{n'}R$:
+\begin{equation}
+A_{ii}=\tfrac12,\qquad
+A_{ij}=q\,g(R_{ij})\Big[\Big(\ii\kappa-\frac1{R_{ij}}\Big)\frac{(\vc x_j-\vc x_i)\cdot\nrm_j}{R_{ij}}-\ii\kappa\Big],\quad i\ne j .
+\label{eq:second}
+\end{equation}
+On a sphere $(\vc x_j-\vc x_i)\cdot\nrm_j=R_{ij}^2/2$, and \eqref{eq:second} is symmetric. Therefore the tests use the ellipsoid with semi-axes 1, 0.6, 0.35\,m. The first-kind matrix is
+\begin{equation}
+A_{ij}=q\,g(R_{ij}),\qquad A_{ii}=\frac{q}{4\pi\cdot0.3\sqrt q} .
+\label{eq:first}
+\end{equation}
+
+%======================================================================================
+\chapter{Cluster tree and lists}
+\label{ch:tree}
+\section{Rank-median split}
+\label{sec:split}
+Each box $X$ has the tight axis-parallel bounding box $\mathcal B_X$ of its points. Sort the DoFs of $X$ along the longest side of $\mathcal B_X$. The key is (coordinate, DoF number): a strict total order, so the tree is unique. The first $\lfloor|X|/2\rfloor$ DoFs are $X_1$, the others are $X_2$. The leaf level is
+\begin{equation}
+L=\min\{\ell\ge0:\ \lceil N/2^\ell\rceil\le n_\text{leaf}\}.
+\label{eq:depth}
+\end{equation}
+\begin{prop}\label{prop:sizes}
+With the rank-median split each box of level $\ell$ has
+\begin{equation}
+\lfloor N/2^\ell\rfloor\le|X|\le\lceil N/2^\ell\rceil .
+\label{eq:sizes}
+\end{equation}
+\end{prop}
+\begin{proof}
+Induction over $\ell$; the root has $N$ DoFs. Let $a=N/2^\ell$ and $\lfloor a\rfloor\le|X|\le\lceil a\rceil$. Then $|X|\ge2\lfloor a/2\rfloor$ and $|X|\le2\lceil a/2\rceil$. So $\lfloor a/2\rfloor\le\lfloor|X|/2\rfloor\le\lceil|X|/2\rceil\le\lceil a/2\rceil$.
+\end{proof}
+By \eqref{eq:depth} and \eqref{eq:sizes} no leaf is larger than $n_\text{leaf}$, and
+\begin{equation}
+2^L<2N/n_\text{leaf}.
+\label{eq:leaves}
+\end{equation}
+\paragraph{Gap split.}
+Option $\gamma>0$ is for bodies with close sheets. Let $c_0\le\dots\le c_{n-1}$ be the sorted coordinates and $\Delta$ the longest side. The cut $j$ is
+\begin{equation}
+j=\operatorname*{arg\,max}_{3n/8\le j\le5n/8}(c_j-c_{j-1})\quad\text{if this maximum is larger than }\gamma\Delta;\qquad\text{else } j=\lfloor n/2\rfloor .
+\label{eq:gap}
+\end{equation}
+$L$ does not change. A child has up to $5n/8$ DoFs, so a leaf can be larger than $n_\text{leaf}$ by a factor of up to $(5/4)^L$.
+
+\section{Admissibility and dual tree traversal}
+\label{sec:adm}
+\begin{equation}
+\adm(X,Y)\iff \dist(\mathcal B_X,\mathcal B_Y)>0\ \text{ and }\ \max(\diam\mathcal B_X,\diam\mathcal B_Y)\le\eta\,\dist(\mathcal B_X,\mathcal B_Y).
+\label{eq:adm}
+\end{equation}
+\begin{algorithm}[H]
+\caption{Dual tree traversal (\code{build_lists}); start: \textsc{Traverse}(root, root)}\label{alg:traverse}
+\begin{algorithmic}[1]
+\Procedure{Traverse}{$X,Y$}
+\If{$\adm(X,Y)$} add $Y$ to $\Far(X)$; \Return \EndIf
+\State add $Y$ to $\Near(X)$
+\If{$X$ is not a leaf} \textsc{Traverse}($X_a,Y_b$) for $a,b\in\{1,2\}$ \EndIf
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+Each pair joins boxes of 1 level. $X\in\Near(X)$, because $\dist=0$. Both lists are symmetric, because \eqref{eq:adm} is symmetric. The 2-hop ring is
+\begin{equation}
+\Ring(X)=\Big(\bigcup_{B\in\Near(X)}\Near(B)\Big)\setminus\Near(X).
+\label{eq:ring}
+\end{equation}
+$\Near$ defines the neighbour graph of a level. $\Ring(X)$ is the set of boxes at graph distance 2 (Figure~\ref{fig:lists}).
+
+\begin{prop}\label{prop:cover}
+Each index pair $(i,j)$ is in exactly 1 far block or 1 leaf near block.
+\end{prop}
+\begin{proof}
+The root pair covers all index pairs 1 time. Line 4 of Algorithm~\ref{alg:traverse} replaces a pair by 4 pairs that cover it 1 time. The recursion stops at far pairs and at leaf pairs.
+\end{proof}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.42]
+\fill[orange!18] (1,1) rectangle (6,6);
+\fill[blue!18] (2,2) rectangle (5,5);
+\fill[blue!55] (3,3) rectangle (4,4);
+\draw[gray] (0,0) grid (7,7);
+\node at (3.5,3.5) {\color{white}\small $B$};
+\node[font=\scriptsize] at (2.5,4.5) {$X$};
+\node[font=\scriptsize] at (4.5,2.5) {$Y$};
+\node[font=\scriptsize] at (1.5,1.5) {$M$};
+\node[anchor=west,font=\footnotesize] at (8,5.5) {$\blacksquare$ dark: pivot box $B$};
+\node[anchor=west,font=\footnotesize] at (8,4.3) {blue: $\Near(B)$. All pairs $(X,Y)$ in it get a Schur update};
+\node[anchor=west,font=\footnotesize] at (8,3.1) {orange: $\Ring(B)$. The fill blocks $(B,M)$, $(M,B)$ are projected};
+\node[anchor=west,font=\footnotesize] at (8,1.9) {here $Y\in\Ring(X)$: the update of $(X,Y)$ goes to a fill block};
+\end{tikzpicture}
+\caption{Lists of a box on a flat patch with 1 layer of neighbours.}
+\label{fig:lists}
+\end{figure}
+
+\section{Closure}
+\label{sec:closure}
+The LU makes updates for all pairs $(X,Y)$ with $X,Y\in\Near(B)$ (Chapter~\ref{ch:rss}). The solver needs a place for each update on this level and on all coarser levels.
+
+Algorithm~\ref{alg:traverse} visits a pair below the root only from the near pair of its parents. So
+\begin{equation}
+Y\in\Near(X)\cup\Far(X)\ \Longrightarrow\ Y^+\in\Near(X^+).
+\label{eq:up}
+\end{equation}
+\begin{prop}[closure]\label{prop:closure}
+Let $X,Y\in\Near(B)$. Then
+\begin{equation}
+Y\in\Near(X)\cup\Ring(X)\qquad\text{and}\qquad Y^+\in\Near(X^+)\cup\Ring(X^+).
+\label{eq:closure}
+\end{equation}
+\end{prop}
+\begin{proof}
+By symmetry $B\in\Near(X)$ and $B\in\Near(Y)$. So the graph distance of $X$ and $Y$ is at most 2: the first part. By \eqref{eq:up} $B^+\in\Near(X^+)$ and $B^+\in\Near(Y^+)$. Apply the first part to $X^+,Y^+,B^+$.
+\end{proof}
+Consequences:
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item The LU needs 2 block sets on each level: near blocks ($Y\in\Near(X)$) and fill blocks ($Y\in\Ring(X)$).
+\item A fill block can go to a parent near block or to a parent fill block. Both occur.
+\item If $Y^+\in\Ring(X^+)$, then by \eqref{eq:up} $Y\notin\Far(X)$: no coupling block goes to a parent fill block.
+\end{itemize}
+
+\section{Colouring}
+\label{sec:colouring}
+The elimination of $B$ (Section~\ref{sec:schur}) reads and writes only the blocks
+\begin{equation}
+\mathcal W(B)=\{(X,Y):X,Y\in\Near(B)\}\ \cup\ \{(B,M),(M,B):M\in\Ring(B)\}.
+\label{eq:writeset}
+\end{equation}
+\code{colour_level} visits the boxes of a level in node order. Each box gets the smallest colour that no box of $\Near(B)\cup\Ring(B)$ has. So 2 boxes of 1 colour have graph distance above 2.
+\begin{prop}\label{prop:disjoint}
+If $B\ne B'$ have the same colour, then $\mathcal W(B)\cap\mathcal W(B')=\emptyset$.
+\end{prop}
+\begin{proof}
+Distance above 2 means
+\begin{equation}
+\Near(B)\cap\Near(B')=\emptyset .
+\label{eq:disjoint}
+\end{equation}
+(a)~Pairs in $\Near(B)^2$ and $\Near(B')^2$ differ by \eqref{eq:disjoint}.
+(b)~$(B,M)\in\Near(B')^2$ needs $B\in\Near(B')$: excluded. The same for $(M,B)$.
+(c)~$(B,M)=(M',B')$ needs $B'=M\in\Ring(B)$: excluded. $(B,M)=(B',M')$ needs $B=B'$: excluded.
+\end{proof}
+So the boxes of a colour commute exactly. They run at the same time without locks. The result does not depend on their order.
+
+The number of colours is at least $D+1$ and at most $D^2+1$, $D=\max_B\nu_B$ \cite{gebremedhin2005}. Table~\ref{tab:lists} gives list sizes.
+\begin{table}[H]
+\centering
+\caption{Mean list sizes and colours. Ellipsoid (1, 0.6, 0.35\,m), $N=4000$, $n_\text{leaf}=50$, $L=7$.}\label{tab:lists}
+\begin{tabular}{@{}rrrrrrrrrrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{$\eta=1$} & \multicolumn{4}{c}{$\eta=2$} & \multicolumn{4}{c}{$\eta=3$}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(l){10-13}
+level & $|\Near|$ & $|\Far|$ & $|\Ring|$ & col. & $|\Near|$ & $|\Far|$ & $|\Ring|$ & col. & $|\Near|$ & $|\Far|$ & $|\Ring|$ & col.\\
+\midrule
+3 & 7.0 & 1.0 & 1.0 & 8 & 7.0 & 1.0 & 1.0 & 8 & 5.0 & 3.0 & 2.0 & 6\\
+4 & 14.0 & 0.0 & 2.0 & 16 & 10.0 & 4.0 & 4.0 & 12 & 10.0 & 0.0 & 4.0 & 12\\
+5 & 24.0 & 4.0 & 8.0 & 32 & 13.5 & 6.5 & 13.2 & 16 & 11.4 & 8.6 & 12.9 & 14\\
+6 & 26.2 & 21.8 & 27.1 & 43 & 12.0 & 15.0 & 20.3 & 18 & 8.9 & 13.9 & 14.2 & 16\\
+7 & 24.9 & 27.6 & 46.2 & 48 & 11.6 & 12.4 & 19.6 & 21 & 8.8 & 9.0 & 15.5 & 15\\
+\bottomrule
+\end{tabular}
+\end{table}
+On the leaf level $\eta=2$ has less than half of the neighbours, ring boxes and colours of $\eta=1$. The LU is faster (Table~\ref{tab:eta}).
+
+%======================================================================================
+\chapter{H2 construction}
+\label{ch:h2}
+\section{Form}
+\label{sec:h2form}
+With Proposition~\ref{prop:cover}:
+\begin{equation}
+A_{\mathcal H^2}=\sum_{\substack{X\text{ leaf}\\Y\in\Near(X)}}A_{XY}+\sum_{\ell=\ell_\text{top}}^{L}\ \sum_{\substack{X\text{ on }\ell\\Y\in\Far(X)}}U_XC_{XY}V_Y^{*},\qquad
+U_X=\begin{bmatrix}U_{X_1}E_{X_1}\\U_{X_2}E_{X_2}\end{bmatrix},\quad
+V_X=\begin{bmatrix}V_{X_1}F_{X_1}\\V_{X_2}F_{X_2}\end{bmatrix}.
+\label{eq:h2}
+\end{equation}
+A leaf stores $U_X$, $V_X$. A parent stores the stacks $[E_{X_1};E_{X_2}]$ and $[F_{X_1};F_{X_2}]$ (\code{H2::u}, \code{H2::v}). The far field of $X$ is the set of DoFs $\mathcal F_X$ in the far lists of $X$ and of its ancestors:
+\begin{equation}
+\mathcal F_X=\Big(\bigcup_{Y\in\Far(X)}Y\Big)\cup\mathcal F_{X^+},\qquad \mathcal F_{X^+}\subset\mathcal F_X .
+\label{eq:farfield}
+\end{equation}
+
+\section{Bit-reversed far-field sample}
+\label{sec:sample}
+The sample $J_X\subset\mathcal F_X$ replaces the full far field in the ID. Published pivot rules use the interaction list and the far field of the ancestors \cite{mikhalev2013,cai2022}. PEAKH2 uses both parts and no matrix data. For a cluster with $n\le2^b$ DoFs the local positions come in bit-reversed order:
+\begin{equation}
+\beta_b\Big(\sum_{q<b}i_q2^q\Big)=\sum_{q<b}i_q2^{b-1-q},\qquad i_q\in\{0,1\};\quad\text{values}\ge n\text{ are skipped}.
+\label{eq:bitrev}
+\end{equation}
+\begin{prop}\label{prop:bitrev}
+Let $n=2^b$. The first $2^j$ positions are the multiples of $2^{b-j}$: 1 position in each of the $2^j$ equal sub-ranges.
+\end{prop}
+\begin{proof}
+$i<2^j$ has $i_q=0$ for $q\ge j$. Then \eqref{eq:bitrev} is a sum of $2^{b-1-q}$ with $q<j$, a multiple of $2^{b-j}$. $\beta_b$ is one-to-one, so the $2^j$ values are all multiples of $2^{b-j}$ below $2^b$.
+\end{proof}
+By \eqref{eq:sizes} a sub-range is a descendant $j$ levels lower. So each prefix covers the cluster evenly, and a longer prefix contains the shorter one. With $c=|\mathcal C_X|$ candidates the sample size is
+\begin{equation}
+m=\code{sample}\cdot\max(2c,\ c+64).
+\label{eq:samplesize}
+\end{equation}
+\begin{algorithm}[H]
+\caption{Far-field sample (\code{far_sample})}\label{alg:sample}
+\begin{algorithmic}[1]
+\State group 1 $\gets\Far(X)$ (near part of $\mathcal F_X$); group 2 $\gets$ far lists of all ancestors
+\State $m_1\gets\lfloor m/2\rfloor$, $m_2\gets m-m_1$; if 1 group is empty the other gets $m$
+\For{each group} share $m_i$ evenly over its clusters; a cluster gives at most its size and passes the rest on \EndFor
+\State take the first positions of \eqref{eq:bitrev} in each cluster
+\end{algorithmic}
+\end{algorithm}
+The sample is a function of the tree only. Each process computes it without a message.
+
+\section{Nested interpolative decomposition}
+\label{sec:id}
+Candidates: $\mathcal C_X=X$ (leaf) or $\hat X_1\cup\hat X_2$ (parent). Let $M=A(\mathcal C_X,J_X)$, size $c\times m$. QR with column pivoting of $M^*$ (\code{zgeqp3}), pivot order $\pi$, gives
+\begin{equation}
+M^{*}(:,\pi)=[Q_1\ Q_2]\begin{bmatrix}R_{11}&R_{12}\\0&R_{22}\end{bmatrix},\qquad
+k=\min\{i:\ |R_{ii}|\le\varepsilon_\text{ID}|R_{00}|\}\ \ (i=0,1,\dots).
+\label{eq:rank}
+\end{equation}
+$R_{11}$ is $k\times k$. The skeleton $\hat X$ is the first $k$ pivots. Put $R_{12}=R_{11}(R_{11}^{-1}R_{12})$ in \eqref{eq:rank}:
+\begin{equation}
+M=\Xi_X M(\hat X,:)+E_X^{\text{ID}},\quad
+\Xi_X(\pi,:)=\begin{bmatrix}I\\(R_{11}^{-1}R_{12})^{*}\end{bmatrix},\quad
+E_X^{\text{ID}}(\pi,:)=\begin{bmatrix}0\\R_{22}^{*}Q_2^{*}\end{bmatrix}.
+\label{eq:id}
+\end{equation}
+Column pivoting makes $|R_{kk}|$ the largest column norm of $R_{22}$, and $|R_{00}|\le\norm M_2$. $R_{22}$ has $c-k$ columns. So
+\begin{equation}
+\norm{E_X^{\text{ID}}}_2\le\norm{R_{22}}_F\le\sqrt{c-k}\;\varepsilon_\text{ID}\,\norm{M}_2 .
+\label{eq:id-error}
+\end{equation}
+Leaf: $U_X=\Xi_X$. Parent: $[E_{X_1};E_{X_2}]=\Xi_X$.
+\paragraph{Column side.}
+Let $\mathcal C'_X=X$ (leaf) or $\check X_1\cup\check X_2$ (parent), and let $J'_X$ be the sample \eqref{eq:samplesize} for $c=|\mathcal C'_X|$. Apply the same steps to $M=A(J'_X,\mathcal C'_X)^{*}$. \eqref{eq:id} gives $A(J'_X,\mathcal C'_X)\approx A(J'_X,\check X)\,\Xi'^{*}_X$. So $V_X=\Xi'_X$, and $V_X^*$ is in \eqref{eq:h2}.
+\paragraph{Error through the levels.}
+Let $e_X=\norm{A(X,J)-U_XA(\hat X,J)}_2$ for columns $J$. For a parent use \eqref{eq:h2}, add and subtract $U_{X_a}A(\hat X_a,J)$:
+\begin{equation}
+A(X,J)-U_XA(\hat X,J)=\begin{bmatrix}A(X_1,J)-U_{X_1}A(\hat X_1,J)\\A(X_2,J)-U_{X_2}A(\hat X_2,J)\end{bmatrix}+\begin{bmatrix}U_{X_1}&\\&U_{X_2}\end{bmatrix}E_X^{\text{ID}},
+\label{eq:id-nested}
+\end{equation}
+\begin{equation}
+e_X\le\sqrt{e_{X_1}^2+e_{X_2}^2}+\max_a\norm{U_{X_a}}_2\,\norm{E_X^\text{ID}}_2 .
+\label{eq:id-levels}
+\end{equation}
+The errors add over the levels, and $\norm{U_X}_2\ge1$. Therefore $\varepsilon_\text{ID}=\varepsilon/20$. \eqref{eq:id-error} holds for the sampled columns only. There is no proof for the other columns; Section~\ref{sec:accuracy} gives the evidence. Increase \code{sample} if a check fails.
+
+\section{Couplings and near blocks}
+\label{sec:coupling}
+Apply the row ID and then the column ID to a far block:
+\begin{equation}
+A_{XY}\approx U_XA(\hat X,Y)\approx U_XA(\hat X,\check Y)V_Y^{*}\quad\Longrightarrow\quad C_{XY}=A(\hat X,\check Y).
+\label{eq:coupling}
+\end{equation}
+The owner of $(X,Y)$ evaluates $C_{XY}$ from the 2 index lists. The owner of a leaf near pair evaluates $A_{XY}$.
+\begin{algorithm}[H]
+\caption{Distributed nested ID, 1 level (\code{id_level})}\label{alg:id}
+\begin{algorithmic}[1]
+\State send the child skeletons $\hat X_a$, $\check X_a$ to the group of $X$ \Comment{index lists only}
+\For{each $X$ of the level and each side, on the group of $X$}
+\State compute $J_X$ by Algorithm~\ref{alg:sample}; split it into tiles of 64 columns
+\State group member $a_X+(i\bmod g_X)$ evaluates tile $i$ of $A(\mathcal C_X,J_X)$
+\EndFor
+\State send the tiles to $\home(X)$
+\For{each $X$ with $\home(X)=p$, each side} pivoted QR, \eqref{eq:rank}, \eqref{eq:id} \EndFor
+\end{algorithmic}
+\end{algorithm}
+On levels $\ell\ge\ell_\text{cut}$ the group has 1 process and no message is necessary (Section~\ref{sec:ownership}).
+
+\section{Gram recompression}
+\label{sec:recompress}
+The ID bases are not orthonormal, and the ranks of $\varepsilon_\text{ID}$ are too large for $\varepsilon$. The recompression makes orthonormal nested bases with the ranks of $\varepsilon$. The method follows the total weights of \cite{boerm2010,boerm2023}, with Gram matrices in place of QR factors. A Gram matrix is a sum over blocks, so it is easy to distribute.
+\paragraph{Weights.}
+The far-field block row of $X$ is $A_{\mathcal H^2}(X,\mathcal F_X)=U_XY_X^{*}$. Put $Z^U_X=Y_X^{*}Y_X$. By \eqref{eq:farfield} and \eqref{eq:h2} the columns of $Y_X^{*}$ are $C_{XY}V_Y^{*}$ for $Y\in\Far(X)$ and $E_XY_{X^+}^{*}$. So
+\begin{equation}
+Z^U_X=\sum_{Y\in\Far(X)}C_{XY}\Theta^V_YC_{XY}^{*}+E_XZ^U_{X^+}E_X^{*},\qquad
+Z^V_Y=\sum_{X\in\Far(Y)}C_{XY}^{*}\Theta^U_XC_{XY}+F_YZ^V_{Y^+}F_Y^{*},
+\label{eq:weight}
+\end{equation}
+with the basis Grams $\Theta^V_Y=V_Y^{*}V_Y$. By \eqref{eq:h2} they satisfy
+\begin{equation}
+\Theta^V_Y=F_{Y_1}^{*}\Theta^V_{Y_1}F_{Y_1}+F_{Y_2}^{*}\Theta^V_{Y_2}F_{Y_2}\quad\text{(the same for }\Theta^U,E).
+\label{eq:basisgram}
+\end{equation}
+\paragraph{Truncation.}
+Let $W_X=U_X$ on a leaf. $W_X=QR$ (thin QR). Then $A_{\mathcal H^2}(X,\mathcal F_X)A_{\mathcal H^2}(X,\mathcal F_X)^{*}=Q(RZ^U_XR^{*})Q^{*}$. The eigenvalues of the small matrix are the squared singular values of the far-field row:
+\begin{equation}
+RZ^U_XR^{*}=\Omega\operatorname{diag}(\lambda_1\ge\lambda_2\ge\dots)\Omega^{*},\qquad
+k'=\#\{i:\lambda_i>\varepsilon^2\lambda_1\},\qquad U'_X=Q\,\Omega_{:,1:k'} .
+\label{eq:trunc}
+\end{equation}
+The basis change is
+\begin{equation}
+\Gamma^U_X=U'^{*}_XU_X=\Omega_{:,1:k'}^{*}R .
+\label{eq:basischange}
+\end{equation}
+A parent uses \eqref{eq:trunc} with $W_X=[\Gamma^U_{X_1}E_{X_1};\Gamma^U_{X_2}E_{X_2}]$: the old basis in the coordinates of the new child bases. The new coupling is
+\begin{equation}
+C'_{XY}=\Gamma^U_X\,C_{XY}\,(\Gamma^V_Y)^{*}.
+\label{eq:newcoupling}
+\end{equation}
+\begin{algorithm}[H]
+\caption{Recompression (\code{recompress}); rows and columns in the same sweeps}\label{alg:recompress}
+\begin{algorithmic}[1]
+\For{$\ell=L,\dots,\ell_\text{top}$} $\Theta^U_X$, $\Theta^V_X$ at $\home(X)$ by \eqref{eq:basisgram} \EndFor
+\State send $\Theta^U_X$ to the owners of $(X,Y)$, $\Theta^V_Y$ to the owners of $(X,Y)$, $Y\in\Far(X)$
+\For{$\ell=\ell_\text{top},\dots,L$}
+\State owner of $(X,Y)$: $C_{XY}\Theta^V_YC_{XY}^{*}$ to $\home(X)$, $C_{XY}^{*}\Theta^U_XC_{XY}$ to $\home(Y)$
+\State $\home(X)$: sum in ascending order of the partner, add the parent term, \eqref{eq:weight}
+\EndFor
+\For{$\ell=L,\dots,\ell_\text{top}$} $\home(X)$: \eqref{eq:trunc}, \eqref{eq:basischange}; send $\Gamma_X$ to $\home(X^+)$ \EndFor
+\State send $\Gamma^U_X$, $\Gamma^V_Y$ to the owners of $(X,Y)$; \eqref{eq:newcoupling} at the owner
+\end{algorithmic}
+\end{algorithm}
+\paragraph{Error.}
+Let $\mathcal P_j$ be the orthogonal projector on the new row bases of the boxes of level $j$ inside $X$ (block diagonal). The new bases are nested, so $\range\mathcal P_j\subset\range\mathcal P_{j+1}$ and
+\begin{equation}
+I-\mathcal P_\ell=(I-\mathcal P_L)+\sum_{j=\ell}^{L-1}(\mathcal P_{j+1}-\mathcal P_j).
+\label{eq:projectors}
+\end{equation}
+The terms are orthogonal projectors with orthogonal ranges. By \eqref{eq:trunc}, for each box $D$ of level $j$, $\norm{(\mathcal P_{j+1}-\mathcal P_j)A_{\mathcal H^2}(D,\mathcal F_D)}_2^2=\lambda_{k'+1}\le\varepsilon^2\lambda_1\le\varepsilon^2\norm{A_{\mathcal H^2}(D,\mathcal F_D)}_2^2$ ($\mathcal P_{L+1}=I$). Add the squares over all descendants $D\subseteq X$, with $\mathcal F_X\subset\mathcal F_D$:
+\begin{equation}
+\norm{(I-U'_XU'^{*}_X)\,A_{\mathcal H^2}(X,\mathcal F_X)}_2^2\le\varepsilon^2\sum_{D\subseteq X}\norm{A_{\mathcal H^2}(D,\mathcal F_D)}_2^2 .
+\label{eq:recomp-row}
+\end{equation}
+The new far block is $U'_XU'^{*}_X\,A_{XY}\,V'_YV'^{*}_Y$. Therefore
+\begin{equation}
+\norm{A_{XY}-U'_XC'_{XY}V'^{*}_Y}_2\le\norm{(I-U'_XU'^{*}_X)A_{XY}}_2+\norm{A_{XY}(I-V'_YV'^{*}_Y)}_2 ,
+\label{eq:recomp-error}
+\end{equation}
+and \eqref{eq:recomp-row} bounds both terms (the second with the column weights).
+\paragraph{Floor.}
+Rounding of size $u\lambda_1$ in \eqref{eq:trunc}, $u\approx10^{-16}$, hides singular values below $\sqrt u\,\sigma_1\approx10^{-8}\sigma_1$. Use $\varepsilon\ge10^{-7}$ in double precision.
+
+\section{Product}
+\label{sec:apply}
+\code{h2_apply} computes $y=A_{\mathcal H^2}x$ from \eqref{eq:h2} in 3 sweeps. Upward: $\hat x_X=V_X^{*}x_X$. Coupling: $\hat y_X=\sum_{Y\in\Far(X)}C_{XY}\hat x_Y$. Downward: $\hat y_{X_a}\mathrel{+}=E_{X_a}\hat y_X$; leaf: $y_X=U_X\hat y_X+\sum_{Y\in\Near(X)}A_{XY}x_Y$. The owner of a block computes its product. The home of the row box adds in ascending column order.
+
+%======================================================================================
+\chapter{RS-S LU}
+\label{ch:rss}
+RS-S: recursive skeletonisation with strong admissibility \cite{minden2017}. The input is an $\mathcal H^2$-matrix with orthonormal bases; the fill extends the bases during the LU \cite{coulier2017,ma2018,boukaram2025}. PEAKH2 uses separate row and column spaces, because $A$ is not symmetric.
+
+\section{State and order}
+\label{sec:state}
+The LU goes from level $L$ to $\ell_\text{top}$, then to the dense root. The active unknowns of a box are its DoFs (leaf) or the skeleton coordinates of its 2 children. Let $\tilde U_B$ be $U_B$ (leaf) or the padded stack \eqref{eq:parentbasis} (parent), and $\tilde V_B$ the same for the columns. Both have orthonormal columns.
+\begin{table}[H]
+\centering
+\caption{Blocks of a level in active coordinates.}\label{tab:state}
+\begin{tabular}{@{}llll@{}}
+\toprule
+block & pairs & form & start\\
+\midrule
+near $A_{XY}$ & $Y\in\Near(X)$ & dense & leaf: \eqref{eq:h2}; parent: \eqref{eq:parentnear}\\
+fill $\Phi_{XY}$ & $Y\in\Ring(X)$ & dense, only if not 0 & leaf: 0; parent: \eqref{eq:parentfill}\\
+far & this level or coarser & $\tilde U_XC_{XY}\tilde V_Y^{*}$ & \eqref{eq:newcoupling}; the LU never writes $C_{XY}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+The elimination order is (level, colour, node number). It is fixed by the tree. Boxes of 1 colour commute (Proposition~\ref{prop:disjoint}). Boxes at distance 2 do not commute at truncation level, because one changes the fill that the other compresses.
+\begin{algorithm}[H]
+\caption{RS-S LU}\label{alg:rss}
+\begin{algorithmic}[1]
+\State $s\gets\max_{X\text{ leaf}}\norm{A_{XX}}_2$ (12 power steps); $\tau\gets\varepsilon s$
+\For{$\ell=L,\dots,\ell_\text{top}$}
+\If{$\ell<L$} level change, Section~\ref{sec:level} \EndIf
+\For{each colour, ascending}
+\For{each box $B$ of the colour \textbf{in parallel}}
+\State fill Grams \eqref{eq:fillgram}; extension and pivot, Algorithm~\ref{alg:pivot}
+\State panels \eqref{eq:panels}; skeleton rows and columns \eqref{eq:schur-skeleton}
+\State updates \eqref{eq:schur} with the screen \eqref{eq:screen}
+\EndFor
+\EndFor
+\EndFor
+\State root: assemble and factor, Section~\ref{sec:root}
+\end{algorithmic}
+\end{algorithm}
+
+\section{Unitary change}
+\label{sec:unitary}
+Let $[\Up_B\ \hat U_B]$ and $[\Vp_B\ \hat V_B]$ be unitary $n_B\times n_B$ matrices. The first $k^U_B$ columns of $\hat U_B$ are $\tilde U_B$; the first $k^V_B$ columns of $\hat V_B$ are $\tilde V_B$. Change the unknowns and the equations of $B$:
+\begin{equation}
+x_B=\Vp_Bx_R+\hat V_Bx_S,\qquad
+\text{rows }R:\ \Ups_{\!B}(\cdot),\qquad \text{rows }S:\ \hat U^{*}_B(\cdot).
+\label{eq:split}
+\end{equation}
+$\Ups_{\!B}\tilde U_B=0$, so the rows $R$ of each far block of this level are 0. A coarser basis restricted to $B$ is $\tilde U_BE_B\cdots$, so the rows $R$ of the coarser far blocks are 0 too. The same is true for the columns. $R$ stays coupled to
+\begin{equation}
+\text{near blocks }A_{BY},A_{XB}\qquad\text{and}\qquad \Ups_{\!B}\Phi_{BM},\quad\Phi_{MB}\Vp_B\quad(M\in\Ring(B)).
+\label{eq:coupled}
+\end{equation}
+The extension makes the last 2 terms small. Then the LU drops them.
+
+\section{Basis extension}
+\label{sec:extension}
+\begin{equation}
+\Psi^\rr_B=\sum_{M}\Phi_{BM}\Phi_{BM}^{*},\qquad
+\Psi^\cc_B=\sum_{M}\Phi_{MB}^{*}\Phi_{MB},\qquad M\in\Ring(B),\ \norm{\Phi}_F>\tau/20 .
+\label{eq:fillgram}
+\end{equation}
+Row side (the column side is the same with $\tilde V_B$, $\Psi^\cc_B$):
+\begin{enumerate}\setlength{\itemsep}{0pt}
+\item $Q$: orthonormal complement of $\tilde U_B$ (Householder QR). $G'=Q^{*}\Psi^\rr_BQ$.
+\item If $\tr G'\le\tau^2$: no extension, because $\lambda_{\max}(G')\le\tr G'$.
+\item Else $G'=\Omega\operatorname{diag}(\lambda_i)\Omega^{*}$, $\lambda_i$ descending, $Q\gets Q\Omega$. The columns with $\lambda_i>\tau^2$ go to the skeleton.
+\item Pad: $k_B$ is the larger skeleton size of the 2 sides. The other side takes the next columns of its $Q$. So $A_{RR}$ is square.
+\end{enumerate}
+The order of the skeleton coordinates is: basis, extension, pad. The columns that stay in $\Up_B$ have $\lambda_i\le\tau^2$. Each block that \eqref{eq:fillgram} omits adds at most $(\tau/20)^2$:
+\begin{equation}
+\big\lVert\Ups_{\!B}[\Phi_{BM}]_{M\in\Ring(B)}\big\rVert_2^2\le\lambda_{\max}\big(\Ups_{\!B}\Psi^\rr_B\Up_B\big)+\delta_B\Big(\frac\tau{20}\Big)^2\le\tau_B^2,\qquad \tau_B=\tau\sqrt{1+\delta_B/400}.
+\label{eq:dropped}
+\end{equation}
+
+\section{Pivot}
+\label{sec:pivot}
+Partial pivoting inside the box: $\Pi_BA_{RR}=L_RU_R$. The factors go into the bases:
+\begin{equation}
+A_{RR}=\Ups_{\!B}A_{BB}\Vp_B,\qquad
+T^\rr_B=L_R^{-1}\Pi_B\Ups_{\!B},\qquad T^\cc_B=\Vp_BU_R^{-1}\quad\Longrightarrow\quad T^\rr_BA_{BB}T^\cc_B=I .
+\label{eq:records}
+\end{equation}
+The panels in these scaled coordinates are
+\begin{equation}
+\begin{aligned}
+H_{BS}&=T^\rr_BA_{BB}\hat V_B, & G_{SB}&=\hat U_B^{*}A_{BB}T^\cc_B, &&\\
+H_{BY}&=T^\rr_BA_{BY}, & G_{XB}&=A_{XB}T^\cc_B, && X,Y\in\Near(B)\setminus\{B\}.
+\end{aligned}
+\label{eq:panels}
+\end{equation}
+$L_R$, $U_R$, $\Pi_B$ and the unitary matrices are not stored. $T^\rr_B$, $T^\cc_B$, $\hat U_B$, $\hat V_B$, $G$, $H$ are sufficient.
+
+\section{Schur updates}
+\label{sec:schur}
+Multiply the rows $R$ by $L_R^{-1}\Pi_B$ and put $z_B=U_Rx_R$. With \eqref{eq:records}, \eqref{eq:panels}:
+\begin{equation}
+z_B+H_{BS}x_S+\sum_{Y\in\Near(B)\setminus\{B\}}H_{BY}x_Y=T^\rr_Bb_B .
+\label{eq:rowR}
+\end{equation}
+In each other row the unknown $x_R$ occurs as $A_{XB}\Vp_Bx_R=G_{XB}z_B$. Eliminate $z_B$ with \eqref{eq:rowR}. The rows and columns $S$ get
+\begin{equation}
+\begin{aligned}
+A_{BB}&\gets\hat U_B^{*}A_{BB}\hat V_B-G_{SB}H_{BS}, & A_{BY}&\gets\hat U_B^{*}A_{BY}-G_{SB}H_{BY}, & \Phi_{BM}&\gets\hat U_B^{*}\Phi_{BM},\\
+A_{XB}&\gets A_{XB}\hat V_B-G_{XB}H_{BS}, & & & \Phi_{MB}&\gets\Phi_{MB}\hat V_B .
+\end{aligned}
+\label{eq:schur-skeleton}
+\end{equation}
+The size of $B$ in these blocks changes from $n_B$ to $k_B$. For all $X,Y\in\Near(B)\setminus\{B\}$:
+\begin{equation}
+A_{XY}\gets A_{XY}-G_{XB}H_{BY}\ \text{ if }Y\in\Near(X),\qquad
+\Phi_{XY}\gets\Phi_{XY}-G_{XB}H_{BY}\ \text{ if }Y\in\Ring(X).
+\label{eq:schur}
+\end{equation}
+By Proposition~\ref{prop:closure} there is no other case. $X$ or $Y$ can be eliminated before $B$; then the block has skeleton size on that side, and \eqref{eq:schur} is the same.
+\paragraph{Screen.}
+The update is skipped if
+\begin{equation}
+\norm{G_{XB}}_F\norm{H_{BY}}_F\le\tau/\theta,\qquad\theta=200 .
+\label{eq:screen}
+\end{equation}
+The norm of the skipped product is at most $\tau/\theta$. Table~\ref{tab:accuracy} gives the fraction of skipped updates: 3 to 63\,\%.
+
+\section{Guard}
+\label{sec:guard}
+Let $A_{BB}=cI+K_{BB}$ (second kind). Then
+\begin{equation}
+A_{RR}=c\,\Ups_{\!B}\Vp_B+\Ups_{\!B}K_{BB}\Vp_B .
+\label{eq:angles}
+\end{equation}
+The singular values of $\Ups_{\!B}\Vp_B$ are the cosines of the principal angles between the 2 redundant spaces. If the row and column spaces differ, $A_{RR}$ can lose the identity part. The test uses the diagonal of $U_R$:
+\begin{equation}
+\varrho_B=\frac{\min_i|(U_R)_{ii}|}{\max_i|(U_R)_{ii}|}<\code{guard}=10^{-8}\ \Longrightarrow\ \text{fallback}.
+\label{eq:guard}
+\end{equation}
+$|(U_R)_{ii}|\le\norm{U_R}_2$ and $1/|(U_R)_{ii}|\le\norm{U_R^{-1}}_2$, so $\varrho_B\ge1/\cond_2(U_R)$. A small $\varrho_B$ proves bad conditioning. A large $\varrho_B$ does not prove good conditioning.
+\begin{algorithm}[H]
+\caption{Pivot of box $B$ (\code{Rss::pivot})}\label{alg:pivot}
+\begin{algorithmic}[1]
+\State extend both sides, Section~\ref{sec:extension}
+\Loop
+\State pad to the common size $k_B$; $A_{RR}\gets\Ups_{\!B}A_{BB}\Vp_B$; LU
+\If{$r_B=0$ or $\varrho_B\ge\code{guard}$} \textbf{break} \EndIf
+\If{first failure} \Comment{common skeleton space}
+\State add to $\hat U_B$ the left singular vectors of $(I-\hat U_B\hat U_B^{*})\hat V_B$ with singular value (sine) $>0.1$
+\State add to $\hat V_B$ the left singular vectors of $(I-\hat V_B\hat V_B^{*})\hat U_B$ with singular value $>0.1$
+\State compute the 2 complements again
+\Else\ move all columns to the skeleton: $r_B=0$
+\EndIf
+\EndLoop
+\State \eqref{eq:records}; $H_{BS}$, $G_{SB}$ of \eqref{eq:panels}; $A_{BB}$ of \eqref{eq:schur-skeleton}
+\end{algorithmic}
+\end{algorithm}
+
+\section{Level change}
+\label{sec:level}
+$n_X=k_{X_1}+k_{X_2}$. The skeleton order makes $\hat U_{X_a}^{*}\tilde U_{X_a}=[I;0]$ and $\hat V_{Y_b}^{*}\tilde V_{Y_b}=[I;0]$. So a coupling block in skeleton coordinates is
+\begin{equation}
+\hat U_{X_a}^{*}\big(\tilde U_{X_a}C_{X_aY_b}\tilde V_{Y_b}^{*}\big)\hat V_{Y_b}=\begin{bmatrix}C_{X_aY_b}&0\\0&0\end{bmatrix}=:\operatorname{pad}(C_{X_aY_b}).
+\label{eq:pad}
+\end{equation}
+Block $(a,b)$ of a parent near block, $Y\in\Near(X)$:
+\begin{equation}
+[A_{XY}]_{ab}=\begin{cases}A_{X_aY_b}& Y_b\in\Near(X_a),\\ \operatorname{pad}(C_{X_aY_b})+\Phi_{X_aY_b}& Y_b\in\Far(X_a)\quad(\Phi=0\text{ if it does not exist}).\end{cases}
+\label{eq:parentnear}
+\end{equation}
+Block $(a,b)$ of a parent fill block, $Y\in\Ring(X)$. By \eqref{eq:up} it has no near block and no coupling:
+\begin{equation}
+[\Phi_{XY}]_{ab}=\Phi_{X_aY_b}\quad(0\text{ if it does not exist}).
+\label{eq:parentfill}
+\end{equation}
+The bases of the parent in active coordinates, from \eqref{eq:h2} and $\hat U_{X_a}^{*}\tilde U_{X_a}=[I;0]$:
+\begin{equation}
+\tilde U_X=\begin{bmatrix}E_{X_1}\\0\\E_{X_2}\\0\end{bmatrix},\qquad
+\tilde V_X=\begin{bmatrix}F_{X_1}\\0\\F_{X_2}\\0\end{bmatrix}.
+\label{eq:parentbasis}
+\end{equation}
+Proposition~\ref{prop:closure} shows that each child fill block has a parent block.
+
+\section{Root}
+\label{sec:root}
+$\ell_\text{top}$ is the coarsest level with a far pair. On this level all box pairs are near or far pairs, so \eqref{eq:parentnear} for the virtual pair (all, all) gives the dense root matrix of size $n_0=\sum_{X\text{ on }\ell_\text{top}}k_X$. If there is no far pair, the root is $A$ in tree order.
+
+\code{RootLu}: column tiles of width $w=96$. Tile $q$ is at process $q\bmod P$. Step $q$: the tile owner factors the panel with partial pivoting; it broadcasts the panel and the pivots; each process swaps rows and updates its tiles to the right.
+
+\section{Solve}
+\label{sec:solve}
+Forward sweep, in the order of Algorithm~\ref{alg:rss}. \eqref{eq:rowR} and the elimination of $z_B$ give
+\begin{equation}
+y_B=T^\rr_Bb_B,\qquad b_S=\hat U_B^{*}b_B-G_{SB}y_B,\qquad b_X\gets b_X-G_{XB}y_B .
+\label{eq:forward}
+\end{equation}
+Backward sweep, in the reverse order. $x_S$ and $x_Y$ are known. From \eqref{eq:rowR}, \eqref{eq:split} and $x_R=U_R^{-1}z_B$:
+\begin{equation}
+z_B=y_B-H_{BS}x_S-\sum_{Y\in\Near(B)\setminus\{B\}}H_{BY}x_Y,\qquad x_B=\hat V_Bx_S+T^\cc_Bz_B .
+\label{eq:backward-sweep}
+\end{equation}
+\begin{algorithm}[H]
+\caption{Solve (\code{Rss::solve})}\label{alg:solve}
+\begin{algorithmic}[1]
+\For{$\ell=L,\dots,\ell_\text{top}$}
+\If{$\ell<L$} $b_X\gets[b_{X_1};b_{X_2}]$ \EndIf
+\For{each colour, ascending} \eqref{eq:forward} \EndFor
+\EndFor
+\State root solve
+\For{$\ell=\ell_\text{top},\dots,L$}
+\For{each colour, descending} \eqref{eq:backward-sweep} \EndFor
+\If{$\ell<L$} split $x_X$ into $x_{X_1}$, $x_{X_2}$ \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+Each stored factor entry is used 1 time: 8 flops for each entry and right-hand side.
+
+\section{Error of the LU}
+\label{sec:error}
+The LU makes 2 approximations: it drops the terms \eqref{eq:dropped}, and it skips the products \eqref{eq:screen}. All other steps are exact in exact arithmetic.
+\paragraph{A drop is an additive perturbation.}
+Let $\mathcal Q^\rr$, $\mathcal Q^\cc$ ($N\times N$, unitary) be the product of all unitary changes up to a step. Split the coordinates into eliminated ones ($e$) and active ones ($a$). The active matrix is the Schur complement $\hat A=A_{aa}-A_{ae}A_{ee}^{-1}A_{ea}$ of $\mathcal Q^{\rr*}A_{\mathcal H^2}\mathcal Q^\cc$. Change $\hat A$ to $\hat A+D$. This is the Schur complement of the same matrix with $A_{aa}+D$. So in the original coordinates the change is
+\begin{equation}
+\mathcal Q^\rr\begin{bmatrix}0&0\\0&D\end{bmatrix}\mathcal Q^{\cc*},\qquad\text{norm }\norm D_2 .
+\label{eq:drop}
+\end{equation}
+There is no growth factor. Therefore the factors are the exact factors of $A_{\mathcal H^2}+E$, where $E$ is the sum of all terms \eqref{eq:drop}.
+\paragraph{Sum of the drops.}
+The row drop of box $B$ is in the rows $R$ of $B$. These rows are eliminated and do not change again. So the row drops of different boxes have orthogonal ranges, and the squares of their norms add. The same is true for the column drops. With $n_\text{box}$ eliminated boxes, $\delta=\max\delta_B$, the 2 sums have norm $\le\tau\sqrt{n_\text{box}(1+\delta/400)}$ each.
+\paragraph{Sum of the skipped products.}
+For 1 box they form a $\nu_B\times\nu_B$ block matrix with blocks of norm $\le\tau/\theta$, so its norm is at most $\nu_B\tau/\theta$. The boxes of 1 colour have disjoint rows and columns by \eqref{eq:disjoint}; the norm of their sum is the maximum. Add over all $n_\text{col}$ colours of all levels, $\nu=\max\nu_B$:
+\begin{equation}
+\norm E_2\le\Big[2\sqrt{n_\text{box}(1+\delta/400)}+\frac{\nu\,n_\text{col}}{\theta}\Big]\tau .
+\label{eq:backward}
+\end{equation}
+Measured values are 21 to 28 times smaller (Table~\ref{tab:backward}).
+\paragraph{Solution.}
+$(A+E_t)\hat x=b$ with $E_t=A_{\mathcal H^2}-A+E$. Subtract $Ax=b$: $\hat x-x=-A^{-1}E_t\hat x$. With $\tau=\varepsilon s\le\varepsilon\norm A_2$:
+\begin{equation}
+\frac{\norm{\hat x-x}_2}{\norm{\hat x}_2}\le\cond_2(A)\,\frac{\norm{A_{\mathcal H^2}-A}_2+\norm E_2}{\norm A_2}.
+\label{eq:solution-error}
+\end{equation}
+Not in \eqref{eq:backward}: rounding errors. They grow with $1/\varrho_B$; \eqref{eq:guard} limits this.
+
+%======================================================================================
+\chapter{Distributed memory}
+\label{ch:parallel}
+\section{Approaches}
+\label{sec:approaches}
+\begin{table}[H]
+\centering
+\caption{Approaches considered.}\label{tab:approaches}
+\begin{tabular}{@{}L{40mm}L{52mm}L{60mm}@{}}
+\toprule
+approach & idea & result\\
+\midrule
+A: subdomain RS-S \cite{liang2024,liang2026} & each process eliminates its interior, then coloured interfaces & fewest messages; the result depends on $P$; memory grows at the interfaces\\
+B: owner-computes colour rounds (chosen) & global order (level, colour, node); 1 owner and 1 writer per block & equal bits for any $P$ and $t$; more rounds\\
+C: asynchronous task graph \cite{deshmukh2023} & a task starts when its inputs arrive & best overlap; complex; the order is difficult to control\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Ownership}
+\label{sec:ownership}
+\begin{equation}
+\ell_\text{cut}=\min(L,\ \lceil\log_2P\rceil+2)\ \ (P>1),\qquad \ell_\text{cut}=0\ \ (P=1).
+\label{eq:cut}
+\end{equation}
+So there are 4 to 8 cut boxes for each process if $L$ permits. Each process gets a contiguous run of cut boxes. The weight of cut box $D$ is its near-field size $\sum_{X\subset D}\sum_{Y\in\Near(X)}|X||Y|$ over the leaves $X$. Bisection finds the runs with the smallest maximum weight. The group $[a_X,b_X]$ of box $X$ is
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item level $\ge\ell_\text{cut}$: 1 process, the owner of the cut ancestor of $X$;
+\item level $<\ell_\text{cut}$: the processes of the cut boxes below $X$; they are contiguous.
+\end{itemize}
+\begin{equation}
+\own(X,Y)=a_X+(Y\bmod g_X),\quad g_X=b_X-a_X+1,\qquad \home(X)=\own(X,X).
+\label{eq:own}
+\end{equation}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[level distance=8.5mm,every node/.style={font=\scriptsize},
+ level 1/.style={sibling distance=72mm},level 2/.style={sibling distance=36mm},level 3/.style={sibling distance=18mm},
+ bx/.style={draw,rounded corners=1pt,inner sep=2pt,minimum width=9mm}]
+\node[bx] {0--1}
+ child {node[bx] {0} child {node[bx] {0} child {node[bx,fill=blue!18] {0}} child {node[bx,fill=blue!18] {0}}}
+   child {node[bx] {0} child {node[bx,fill=blue!18] {0}} child {node[bx,fill=blue!18] {0}}}}
+ child {node[bx] {0--1} child {node[bx] {0--1} child {node[bx,fill=blue!18] {0}} child {node[bx,fill=orange!25] {1}}}
+   child {node[bx] {1} child {node[bx,fill=orange!25] {1}} child {node[bx,fill=orange!25] {1}}}};
+\end{tikzpicture}
+\caption{Groups for $P=2$, $\ell_\text{cut}=3$, runs of 5 and 3 cut boxes. A box on or below the cut level belongs to 1 process.}
+\label{fig:owner}
+\end{figure}
+The group of a child is a subset of the group of its parent. All processes compute the same tree, lists, colours and owner map. So no process sends a request or an index of a block.
+
+\section{Colour round}
+\label{sec:round}
+\code{Rss::eliminate} eliminates all boxes of 1 colour in 4 compute steps K0 to K3 with 3 message waves W1 to W3.
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=6mm]
+\node[box,text width=23mm] (k0) {\textbf{K0}\\ $\own(B,M)$, $\own(M,B)$\\ fill Grams \eqref{eq:fillgram}};
+\node[box,text width=25mm,right=8mm of k0] (k1) {\textbf{K1}\\ $\home(B)$\\ extension, pivot, Algorithm~\ref{alg:pivot}};
+\node[box,text width=33mm,right=8mm of k1] (k2) {\textbf{K2}\\ owners of row $B$ and column $B$\\ panels \eqref{eq:panels}, projections \eqref{eq:schur-skeleton}};
+\node[box,text width=27mm,right=8mm of k2] (k3) {\textbf{K3}\\ $\own(X,Y)$\\ screen, updates \eqref{eq:schur}};
+\draw[dep] (k0)--node[above,font=\scriptsize]{W1}(k1);\draw[dep] (k1)--node[above,font=\scriptsize]{W2}(k2);\draw[dep] (k2)--node[above,font=\scriptsize]{W3}(k3);
+\end{tikzpicture}
+\caption{One colour round.}
+\label{fig:round}
+\end{figure}
+\begin{table}[H]
+\centering
+\caption{Message content. $Y,X\in\Near(B)\setminus\{B\}$, $M\in\Ring(B)$. An item with source = destination is not sent.}\label{tab:messages}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+wave & block & size & from & to\\
+\midrule
+W1 & $\Phi_{BM}\Phi_{BM}^{*}$ & $n_B\times n_B$ or empty & $\own(B,M)$ & $\home(B)$\\
+   & $\Phi_{MB}^{*}\Phi_{MB}$ & $n_B\times n_B$ or empty & $\own(M,B)$ & $\home(B)$\\
+W2 & $T^\rr_B$, $\hat U_B$, $G_{SB}$ & $r_Bn_B+n_Bk_B+k_Br_B$ & $\home(B)$ & $\own(B,Y)$\\
+   & $T^\cc_B$, $\hat V_B$, $H_{BS}$ & $n_Br_B+n_Bk_B+r_Bk_B$ & $\home(B)$ & $\own(Y,B)$\\
+   & $\hat U_B$; $\hat V_B$ & $n_Bk_B$ & $\home(B)$ & $\own(B,M)$; $\own(M,B)$\\
+W3 & $H_{BY}$ & $r_Bn_Y$ & $\own(B,Y)$ & $\own(X,Y)$ for all $X$\\
+   & $G_{YB}$ & $n_Yr_B$ & $\own(Y,B)$ & $\own(Y,X)$ for all $X$\\
+\midrule
+level & child block of \eqref{eq:parentnear}, \eqref{eq:parentfill} & $k_{X_a}\times k_{Y_b}$ or empty & $\own(X_a,Y_b)$ & $\own(X,Y)$\\
+      & $k_X$, all boxes & $2^{L+1}$ integers & all & all (maximum)\\
+root & $S\times S$ block & $k_X\times k_Y$ & $\own(X,Y)$ & tile owners\\
+     & LU panel, pivots & $(n_0-qw)\,w$ & tile owner & all\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Only generators travel: Grams, records, panels. A dense product $G_{XB}H_{BY}$ never travels.
+\item On levels $\ge\ell_\text{cut}$ all blocks of row $B$ are at $\home(B)$. Then the row Grams, the row records and the panels $G$ are local. Only the column Grams, the column records and the panels $H$ travel.
+\item A box with all boxes of $\Near(B)\cup\Ring(B)$ on 1 process sends nothing.
+\end{itemize}
+
+\section{One writer}
+\label{sec:writer}
+\begin{prop}\label{prop:writer}
+In each compute step each block has at most 1 writer task. This task runs at the owner of the block.
+\end{prop}
+\begin{proof}
+\eqref{eq:own} is a function, so each block has 1 owner.
+K0: the Grams are temporary; each has 1 task.
+K1 writes $A_{BB}$ at $\own(B,B)=\home(B)$, 1 task for each $B$.
+K2 writes $A_{BY}$, $A_{XB}$, $\Phi_{BM}$, $\Phi_{MB}$ and the panels with the same indices, at their owners. The targets are in $\mathcal W(B)$. By Proposition~\ref{prop:disjoint} no other box of the colour writes them.
+K3 writes $(X,Y)$, $X,Y\in\Near(B)\setminus\{B\}$, at $\own(X,Y)$. By \eqref{eq:disjoint} $(X,Y)$ belongs to 1 box $B$ of the colour. So the target gets exactly 1 product in this round.
+\end{proof}
+So the solver needs no lock, no reduction of blocks and no ghost copy with a write-back. Received blocks are read-only. They are freed at the end of the round.
+
+\section{Equal bits}
+\label{sec:bits}
+\begin{prop}\label{prop:bits}
+The factors and the solution have equal bits for all $P$ and $t$. Conditions: the same program, the same CPU type, 1 BLAS thread.
+\end{prop}
+\begin{proof}
+A block changes only by BLAS and LAPACK calls on complete blocks. It is sufficient that the sequence of calls and their inputs do not depend on $P$ and $t$. Table~\ref{tab:bits} lists all steps that could depend on them.
+\end{proof}
+\begin{table}[H]
+\centering
+\caption{Steps that could depend on $P$ or $t$.}\label{tab:bits}
+\begin{tabular}{@{}L{46mm}L{108mm}@{}}
+\toprule
+step & reason for equal bits\\
+\midrule
+tree, lists, colours, samples & each process computes them from the coordinates; strict sort key\\
+sample matrix & tiles of 64 columns; an entry does not depend on the tile (Section~\ref{sec:peakmom})\\
+sums of Grams and weights & 1 process adds complete blocks in ascending order of the partner box\\
+Schur updates & 1 product for each target and round (Proposition~\ref{prop:writer}); rounds are ordered\\
+scale $s$, sizes $k_X$ & reduction with the maximum: exact\\
+root assembly & 1 contribution for each entry\\
+root LU & the calls are fixed by the tile width; swaps and updates of a tile use the tile only\\
+solve, forward & by \eqref{eq:disjoint} a segment gets at most 1 product for each colour\\
+solve, backward & $\home(B)$ subtracts $H_{BY}x_Y$ in ascending $Y$\\
+root vector & sum of 1 value and zeros: exact (only the sign of a zero can change)\\
+memory alignment & all matrices start at 64-byte addresses\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Exchange}
+\label{sec:exchange}
+\begin{algorithm}[H]
+\caption{\code{Exchange::run}}\label{alg:exchange}
+\begin{algorithmic}[1]
+\State sort the outgoing items by (destination, key) and the incoming items by (source, key); remove duplicates
+\For{each destination} pack 1 message: 1 header (rows, columns) for each block, then all data; \code{MPI_Isend} \EndFor
+\For{each source, ascending} \code{MPI_Probe}, \code{MPI_Recv}; unpack in key order \EndFor
+\State \code{MPI_Waitall}
+\end{algorithmic}
+\end{algorithm}
+Both sides know the item list, so no key travels. All sends are non-blocking, so there is no deadlock. MPI keeps the order of messages between 2 processes, so 1 tag is sufficient for all rounds.
+
+\section{Cost model}
+\label{sec:cost}
+\paragraph{Flops.}
+1 complex multiply-add is 8 flops. Sum the products of \eqref{eq:fillgram}, \eqref{eq:panels}, \eqref{eq:schur-skeleton}, \eqref{eq:schur}:
+\begin{table}[H]
+\centering
+\caption{Flops of box $B$; $n=n_B$, $k=k_B$, $r=r_B$. Fill terms count only blocks that exist.}\label{tab:flops}
+\begin{tabular}{@{}lll@{}}
+\toprule
+step & flops & with $n_X=n$ for all $X$\\
+\midrule
+K0 & $8n^2\cdot2\sum_Mn_M$ & $16\,\delta_Bn^3$\\
+K1 & $c_1n^3+8r^2n$, $c_1\approx60$ & \\
+K2, near & $8(n^2+kr)\cdot2\sum_Yn_Y$ & $16\,\nu_Bn(n^2+kr)$\\
+K2, fill & $8nk\cdot2\sum_Mn_M$ & $16\,\delta_Bn^2k$\\
+K3 & $8r\sum_X\sum_Yn_Xn_Y$ & $8\,\nu_B^2rn^2$\\
+\bottomrule
+\end{tabular}
+\end{table}
+$c_1$ is the value of \code{bench/replay.cpp}. With $\nu_B=10$, $\delta_B=20$ (Table~\ref{tab:lists}) and $k=r=n/2$: K0 $320\,n^3$, K1 $62\,n^3$, K2 $200\,n^3+160\,n^3$, K3 $400\,n^3$. With $n_X\le n_{\max}$ and \eqref{eq:leaves}:
+\begin{equation}
+F\le c(\nu,\delta)\,n_{\max}^3\sum_{\ell\le L}2^\ell\le c(\nu,\delta)\,n_{\max}^3\,2^{L+1}<\frac{4c(\nu,\delta)\,n_{\max}^3}{n_\text{leaf}}\,N .
+\label{eq:flops-total}
+\end{equation}
+The root adds $\frac83n_0^3$.
+\paragraph{Words.}
+Let $\ell\ge\ell_\text{cut}$. Let $q_B$ be the number of other processes that own a box of $\Near(B)$, $q'_B$ the number of other processes that own only boxes of $\Ring(B)$, and $\delta'_B$ the number of $M\in\Ring(B)$ on other processes. Table~\ref{tab:messages} with $n_X=n$ gives the complex words of box $B$:
+\begin{equation}
+w_B=\delta'_Bn^2+q_B(n^2+kr)+q'_Bnk+q_B\,\nu_B\,rn .
+\label{eq:words}
+\end{equation}
+Only boxes near the border of the part of a process have $w_B>0$. A process has $2^\ell/P$ boxes on a surface patch, so the number of border boxes is $O(\sqrt{2^\ell/P})$. A level above the cut costs $O(\nu^2n^2)$ words for each process. Sum over the levels with \eqref{eq:leaves}:
+\begin{equation}
+W_p=O\Big(\sum_{\ell=\ell_\text{cut}}^{L}w_B\sqrt{2^\ell/P}\Big)+O(\nu^2n^2\log P)=O\Big(\nu^2n^2\Big[\sqrt{\frac{N}{n_\text{leaf}P}}+\log P\Big]\Big).
+\label{eq:words-total}
+\end{equation}
+\paragraph{Messages.}
+1 exchange sends at most 1 message to each partner. With $q$ partner processes inside 2 hops and $n_\text{col}$ colours over all levels:
+\begin{equation}
+M_p\le 3\,q\,n_\text{col}+O(q\log N),\qquad q\le P-1 .
+\label{eq:messages}
+\end{equation}
+\paragraph{Time.}
+Let $\varphi$ be the flop rate of a thread, $t_\text{lat}$ the time of a message, $t_\text{word}$ the time of a word. Round $c$ ends when the slowest process ends:
+\begin{equation}
+T=\sum_{c=1}^{n_\text{col}}\bigg[\sum_{j=0}^{3}\max_p\frac{F^{(j)}_{c,p}}{t\,\varphi}+\sum_{j=1}^{3}\max_p\big(t_\text{lat}M^{(j)}_{c,p}+t_\text{word}W^{(j)}_{c,p}\big)\bigg]+T_\text{root}.
+\label{eq:time}
+\end{equation}
+A level gives work to all processes in each round only if $2^\ell\ge P\,n_\text{col}(\ell)$. This condition fails on the coarse levels. They limit the strong scaling.
+\paragraph{Memory.}
+Process $p$ stores for each box $B$ with $\home(B)=p$ the records, and the panels that it owns. The sum over all processes is
+\begin{equation}
+\mathcal M=16\sum_B\Big[2(n_B^2+k_Br_B)+2r_B\!\!\sum_{Y\in\Near(B)\setminus\{B\}}\!\!n_Y\Big]+16\,n_0^2\quad\text{bytes}.
+\label{eq:memory}
+\end{equation}
+\eqref{eq:memory} does not contain $P$. With bounded $n_B$ it is $O(N)$. The working blocks (near, fill, coupling) also have 1 owner. The received blocks of a round are temporary.
+\paragraph{Replicated data.}
+Each process has the tree (\code{perm}: $4N$ bytes, boxes, lists) and the kernel data. \code{RwgKernel} on a closed mesh has $2N/3$ triangles and $N/3$ vertices: triangle coordinates $48N$, half functions $32N$, mesh $16N$ bytes. The lists have about 45 entries of 4 bytes and 3 headers of 24 bytes for each box (Table~\ref{tab:lists}, $\eta=2$, leaf level). \eqref{eq:leaves} gives fewer than $0.08N$ boxes for $n_\text{leaf}=50$, so at most $20N$ bytes. The sum is
+\begin{equation}
+\mathcal M_\text{rep}\approx(4+48+32+16+20)N=120\,N\ \text{bytes for each process}.
+\label{eq:replicated}
+\end{equation}
+
+\section{Replay model}
+\label{sec:replay}
+\code{ph2_replay} factors 1 time with \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen. The program then evaluates the message graph of Section~\ref{sec:round} for $P=1,2,4,\dots$ with the flops of Table~\ref{tab:flops} and a clock for each process (a refined form of \eqref{eq:time}). It fits $\varphi$ to the measured time of the run. Against real runs with $P=2$ and 4 the model is 13 to 16\,\% optimistic.
+
+%======================================================================================
+\chapter{Data structures}
+\label{ch:data}
+\section{Main objects}
+\label{sec:data}
+Sizes are in complex numbers (16 bytes) if no unit is given. \emph{All}: equal copy on each process.
+{\footnotesize
+\begin{longtable}{@{}L{34mm}L{33mm}L{38mm}L{23mm}L{21mm}@{}}
+\caption{Data of the solver.}\label{tab:data}\\
+\toprule
+name & type & size & owner & lifetime\\
+\midrule
+\endfirsthead
+\toprule
+name & type & size & owner & lifetime\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\code{Tree::perm} & \code{vector<int>} & $N$ integers & all & solver\\
+\code{Tree::beg,end,box} & vectors & $2^{L+1}$ boxes & all & solver\\
+\code{Lists::near,far,ring} & \code{vector<vector<int>>} & $\sum_X(|\Near|+|\Far|+|\Ring|)$ integers & all & solver\\
+\code{Owner::cut_rank} & \code{vector<int>} & $2^{\ell_\text{cut}}$ integers & all & solver\\
+\code{H2::u,v} & \code{vector<Mat>} & leaf $|X|\times k_X$; parent: 2 transfers & $\home(X)$ & build to end\\
+\code{H2::su,sv} & \code{vector<vector<int>>} & $k_X$ integers & $\home(X)$ & build to end\\
+\code{H2::ru,rv} & \code{vector<int>} & $2^{L+1}$ integers & all & build to end\\
+\code{H2::near} & \code{BlockMap} & $|X|\times|Y|$ & $\own(X,Y)$ & build; moved to the LU\\
+\code{H2::coup} & \code{BlockMap} & $k^U_X\times k^V_Y$ & $\own(X,Y)$ & build to level change\\
+\code{Rss::n_,k_} & \code{vector<int>} & $2^{L+1}$ integers & all (\code{k_}: at the level end) & LU to end\\
+\code{Rss::ub_,vb_} & \code{vector<Mat>} & $n_B\times k^U_B$, $n_B\times k^V_B$ & $\home(B)$ & level to end\\
+\code{Rss::piv_} & \code{vector<Pivot>} & \code{tr,us,gs,tc,vs,hs}: $2(n_B^2+k_Br_B)$ & $\home(B)$ & LU to end\\
+\code{Rss::near_} & \code{BlockMap} & $n_X\times n_Y$, later $k_X\times k_Y$ & $\own(X,Y)$ & 1 level\\
+\code{Rss::fill_} & \code{BlockMap} & the same; only blocks $\ne0$ & $\own(X,Y)$ & 1 level\\
+\code{Level::colours} & vectors & boxes that touch the process & local & LU to end\\
+\code{Level::g} & \code{BlockMap} & $G_{XB}$: $n_X\times r_B$ & $\own(X,B)$ & LU to end\\
+\code{Level::h} & \code{BlockMap} & $H_{BY}$: $r_B\times n_Y$ & $\own(B,Y)$ & LU to end\\
+\code{RootLu::a_} & \code{vector<Mat>} & tile $n_0\times w$ & tile $\bmod P$ & LU to end\\
+\code{RootLu::piv_} & vectors & $n_0$ integers & all & LU to end\\
+received blocks & \code{BlockMap} & Table~\ref{tab:messages} & receiver & 1 round\\
+right-hand side & \code{Mat} & local rows $\times$ $n_\text{rhs}$ & $\home$ of the leaves & solve\\
+root vector & \code{Mat} & $n_0\times n_\text{rhs}$ & all & solve\\
+\end{longtable}}
+With \code{keep_h2} the LU copies the near blocks and keeps the coupling blocks. With \code{trace} each process keeps 3 integers for each Schur update that it makes.
+
+\section{Blocks and keys}
+\label{sec:keys}
+\code{Mat} is a dense column-major complex matrix: 64-byte aligned, no leading dimension, with a byte account (\code{mem::current}, \code{mem::peak}). \code{BlockMap} maps a 64-bit key to a \code{Mat}. The key of block $(X,Y)$ is
+\begin{equation}
+\text{key}=\text{kind}\cdot2^{58}+X\cdot2^{29}+Y,\qquad X,Y<2^{29}.
+\label{eq:key}
+\end{equation}
+\begin{table}[H]
+\centering
+\caption{Block kinds (\code{enum class Kind}).}\label{tab:kinds}
+\begin{tabular}{@{}lL{116mm}@{}}
+\toprule
+kind & content\\
+\midrule
+\code{Near}, \code{Fill}, \code{Coup} & $A_{XY}$, $\Phi_{XY}$, $C_{XY}$\\
+\code{GramR}, \code{GramC} & terms of $\Psi^\rr_B$, key $(B,M)$, and of $\Psi^\cc_B$, key $(M,B)$\\
+\code{Tr}, \code{Us}, \code{Gs}; \code{Tc}, \code{Vs}, \code{Hs} & row record; column record of the pivot box\\
+\code{G}, \code{H} & panels $G_{XB}$, $H_{BY}$\\
+\code{SkelU}, \code{SkelV} & $\hat X$, $\check X$ (integers in the real parts)\\
+\code{WorkU}, \code{WorkV} & sample tiles; weight contributions\\
+\code{Chunk}, \code{Vec}, \code{Aux} & vector segments; child data\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================================
+\chapter{Implementation notes}
+\label{ch:notes}
+\section{Source map}
+\label{sec:source}
+\begin{table}[H]
+\centering
+\caption{Files.}\label{tab:source}
+\begin{tabular}{@{}lL{74mm}l@{}}
+\toprule
+file (\code{src/}) & content & chapter\\
+\midrule
+\code{dense} & \code{Mat}, BLAS and LAPACK calls, \code{pfor} & \ref{ch:data}, \ref{ch:notes}\\
+\code{tree} & tree, lists, colours, samples & \ref{ch:tree}, \ref{ch:h2}\\
+\code{comm} & owner map, keys, \code{Exchange} & \ref{ch:parallel}\\
+\code{kernel.hpp}, \code{kernel_rwg}, \code{kernel_synth} & entry providers, meshes & \ref{ch:integral}\\
+\code{h2.hpp}, \code{h2_build} & options, context, nested ID, recompression, product & \ref{ch:h2}\\
+\code{rss} & RS-S LU and solve & \ref{ch:rss}, \ref{ch:parallel}\\
+\code{root} & distributed dense LU & \ref{ch:rss}\\
+\code{solver} & facade, scatter, gather, sampled residual & \ref{ch:notes}\\
+\midrule
+\code{bench/run.cpp} & driver \code{ph2_run}; 1 JSON line for each run & \ref{ch:verification}\\
+\code{bench/replay.cpp} & scaling model \code{ph2_replay} & \ref{ch:parallel}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Needspace{12\baselineskip}
+\section{Use}
+\label{sec:use}
+\begin{lstlisting}[language=C++]
+#include "solver.hpp"
+MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
+ph2::RwgKernel a(ph2::icosphere(10, {1, 1, 1}), 3.0, 0.5);   // mesh, wave number, CFIE weight
+ph2::Options opt;
+opt.eps = 1e-4;
+ph2::Solver s(a, opt, MPI_COMM_WORLD);
+s.build();
+s.factor();
+ph2::Mat b = a.plane_wave({1, 0, 0}, {0, 0, 1});              // all rows, DoF order
+ph2::Mat x = s.gather(s.solve(s.scatter(b)));                 // all rows, DoF order
+\end{lstlisting}
+\code{solve} works on the local rows in tree order. \code{scatter} and \code{gather} are for small problems: they hold the full vector on each process. \code{sampled_residual} evaluates $\norm{(A\hat x-b)_I}_2/\norm{b_I}_2$ with entries of $A$ on a bit-reversed set $I$ of rows. It is the check for large $N$.
+
+\paragraph{New kernel.}
+Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contract of \code{block}: reentrant; the value of an entry has the same bits in each block that contains it; no state.
+
+\section{Threads}
+\label{sec:threads}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \code{pfor}: OpenMP loop, dynamic schedule, chunk 1. A task is 1 block operation. It writes only its own output.
+\item BLAS has 1 thread: \code{set_blas_threads(1)} in the constructor of \code{Solver}. Threaded BLAS inside \code{pfor} would use more threads than cores.
+\item Only the main thread calls MPI: \code{MPI_THREAD_FUNNELED} is sufficient.
+\item Maps are changed before a parallel loop. Tasks hold pointers to the blocks; pointers to \code{unordered_map} elements stay valid.
+\item The first exception of a loop is thrown again after the loop. An exception on 1 process does not stop the others: the driver must call \code{MPI_Abort}.
+\end{itemize}
+
+\section{LAPACK calls}
+\label{sec:lapack}
+\begin{table}[H]
+\centering
+\caption{Dense operations.}\label{tab:lapack}
+\begin{tabular}{@{}lll@{}}
+\toprule
+function & routine & use\\
+\midrule
+\code{row_id} & \code{zgeqp3}, \code{ztrsm} & \eqref{eq:rank}, \eqref{eq:id}\\
+\code{qr_thin}, \code{complement} & \code{zgeqrf}, \code{zungqr} & \eqref{eq:trunc}, \ref{sec:extension}\\
+\code{herm_eig} & \code{zheevd} & \eqref{eq:trunc}, \ref{sec:extension}\\
+\code{lu}, \code{lu_left_lower}, \code{lu_right_upper} & \code{zgetrf}, \code{zlaswp}, \code{ztrsm} & \eqref{eq:records}, root\\
+\code{gemm}, \code{mul} & \code{zgemm} & all products\\
+\code{norm2} & 12 power steps, fixed start & scale $s$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Limits of the types}
+\label{sec:types}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item DoF numbers are 32-bit: $N<2^{31}$. Box numbers: fewer than $2^{29}$ nodes, \eqref{eq:key}.
+\item 1 message holds at most $2^{31}-1$ complex numbers (32\,GiB). \code{Exchange} throws above this limit.
+\item If $P>2^{\ell_\text{cut}}$ (small problems), the last processes own no box.
+\end{itemize}
+
+\section{Build}
+\label{sec:build}
+C++20, CMake 3.22, MPI 3, OpenMP, BLAS, LAPACK (OpenBLAS). PEAKMOM for the RWG kernel (\code{PEAKH2_PEAKMOM=OFF} removes it).
+\begin{table}[H]
+\centering
+\caption{Commands.}\label{tab:build}
+\begin{tabular}{@{}lL{110mm}@{}}
+\toprule
+task & command\\
+\midrule
+dependencies & \code{make deps}\\
+build and test & \code{make build test}\\
+coverage; sanitizers & \code{make coverage}; \code{make asan}\\
+1 run & \code{mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4}\\
+cases of \code{ph2_run} & \code{sphere}, \code{ellipsoid}, \code{first}, \code{plates}: \code{n} points. \code{rwg}: icosphere, $N=30n^2$, weight \code{alpha}. \code{rwg_plate}: EFIE, $n\times n$ cells\\
+reference & \code{dense 1}: error against dense LU on process 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================================
+\chapter{Verification}
+\label{ch:verification}
+\section{Test suites}
+\label{sec:tests}
+\begin{table}[H]
+\centering
+\caption{Suites in \code{tests/} and the statements that they check.}\label{tab:tests}
+\begin{tabular}{@{}lL{118mm}@{}}
+\toprule
+suite & checks\\
+\midrule
+\code{test_dense} & BLAS wrappers; ID error \eqref{eq:id-error}; eigenvectors; complement; LU; \code{pfor}\\
+\code{test_tree} & sizes \eqref{eq:sizes}; gap split \eqref{eq:gap}; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); samples\\
+\code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange\\
+\code{test_kernel} & \eqref{eq:second} against finite differences; RWG entries \eqref{eq:entry} against point moments; PEC sphere against the Mie series\\
+\code{test_h2} & product error; weights \eqref{eq:weight} against singular values; equal bits\\
+\code{test_rss} & error against dense LU; skeletons hold bases and fill \eqref{eq:dropped}; guard \eqref{eq:guard}; screen \eqref{eq:screen}; trace; second LU; CFIE sphere against the Mie series\\
+\code{test_root} & root LU against LAPACK; equal bits; singular matrix\\
+\code{test_solver} & error against dense LU for $\varepsilon=10^{-3},10^{-5},10^{-7}$; equal bits against 1 process\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Accuracy}
+\label{sec:accuracy}
+Reference: dense LU of $A$. Error: $\norm{\hat x-x}_2/\norm x_2$. Right-hand side $b_j=e^{0.7\ii j}$, $j=0,1,\dots$. Residual: 200 bit-reversed rows. Runs: \code{ph2_run} with the defaults of Table~\ref{tab:options}, $P=1$, $t=1$. RWG: icosphere with radius 1\,m and 2000 triangles, CFIE with $\alpha=0.5$.
+\begin{table}[H]
+\centering
+\caption{Error of the solution. $k_{\max}$: largest skeleton. Skipped: updates below \eqref{eq:screen}. The fallback \eqref{eq:guard} did not occur.}\label{tab:accuracy}
+\begin{tabular}{@{}lrrlllrrr@{}}
+\toprule
+case & $N$ & $\kappa$ & $\varepsilon$ & error & residual & $n_0$ & $k_{\max}$ & skipped\\
+\midrule
+ellipsoid \eqref{eq:second} & 4000 & 5 & $10^{-3}$ & $4.9\cdot10^{-4}$ & $5.4\cdot10^{-4}$ & 43 & 16 & 9\,\%\\
+ & & & $10^{-4}$ & $5.2\cdot10^{-5}$ & $6.2\cdot10^{-5}$ & 68 & 25 & 12\,\%\\
+ & & & $10^{-5}$ & $4.9\cdot10^{-6}$ & $5.2\cdot10^{-6}$ & 90 & 35 & 15\,\%\\
+ & & & $10^{-6}$ & $4.9\cdot10^{-7}$ & $4.9\cdot10^{-7}$ & 124 & 48 & 21\,\%\\
+ & & & $10^{-7}$ & $5.4\cdot10^{-8}$ & $5.4\cdot10^{-8}$ & 161 & 61 & 36\,\%\\
+2 plates, gap 0.1\,m & 4050 & 5 & $10^{-4}$ & $3.6\cdot10^{-5}$ & $3.3\cdot10^{-5}$ & 62 & 27 & 44\,\%\\
+ & & & $10^{-6}$ & $6.5\cdot10^{-7}$ & $5.7\cdot10^{-7}$ & 117 & 56 & 62\,\%\\
+first kind \eqref{eq:first} & 4000 & 5 & $10^{-4}$ & $6.4\cdot10^{-4}$ & $2.9\cdot10^{-4}$ & 65 & 28 & 3\,\%\\
+ & & & $10^{-6}$ & $7.7\cdot10^{-6}$ & $3.1\cdot10^{-6}$ & 116 & 50 & 9\,\%\\
+RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $7.0\cdot10^{-5}$ & $6.7\cdot10^{-5}$ & 300 & 57 & 15\,\%\\
+ & & & $10^{-6}$ & $4.2\cdot10^{-7}$ & $3.8\cdot10^{-7}$ & 545 & 88 & 63\,\%\\
+RWG EFIE, sphere & 3000 & 3 & $10^{-4}$ & $8.5\cdot10^{-4}$ & $8.7\cdot10^{-4}$ & 268 & 50 & 13\,\%\\
+ & & & $10^{-6}$ & $5.5\cdot10^{-6}$ & $6.2\cdot10^{-6}$ & 477 & 84 & 53\,\%\\
+RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.5\cdot10^{-5}$ & $3.2\cdot10^{-5}$ & 258 & 43 & 17\,\%\\
+ & & & $10^{-6}$ & $2.8\cdot10^{-7}$ & $2.6\cdot10^{-7}$ & 459 & 75 & 37\,\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Second kind, CFIE and MFIE: the error is below $\varepsilon$.
+\item First kind and EFIE: the error is 5 to 9\,$\varepsilon$. The bound \eqref{eq:solution-error} contains $\cond_2(A)$: 134 for the first kind and 7.6 for the second kind (matrices of Table~\ref{tab:backward}).
+\item The ellipsoid with $\varepsilon=10^{-4}$ and \code{screen} 0 has the same error, $5.2\cdot10^{-5}$.
+\end{itemize}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{loglogaxis}[width=96mm,height=62mm,xlabel={tolerance $\varepsilon$},ylabel={error of the solution},
+ grid=major,grid style={gray!25},legend pos=outer north east,legend style={font=\footnotesize,draw=none},legend cell align=left,
+ tick label style={font=\footnotesize},label style={font=\footnotesize}]
+\addplot[blue!70!black,mark=*,thick] coordinates {(1e-3,4.904e-4)(1e-4,5.205e-5)(1e-5,4.881e-6)(1e-6,4.922e-7)(1e-7,5.436e-8)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(1e-4,3.553e-5)(1e-6,6.480e-7)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(1e-4,7.024e-5)(1e-6,4.175e-7)};
+\addplot[red!75!black,mark=diamond*,thick] coordinates {(1e-4,8.475e-4)(1e-6,5.516e-6)};
+\addplot[violet,mark=pentagon*,thick] coordinates {(1e-4,6.382e-4)(1e-6,7.735e-6)};
+\addplot[black,dashed] coordinates {(1e-3,1e-3)(1e-7,1e-7)};
+\legend{ellipsoid,2 plates,RWG CFIE,RWG EFIE,first kind,error $=\varepsilon$}
+\end{loglogaxis}
+\end{tikzpicture}
+\caption{Error against tolerance (data of Table~\ref{tab:accuracy}).}
+\label{fig:accuracy}
+\end{figure}
+
+\section{Backward error of the LU}
+\label{sec:backward-check}
+Direct check of \eqref{eq:backward}. $F$ is the exact product of the factors: the inverse of the solution operator, applied to the identity. $E=F-A_{\mathcal H^2}$ with $A_{\mathcal H^2}$ from \code{Solver::apply}.
+\begin{table}[H]
+\centering
+\caption{Backward error. Ellipsoid, $N=1000$, $n_\text{leaf}=16$, $\kappa=5$, $\theta=200$.}\label{tab:backward}
+\begin{tabular}{@{}lllllll@{}}
+\toprule
+kind & $\eta$ & $\varepsilon$ & $\norm{A-A_{\mathcal H^2}}_2/\norm A_2$ & $\norm E_2/\tau$ & bound \eqref{eq:backward} & $s/\norm A_2$\\
+\midrule
+second & 1 & $10^{-3}$ & $1.3\cdot10^{-4}$ & 1.56 & 38.7 & 0.304\\
+second & 1 & $10^{-5}$ & $1.1\cdot10^{-6}$ & 1.40 & 38.7 & 0.304\\
+second & 2 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.20 & 26.5 & 0.304\\
+second & 2 & $10^{-5}$ & $1.6\cdot10^{-6}$ & 1.10 & 26.5 & 0.304\\
+first & 1 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.59 & 38.7 & 0.245\\
+first & 1 & $10^{-5}$ & $2.4\cdot10^{-6}$ & 1.42 & 38.7 & 0.245\\
+first & 2 & $10^{-3}$ & $3.5\cdot10^{-4}$ & 1.18 & 26.5 & 0.245\\
+first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.26 & 26.5 & 0.245\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Choice of the admissibility}
+\label{sec:eta}
+\begin{table}[H]
+\centering
+\caption{Sweep of $\eta$. Ellipsoid \eqref{eq:second}, $N=25\,600$, $\kappa=22$, $\varepsilon=10^{-4}$, $n_\text{leaf}=50$; 1 machine with 4 cores.}\label{tab:eta}
+\begin{tabular}{@{}rrr@{}}
+\toprule
+$\eta$ & factor time (s) & memory (MB)\\
+\midrule
+1 & 2.43 & 724\\
+1.5 & 1.88 & 512\\
+2 & 1.68 & 426\\
+3 & 1.60 & 392\\
+\bottomrule
+\end{tabular}
+\end{table}
+$\eta=3$ is a little faster, but its root is large ($n_0=660$) and the ranks are larger. The default is $\eta=2$.
+
+\section{Distributed runs}
+\label{sec:distributed}
+\code{test_solver} compares the solution for $P=2,3,5$ with the solution of 1 process in the same program. The difference is exactly 0 (Proposition~\ref{prop:bits}).
+\begin{table}[H]
+\centering
+\caption{Messages and memory. Ellipsoid, $N=4000$, $\kappa=5$, $\varepsilon=10^{-4}$, $t=1$; sums over all processes. The residual, $n_0$ and the number of updates are equal for all $P$.}\label{tab:distributed}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{sent (MB)} & messages & factors & largest peak of\\
+\cmidrule(lr){2-4}
+$P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
+\midrule
+1 & 0 & 0 & 0 & 0 & 43.6 & 75.9\\
+2 & 7.9 & 17.7 & 0.15 & 285 & 43.6 & 41.7\\
+3 & 20.9 & 39.9 & 0.45 & 733 & 43.6 & 39.8\\
+4 & 21.2 & 43.2 & 0.40 & 1094 & 43.6 & 24.9\\
+\bottomrule
+\end{tabular}
+\end{table}
+The factor memory does not depend on $P$, as \eqref{eq:memory} states. The machine had other load, so this table has no times; Table~\ref{tab:scaling} is for the times.
+\begin{table}[H]
+\centering
+\caption{Quality of the partition: largest near-field weight over the mean. Ellipsoid, $N=4000$, $\eta=2$.}\label{tab:partition}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+$P$ & 1 & 2 & 3 & 4 & 7 & 16 & 64\\
+\midrule
+$\ell_\text{cut}$ & 0 & 3 & 4 & 4 & 5 & 6 & 7\\
+max/mean & 1.00 & 1.01 & 1.10 & 1.01 & 1.12 & 1.14 & 1.20\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Scaling}
+\label{sec:scalingruns}
+\begin{table}[H]
+\centering
+\caption{Scaling runs and replay model.}\label{tab:scaling}
+\begin{tabular}{@{}rrrrrrrrr@{}}
+\toprule
+$N$ & $\varepsilon$ & $P$ & $t$ & build (s) & factor (s) & solve (s) & MB per process & model (s)\\
+\midrule
+\multicolumn{9}{c}{TBD}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================================
+\chapter{Limits and roadmap}
+\label{ch:limits}
+\section{High frequency}
+\label{sec:highfreq}
+Let a box of level $\ell$ have diameter $a_\ell$. On a surface $a_\ell^2\propto2^{-\ell}$. With a fixed number of points per wavelength $\kappa^2\propto N$. So $\kappa a_\ell\propto(N/2^\ell)^{1/2}$. Let the rank grow as $k_\ell\propto(\kappa a_\ell)^\sigma$. \eqref{eq:memory} and Table~\ref{tab:flops} give
+\begin{equation}
+\mathcal M\propto\sum_\ell2^\ell k_\ell^2\propto\sum_\ell2^\ell\Big(\frac N{2^\ell}\Big)^{\sigma},\qquad
+F\propto\sum_\ell2^\ell k_\ell^3\propto\sum_\ell2^\ell\Big(\frac N{2^\ell}\Big)^{3\sigma/2}.
+\label{eq:highfreq}
+\end{equation}
+\begin{table}[H]
+\centering
+\caption{Growth at a fixed number of points per wavelength, from \eqref{eq:highfreq}.}\label{tab:highfreq}
+\begin{tabular}{@{}lllL{72mm}@{}}
+\toprule
+rank law & memory & flops & occurrence\\
+\midrule
+bounded, $\sigma=0$ & $O(N)$ & $O(N)$ & fixed $\kappa$\\
+linear, $\sigma=1$ & $O(N\log N)$ & $O(N^{3/2})$ & coplanar patches; statement of \cite{chai2013} for 3D\\
+quadratic, $\sigma=2$ & $O(N^2)$ & $O(N^3)$ & facing patches; statement of \cite{sushnikova2023}\\
+\bottomrule
+\end{tabular}
+\end{table}
+Published direct solvers with low-rank blocks and strong admissibility stop near 50 to 100 wavelengths: $1.25\cdot10^6$ unknowns, 49 wavelengths, 459.5\,GB \cite{sushnikova2023}; more than $10^6$ unknowns, 96 wavelengths \cite{chai2013}. A butterfly $\mathcal H$-LU solved a CFIE problem with $14.2\cdot10^6$ unknowns and 243 wavelengths \cite{guo2017}. PEAKH2 uses low-rank blocks, so expect the same limit.
+
+\section{Limits}
+\label{sec:limits}
+\begin{table}[H]
+\centering
+\caption{Limits.}\label{tab:limits}
+\begin{tabular}{@{}L{36mm}L{62mm}L{54mm}@{}}
+\toprule
+item & limit & action\\
+\midrule
+tolerance & $\varepsilon\ge10^{-7}$ (Section~\ref{sec:recompress}) & QR or SVD in place of Grams\\
+sample & fixed size, no proof for columns outside the sample & check \code{sampled_residual}; increase \code{sample}\\
+EFIE & error grows with $\cond_2(A)$ & CFIE on closed bodies; smaller \code{eps}\\
+gap split & a leaf can be larger than \code{nleaf} & use it only for close sheets\\
+colours & 15 to 50 rounds for each level & fewer rounds: asynchronous tasks\\
+coarse levels & fewer boxes than $P\,n_\text{col}$ & threads in 1 box; larger leaves\\
+root & 1D column tiles; the panel is serial; each step waits & 2D block-cyclic LU\\
+replicated data & $120\,N$ bytes for each process, \eqref{eq:replicated} & distributed mesh and tree for $N>10^8$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Roadmap}
+\label{sec:roadmap}
+\begin{longtable}{@{}L{30mm}L{66mm}L{56mm}@{}}
+\caption{Roadmap.}\label{tab:roadmap}\\
+\toprule
+step & idea & evidence, risk\\
+\midrule
+\endfirsthead
+\toprule
+step & idea & evidence, risk\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+rank study & measure $k_\ell$ against $\kappa a_\ell$ on a sphere, a plate and a cavity; fit $\sigma$ of \eqref{eq:highfreq} & decides the next steps\\
+butterfly & switch level: RS-S for boxes up to a few wavelengths; butterfly blocks above & constant butterfly rank to 243 wavelengths \cite{guo2017}; no published RS-S LU with butterfly blocks was found\\
+directional bases & nested directional $\mathcal H^2$ bases on the upper levels \cite{boerm2017} & compression only; no LU is published in the sources read\\
+asynchronous tasks & start a box when its inputs are there; keep the order of the writes for equal bits & up to $2\times$ against fork-join for HSS-ULV; overhead grows with the node count \cite{deshmukh2023}\\
+ScaLAPACK root & 2D block-cyclic LU of the root & necessary if $n_0$ is large: $n_0\sim n^{4/9}$ at 10 points per wavelength \cite{sushnikova2023}\\
+GPU & batch the boxes of 1 colour; K2 and K3 are products of equal shape after padding & 512 GPUs for symmetric positive definite kernels \cite{ma2024}; coloured batches with 16 threads \cite{boukaram2025}\\
+precomputed fill & put the fill into the bases before the LU: no colour rounds & scales to 10\,240 cores; larger ranks; extra pass \cite{ma2022}\\
+randomised build & RS-S from products $A\Omega$ only & for kernels without fast entries \cite{yesypenko2026}\\
+\end{longtable}
+For comparison: distributed RS-S is published for 2D problems with $1.07\cdot10^9$ unknowns \cite{liang2024} and for 3D volume problems with $3.62\cdot10^9$ unknowns on 512 nodes, weak-scaling efficiency 16 to 35\,\% \cite{liang2026}. Both use symmetric kernels on uniform grids. The sources read contain no distributed RS-S for complex non-symmetric RWG matrices with an algebraic nested ID.
+
+%======================================================================================
+\begin{thebibliography}{99}
+\small\setlength{\itemsep}{1pt}
+\addcontentsline{toc}{chapter}{Bibliography}
+\bibitem{adrian2021} S.~B. Adrian, A. D\'ely, D. Consoli, A. Merlini, F.~P. Andriulli. Electromagnetic integral equations: insights in conditioning and preconditioning. \emph{IEEE Open J. Antennas Propag.} 2, 1143--1174, 2021.
+\bibitem{boerm2010} S. B\"orm. \emph{Efficient Numerical Methods for Non-local Operators}. EMS Tracts in Mathematics 14, 2010.
+\bibitem{boerm2017} S. B\"orm. Directional $\mathcal H^2$-matrix compression for high-frequency problems. \emph{Numer. Linear Algebra Appl.}, 2017. arXiv:1510.07087.
+\bibitem{boerm2023} S. B\"orm, J. Henningsen. Memory-efficient compression of $\mathcal{DH}^2$-matrices for high-frequency Helmholtz problems. arXiv:2310.00111, 2023.
+\bibitem{boukaram2025} W. Boukaram, D. Keyes, S. Li, Y. Liu, G. Turkiyyah. Linear complexity $\mathcal H^2$ direct solver for fine-grained parallel architectures. arXiv:2509.11152, 2025.
+\bibitem{cai2022} D. Cai, H. Huang, E. Chow, Y. Xi. Data-driven construction of hierarchical matrices with nested bases. arXiv:2206.01885, 2022.
+\bibitem{chai2013} W. Chai, D. Jiao. A theoretical study on the rank of integral operators for broadband electromagnetic modeling from static to electrodynamic frequencies. \emph{IEEE Trans. Compon. Packag. Manuf. Technol.} 3(12), 2113--2126, 2013.
+\bibitem{coulier2017} P. Coulier, H. Pouransari, E. Darve. The inverse fast multipole method: using a fast approximate direct solver as a preconditioner for dense linear systems. \emph{SIAM J. Sci. Comput.} 39(3), A761--A796, 2017. arXiv:1508.01835.
+\bibitem{deshmukh2023} S. Deshmukh, Q. Ma, R. Yokota, G. Bosilca. $O(N)$ distributed direct factorization of structured dense matrices using runtime systems. \emph{ICPP}, 2023. arXiv:2311.00921.
+\bibitem{gebremedhin2005} A.~H. Gebremedhin, F. Manne, A. Pothen. What color is your Jacobian? Graph coloring for computing derivatives. \emph{SIAM Review} 47(4), 629--705, 2005.
+\bibitem{guo2017} H. Guo, Y. Liu, J. Hu, E. Michielssen. A butterfly-based direct integral-equation solver using hierarchical LU factorization for analyzing scattering from electrically large conducting objects. \emph{IEEE Trans. Antennas Propag.} 65(9), 4742--4750, 2017. arXiv:1610.00042.
+\bibitem{liang2024} T. Liang, C. Chen, P.-G. Martinsson, G. Biros. An $O(N)$ distributed-memory parallel direct solver for planar integral equations. \emph{IPDPS}, 440--452, 2024. arXiv:2310.15458.
+\bibitem{liang2026} T. Liang, C. Chen, J. Demmel, Y. Liu. Scaling $\mathcal H^2$ factorization to billion-unknown three-dimensional problems. arXiv:2610.30131, 2026.
+\bibitem{ma2018} M. Ma, D. Jiao. Accuracy directly controlled fast direct solution of general $\mathcal H^2$-matrices and its application to solving electrodynamic volume integral equations. \emph{IEEE Trans. Microw. Theory Techn.} 66(1), 35--48, 2018. arXiv:1703.06155.
+\bibitem{ma2022} Q. Ma, S. Deshmukh, R. Yokota. Scalable linear time dense direct solver for 3-D problems without trailing sub-matrix dependencies. \emph{SC22}, 2022. arXiv:2208.10907.
+\bibitem{ma2024} Q. Ma, R. Yokota. An inherently parallel $\mathcal H^2$-ULV factorization for solving dense linear systems on GPUs. \emph{Int. J. High Perform. Comput. Appl.} 38(4), 2024. arXiv:2502.02395.
+\bibitem{mikhalev2013} A.~Y. Mikhalev, I.~V. Oseledets. Iterative representing set selection for nested cross approximation. arXiv:1309.1773, 2013.
+\bibitem{minden2017} V. Minden, K.~L. Ho, A. Damle, L. Ying. A recursive skeletonization factorization based on strong admissibility. \emph{Multiscale Model. Simul.} 15(2), 768--796, 2017. arXiv:1609.08130.
+\bibitem{sushnikova2023} D. Sushnikova, L. Greengard, M. O'Neil, M. Rachh. FMM-LU: a fast direct solver for multiscale boundary integral equations in three dimensions. \emph{Multiscale Model. Simul.} 21(4), 1570--1601, 2023. arXiv:2201.07325.
+\bibitem{yesypenko2026} A. Yesypenko, P.-G. Martinsson. Randomized strong recursive skeletonization: simultaneous compression and LU factorization of hierarchical matrices using matrix-vector products. \emph{J. Sci. Comput.} 106(3), 63, 2026. arXiv:2311.01451.
+\end{thebibliography}
+\end{document}

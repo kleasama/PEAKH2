@@ -1,0 +1,218 @@
+// Cluster tree, interaction lists, colours, far-field samples.
+#include <algorithm>
+#include <numeric>
+#include <random>
+#include <set>
+
+#include "check.hpp"
+#include "kernel.hpp"
+#include "tree.hpp"
+
+using namespace ph2;
+
+namespace {
+Tree tree(const std::vector<double>& x, int nleaf, double gap = 0) {
+  TreeOptions o;
+  o.nleaf = nleaf, o.gap = gap;
+  return build_tree(x, o);
+}
+std::vector<std::vector<double>> clouds() {
+  return {ellipsoid(700, {1, 0.6, 0.35}).x, ellipsoid(333, {1, 1, 8}).x, two_plates(800, 0.05).x};
+}
+// Graph distance 0, 1, 2 or 3 (= more) of 2 nodes, from the box geometry only.
+int hops(const Tree& t, int level, int a, int b, double eta) {
+  if (a == b) return 0;
+  if (!admissible(t.box[a], t.box[b], eta)) return 1;
+  for (int c = t.first(level); c < 2 * t.first(level); c++)
+    if (!admissible(t.box[a], t.box[c], eta) && !admissible(t.box[c], t.box[b], eta)) return 2;
+  return 3;
+}
+}  // namespace
+
+TEST(rank_median_split_sizes) {
+  const auto x = ellipsoid(1023, {1, 0.6, 0.35}).x;
+  for (int n : {1, 7, 8, 9, 64, 1000, 1023}) {
+    const Tree t = tree({x.begin(), x.begin() + 3 * n}, 8);
+    auto p = t.perm;
+    std::sort(p.begin(), p.end());
+    for (int i = 0; i < n; i++) CHECK(p[i] == i);
+    for (int l = 0; l <= t.depth; l++)
+      for (int i = t.first(l); i < 2 * t.first(l); i++) CHECK(t.size(i) == n >> l || t.size(i) == (n >> l) + 1);
+    int leaf = 0, above = 9;
+    for (int i = t.first(t.depth); i < t.nodes(); i++) leaf = std::max(leaf, t.size(i));
+    if (t.depth) above = t.size(3 * t.first(t.depth - 1) / 2);
+    CHECK(leaf <= 8);
+    CHECK(above >= 8);  // the tree is not deeper than necessary
+  }
+}
+
+TEST(split_is_at_the_median_of_the_longest_side) {
+  for (const auto& x : clouds()) {
+    const Tree t = tree(x, 20);
+    for (int i = 1; i < t.first(t.depth); i++) {
+      const Box3 &b = t.box[i], &l = t.box[2 * i], &r = t.box[2 * i + 1];
+      double side = 0, gap = -1e300;
+      for (int c = 0; c < 3; c++) side = std::max(side, b.hi[c] - b.lo[c]);
+      for (int c = 0; c < 3; c++) {
+        if (b.hi[c] - b.lo[c] == side) gap = std::max(gap, r.lo[c] - l.hi[c]);
+        CHECK(std::min(l.lo[c], r.lo[c]) == b.lo[c] && std::max(l.hi[c], r.hi[c]) == b.hi[c]);
+      }
+      CHECK(gap >= 0);
+    }
+  }
+}
+
+TEST(tree_does_not_depend_on_the_input_order) {
+  const auto x = ellipsoid(500, {1, 0.6, 0.35}).x;
+  std::vector<int> s(500);
+  std::iota(s.begin(), s.end(), 0);
+  std::shuffle(s.begin(), s.end(), std::mt19937(1));
+  std::vector<double> y;
+  for (int i : s) y.insert(y.end(), &x[3 * i], &x[3 * i] + 3);
+  const Tree a = tree(x, 16), b = tree(y, 16);
+  for (int i = 0; i < 500; i++) CHECK(a.perm[i] == s[b.perm[i]]);
+}
+
+TEST(equal_coordinates_are_ordered_by_number) {
+  std::vector<double> x(3 * 40, 1.0);
+  const Tree t = tree(x, 5);
+  for (int i = 0; i < 40; i++) CHECK(t.perm[i] == i);
+}
+
+TEST(gap_split_keeps_sheets_apart) {
+  // 200 points on a line, a gap of 0.5 after `cut` points.
+  const auto split = [](int cut, double gap) {
+    std::vector<double> x;
+    for (int i = 0; i < 200; i++) x.insert(x.end(), {i / 200.0 + (i < cut ? 0 : 0.5), 0, 0});
+    return tree(x, 50, gap).size(2);
+  };
+  CHECK(split(80, 0.1) == 80);
+  CHECK(split(120, 0.1) == 120);
+  CHECK(split(80, 0) == 100);     // option off
+  CHECK(split(80, 0.5) == 100);   // gap below the threshold
+  CHECK(split(30, 0.1) == 100);   // gap outside the middle 25 %
+}
+
+TEST(tree_rejects_empty_input) {
+  CHECK_THROWS(tree({}, 8), std::invalid_argument);
+  CHECK_THROWS(tree({0, 0, 0}, 0), std::invalid_argument);
+}
+
+TEST(box_distance_and_admissibility) {
+  const Box3 a{{0, 0, 0}, {1, 2, 2}}, b{{4, 6, 1}, {5, 6, 3}}, c{{1, 0, 0}, {2, 2, 2}};
+  CHECK_LE(std::abs(diam(a) - 3), 1e-15);
+  CHECK_LE(std::abs(dist(a, b) - 5), 1e-15);  // 3-4-5 triangle, overlap in z
+  CHECK(dist(b, a) == dist(a, b) && dist(a, c) == 0);
+  CHECK(admissible(a, b, 0.61) && !admissible(a, b, 0.59));
+  CHECK(!admissible(a, c, 1e9));  // boxes in contact are never far
+}
+
+TEST(traversal_covers_each_index_pair_one_time) {
+  for (const auto& x : clouds())
+    for (double eta : {1.0, 2.0, 3.0}) {
+      const Tree t = tree(x, 16);
+      const Lists l = build_lists(t, eta);
+      const int n = int(t.n);
+      std::vector<int> hit(std::size_t(n) * n, 0);
+      const auto mark = [&](int s, int r) {
+        for (int i = t.beg[s]; i < t.end[s]; i++)
+          for (int j = t.beg[r]; j < t.end[r]; j++) hit[std::size_t(i) * n + j]++;
+      };
+      int top = t.depth + 1;
+      for (int s = 1; s < t.nodes(); s++) {
+        for (int r : l.far[s]) {
+          mark(s, r);
+          CHECK(admissible(t.box[s], t.box[r], eta) && level_of(s) == level_of(r));
+          top = std::min(top, level_of(s));
+        }
+        if (level_of(s) == t.depth) for (int r : l.near[s]) mark(s, r);
+      }
+      CHECK(std::count(hit.begin(), hit.end(), 1) == std::int64_t(n) * n);
+      CHECK(l.top == top);
+    }
+}
+
+TEST(near_and_ring_are_graph_distance_1_and_2) {
+  for (const auto& x : clouds()) {
+    const Tree t = tree(x, 16);
+    const Lists l = build_lists(t, 2);
+    for (int lev = 0; lev <= t.depth; lev++)
+      for (int a = t.first(lev); a < 2 * t.first(lev); a++)
+        for (int b = t.first(lev); b < 2 * t.first(lev); b++) {
+          const int h = hops(t, lev, a, b, 2);
+          CHECK(l.is_near(a, b) == (h <= 1));
+          CHECK(std::binary_search(l.ring[a].begin(), l.ring[a].end(), b) == (h == 2));
+        }
+  }
+}
+
+TEST(tree_without_far_pairs) {
+  const Tree t = tree(ellipsoid(40, {1, 1, 1}).x, 20);
+  const Lists l = build_lists(t, 0.1);
+  CHECK(l.top == t.depth + 1);
+  CHECK(l.near[2] == std::vector<int>({2, 3}) && l.ring[2].empty());
+  CHECK(far_sample(t, l, 2, 10).empty());
+}
+
+TEST(colour_classes_have_distance_above_2) {
+  for (const auto& x : clouds()) {
+    const Tree t = tree(x, 8);
+    const Lists l = build_lists(t, 2);
+    for (int lev = 0; lev <= t.depth; lev++) {
+      const auto cls = colour_level(t, l, lev);
+      std::vector<int> all;
+      for (const auto& c : cls) {
+        all.insert(all.end(), c.begin(), c.end());
+        for (int a : c)
+          for (int b : c) CHECK(a == b || hops(t, lev, a, b, 2) == 3);
+      }
+      std::sort(all.begin(), all.end());
+      CHECK(int(all.size()) == t.count(lev) && std::unique(all.begin(), all.end()) == all.end());
+      std::size_t deg = 0;  // greedy bound: degree of the squared graph + 1
+      for (int a = t.first(lev); a < 2 * t.first(lev); a++) deg = std::max(deg, l.near[a].size() + l.ring[a].size());
+      CHECK(cls.size() <= deg);
+    }
+  }
+}
+
+TEST(bit_reversed_prefix_is_spread) {
+  CHECK(bit_reversed(8, 8) == std::vector<int>({0, 4, 2, 6, 1, 5, 3, 7}));
+  CHECK(bit_reversed(6, 9) == std::vector<int>({0, 4, 2, 1, 5, 3}));
+  CHECK(bit_reversed(0, 3).empty());
+  for (int n : {5, 64, 100, 257})
+    for (int c = 1; c <= n; c++) {
+      auto p = bit_reversed(n, c);
+      const auto full = bit_reversed(n, n);
+      CHECK(int(p.size()) == c && std::equal(p.begin(), p.end(), full.begin()));
+      std::sort(p.begin(), p.end());
+      p.push_back(n);
+      int gap = p[0];
+      for (int i = 0; i < c; i++) gap = std::max(gap, p[i + 1] - p[i]);
+      CHECK(p[0] == 0 && gap * c <= 4 * n);  // each gap is at most 4 times the mean gap
+      CHECK(std::adjacent_find(p.begin(), p.end()) == p.end());
+    }
+}
+
+TEST(far_sample_is_in_the_far_field) {
+  const Tree t = tree(ellipsoid(900, {1, 0.6, 0.35}).x, 16);
+  const Lists l = build_lists(t, 2);
+  for (int s = t.first(l.top); s < t.nodes(); s++) {
+    std::set<int> far;
+    for (int i = 0; i < t.n; i++) far.insert(far.end(), i);
+    for (int r : l.near[s])
+      for (int i = t.beg[r]; i < t.end[r]; i++) far.erase(i);
+    for (int count : {1, 10, 40, 1800}) {
+      const auto p = far_sample(t, l, s, count);
+      const std::set<int> q(p.begin(), p.end());
+      CHECK(q.size() == p.size() && int(p.size()) <= count);
+      CHECK(std::includes(far.begin(), far.end(), q.begin(), q.end()));
+      CHECK(far.empty() || !p.empty());
+      if (count == 1800) CHECK(q == far);  // a large count takes the full far field
+      if (count != 40) continue;
+      std::vector<int> per;  // even share: each own far cluster gets samples
+      for (int r : l.far[s])
+        per.push_back(int(std::count_if(p.begin(), p.end(), [&](int i) { return t.beg[r] <= i && i < t.end[r]; })));
+      if (per.size() > 1 && per.size() <= 20) CHECK(*std::min_element(per.begin(), per.end()) > 0);
+    }
+  }
+}
