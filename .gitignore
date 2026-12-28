@@ -1,6 +1,7 @@
-build/
-deps/
-reports/
+/build/
+/deps/
+/reports/
+/docs/build/
 __pycache__/
 *.aux
 *.log

@@ -1,6 +1,7 @@
 """Tests of kg/check.py: each fault class on a small tree, and the real graph."""
 import contextlib
 import io
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,6 +59,15 @@ class Tree(unittest.TestCase):
         self.assertEqual(self.faults(g, x, no_docs=True), [])
         # The flag accepts a missing file only: labels of an existing file are checked.
         self.assertEqual(self.faults(g, no_docs=True), ["a: doc -> missing label sec:b"])
+
+    def test_file_ignored_by_git(self):
+        r = self.tree(NODE, {"kg/build/b.yaml": NODE.replace("id: a", "id: b"), "build/x.o": "",
+                             ".gitignore": "build/\n"})
+        self.assertEqual(check.check(r), [])  # not a repository
+        subprocess.run(["git", "init", "-q", str(r)], check=True)
+        self.assertEqual(check.check(r), ["kg/build/b.yaml: ignored by git"])
+        (r / ".gitignore").write_text("/build/\n")
+        self.assertEqual(check.check(r), [])
 
     def test_cite(self):
         s = "void foo();  // sec:a, tab:z\n// see Table 3\n"
