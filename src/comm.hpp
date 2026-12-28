@@ -62,8 +62,8 @@ std::vector<int> unpack_ints(const Mat& m);
 
 // Element-wise maximum over the processes: shares per-node integers (unset entries are -1 or 0).
 void share_max(MPI_Comm c, std::vector<int>& v);
-// Sum and broadcast of a block of any size (MPI counts are 32-bit).
-void share_sum(MPI_Comm c, Mat& m);
-void share_from(MPI_Comm c, int root, Mat& m);
+// Sum and broadcast of a block of any size, `chunk` entries per call (MPI counts are 32-bit).
+void share_sum(MPI_Comm c, Mat& m, std::int64_t chunk = 1 << 28);
+void share_from(MPI_Comm c, int root, Mat& m, std::int64_t chunk = 1 << 28);
 
 }  // namespace ph2
