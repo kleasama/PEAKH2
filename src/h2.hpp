@@ -16,9 +16,11 @@ struct Options {
   double eta = 2;          // admissibility: far if max diameter <= eta * distance
   int nleaf = 50;
   double id_factor = 20;   // ID tolerance = eps / id_factor
-  double sample = 1;       // scale of the far-field sample size
+  double sample = 1;       // scale of the first far-field sample
+  int check = 16;          // sample columns that test the ID; a box that fails gets 2 x the sample (0: no test)
   double gap = 0;          // gap-snap split (0: pure rank-median)
-  double guard = 1e-8;     // smallest pivot ratio of A_RR before the common-basis fallback
+  bool equilibrate = true; // unit diagonal: the tolerance holds on small and large mesh elements
+  double guard = 2e-5;     // smallest pivot ratio of A_RR; weaker directions go to the skeleton
   double screen = 200;     // skip a Schur update with |G| |H| <= eps * scale / screen (0: never skip)
   int root_tile = 96;      // column tile of the distributed root LU
   bool keep_h2 = false;    // keep near and coupling blocks for products after the LU
@@ -32,25 +34,31 @@ struct Stats {
   std::int64_t entries = 0;                              // matrix entries evaluated
   std::int64_t updates = 0, skipped = 0;                 // Schur updates done, screened out
   std::int64_t b_h2 = 0, b_factor = 0, b_peak = 0;       // bytes on this process
-  int root_size = 0, guarded = 0, fill_added = 0;
-  double scale = 0, min_pivot = 1;
+  int root_size = 0, guarded = 0, fill_added = 0, resampled = 0;
+  double scale = 0;      // s: largest 2-norm of a leaf diagonal block
+  double min_pivot = 1;
 };
 
 // Data that every module shares.  The tree, the lists and the owner map are equal on all processes.
 struct Context {
-  MPI_Comm comm;
+  MPI_Comm comm = MPI_COMM_NULL;  // own copy of the communicator of the caller
   int rank = 0, procs = 1;
-  const Kernel& a;
+  const Kernel& a;                // must live as long as the solver
   Options opt;
   Tree tree;
   Lists lists;
   Owner owner;
+  std::vector<double> scale;      // d_i = |A_ii|^-1/2 in tree order; the solver works on D A D
   Stats st;
   Context(const Kernel& k, const Options& o, MPI_Comm c);
+  ~Context();
+  Context(const Context&) = delete;
+  Context& operator=(const Context&) = delete;
   bool mine(int x) const { return owner.home(x) == rank; }
   std::vector<int> homes(int level) const;          // boxes of a level with home on this process
   std::vector<int> groups(int level) const;         // boxes of a level with this process in the group
-  Mat entries(const std::vector<int>& rows, const std::vector<int>& cols) const;  // tree positions
+  // Entries at tree positions: of D A D, or of A.
+  Mat entries(const std::vector<int>& rows, const std::vector<int>& cols, bool scaled = true) const;
   std::pair<int, int> local_range() const;          // tree positions of the local vector part
 };
 
@@ -62,8 +70,9 @@ struct H2 {
   std::int64_t bytes() const;
 };
 
-H2 build_h2(Context& c);
+H2 build_h2(Context& c);                 // nested bases, couplings, diagonal near blocks
 void recompress(Context& c, H2& h);
+void build_near(Context& c, H2& h);      // the other near blocks: last, they are the largest part
 // y = A_H2 x for the local parts (rows = local_range).
 Mat h2_apply(Context& c, const H2& h, const Mat& x);
 

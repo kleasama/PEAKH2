@@ -6,6 +6,11 @@
 using namespace ref;
 
 namespace {
+H2 build_blocks(Context& c) {
+  H2 h = build_h2(c);
+  build_near(c, h);
+  return h;
+}
 // The H2 matrix as a dense matrix in tree order (product with the identity).
 Mat as_dense(Context& c, const H2& h) {
   const auto [a, b] = c.local_range();
@@ -16,11 +21,12 @@ Mat as_dense(Context& c, const H2& h) {
   sum(f);
   return f;
 }
+// D A D in tree order: the matrix that the solver works on.
 Mat tree_order(const Context& c, const Mat& a) {
   const auto& p = c.tree.perm;
   Mat t(a.rows(), a.cols());
   for (int j = 0; j < a.cols(); j++)
-    for (int i = 0; i < a.rows(); i++) t(i, j) = a(p[i], p[j]);
+    for (int i = 0; i < a.rows(); i++) t(i, j) = c.scale[i] * a(p[i], p[j]) * c.scale[j];
   return t;
 }
 std::vector<int> leaf_of(const Tree& t) {
@@ -64,7 +70,7 @@ double nested_defect(const Context& c, const H2& h) {
 }
 void check_product(const std::string& name, const Kernel& a, const Options& o, double factor) {
   Context c(a, o, MPI_COMM_WORLD);
-  H2 h = build_h2(c);
+  H2 h = build_blocks(c);
   recompress(c, h);
   if (c.lists.top >= c.tree.depth) check::fail(name.c_str(), 0, "the case has only 1 far level");
   const Error e = error(c, h, tree_order(c, dense(a)));
@@ -96,7 +102,7 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
   const auto a = body(1000);
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
   const Mat d = tree_order(c, dense(*a));
-  H2 h = build_h2(c);
+  H2 h = build_blocks(c);
   const int ru = total(h.ru), rv = total(h.rv);
   const double b = bytes(h);
   CHECK_LE(error(c, h, d).far / c.opt.eps, 0.5);  // the ID uses eps / 20
@@ -112,7 +118,7 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
 TEST(weights_give_the_singular_values_of_the_far_field) {
   const auto a = body(1000);
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
-  H2 h = build_h2(c);
+  H2 h = build_blocks(c);
   const Mat d = as_dense(c, h);
   recompress(c, h);
   const Tree& t = c.tree;
@@ -127,7 +133,7 @@ TEST(weights_give_the_singular_values_of_the_far_field) {
       std::vector<double> lam;
       Mat w;
       herm_eig(mul(f, f, 'N', 'C'), lam, w);
-      const double cut = 1e-8 * lam.back();
+      const double cut = std::max(1e-8 * lam.back(), std::pow(0.02 * c.opt.eps * c.st.scale, 2));
       const auto above = [&](double v) { return int(std::count_if(lam.begin(), lam.end(), [&](double q) { return q > v; })); };
       const int r = (s ? h.rv : h.ru)[x];
       CHECK(above(1.0001 * cut) <= r && r <= above(0.9999 * cut));
@@ -150,7 +156,7 @@ TEST(more_processes_than_boxes) {
   const auto a = needle(128);
   Context c(*a, options(1e-6), MPI_COMM_WORLD);
   CHECK(c.tree.depth == 2 && c.lists.top == 2);
-  H2 h = build_h2(c);
+  H2 h = build_blocks(c);
   recompress(c, h);
   CHECK_LE(error(c, h, tree_order(c, dense(*a))).far, 3e-6);
 }
@@ -164,7 +170,7 @@ TEST(far_blocks_of_rank_0) {
     KernelPtr a = std::make_shared<Short>(g, 0.15);
     if (s < 2) a = std::make_shared<Masked>(g, s ? one : half, s ? half : one);
     Context c(*a, o, MPI_COMM_WORLD);
-    H2 h = build_h2(c);
+    H2 h = build_blocks(c);
     recompress(c, h);
     const Tree& t = c.tree;
     int zero = 0;
@@ -209,7 +215,7 @@ TEST(errors) {
   CHECK_THROWS(Context(PointKernel(PointCloud{}, 1), options(1e-4), MPI_COMM_WORLD), std::invalid_argument);
   // A lost near block is an error, not a wrong product.
   Context c(*a, options(1e-4, 100), MPI_COMM_SELF);
-  H2 h = build_h2(c);
+  H2 h = build_blocks(c);
   h.near.clear();
   CHECK_THROWS(h2_apply(c, h, rhs(100, 1)), std::logic_error);
 }

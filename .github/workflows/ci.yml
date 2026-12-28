@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: $APT update && $APT install -y --no-install-recommends latexmk lmodern texlive-latex-recommended texlive-latex-extra texlive-science texlive-pictures texlive-plain-generic texlive-science
+      - run: $APT update && $APT install -y --no-install-recommends latexmk lmodern texlive-latex-recommended texlive-latex-extra texlive-pictures texlive-plain-generic texlive-science
       - run: make docs
       - uses: actions/upload-artifact@v5
         with:

@@ -79,24 +79,28 @@ void Exchange::run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap
     v->erase(std::unique(v->begin(), v->end()), v->end());
   }
   // Message: per block 1 header (rows, cols), then all data, both in key order.
+  // All statements that can throw are before the first MPI_Isend: an active send must keep its buffer.
   std::vector<Mat> buf;
-  std::vector<MPI_Request> req;
+  std::vector<int> to;
   constexpr int tag = 71;
   for (std::size_t a = 0, b; a < out_.size(); a = b) {
     std::int64_t len = 0;
     for (b = a; b < out_.size() && out_[b].first == out_[a].first; b++) len += 1 + get(out_[b].second).size();
     if (len > INT_MAX) throw std::runtime_error("Exchange: message above 2^31 - 1 entries");
     buf.emplace_back(int(len), 1, false);
+    to.push_back(out_[a].first);
     cplx *h = buf.back().data(), *d = h + (b - a);
     for (std::size_t i = a; i < b; i++) {
       const Mat& m = get(out_[i].second);
       *h++ = cplx(m.rows(), m.cols());
       if (!m.empty()) d = std::copy_n(m.data(), m.size(), d);
     }
-    req.emplace_back();
-    MPI_Isend(buf.back().data(), int(len), MPI_C_DOUBLE_COMPLEX, out_[a].first, tag, comm_, &req.back());
+  }
+  std::vector<MPI_Request> req(buf.size());
+  for (std::size_t i = 0; i < buf.size(); i++) {
+    MPI_Isend(buf[i].data(), buf[i].rows(), MPI_C_DOUBLE_COMPLEX, to[i], tag, comm_, &req[i]);
     st.messages++;
-    st.bytes += len * std::int64_t(sizeof(cplx));
+    st.bytes += buf[i].size() * std::int64_t(sizeof(cplx));
   }
   for (std::size_t a = 0, b; a < in_.size(); a = b) {
     for (b = a; b < in_.size() && in_[b].first == in_[a].first; b++) {}
@@ -133,6 +137,18 @@ std::vector<int> unpack_ints(const Mat& m) {
 }
 void share_max(MPI_Comm c, std::vector<int>& v) {
   MPI_Allreduce(MPI_IN_PLACE, v.data(), int(v.size()), MPI_INT, MPI_MAX, c);
+}
+
+namespace {
+constexpr std::int64_t chunk = 1 << 28;  // entries of 1 collective call
+}
+void share_sum(MPI_Comm c, Mat& m) {
+  for (std::int64_t i = 0; i < m.size(); i += chunk)
+    MPI_Allreduce(MPI_IN_PLACE, m.data() + i, int(2 * std::min(chunk, m.size() - i)), MPI_DOUBLE, MPI_SUM, c);
+}
+void share_from(MPI_Comm c, int root, Mat& m) {
+  for (std::int64_t i = 0; i < m.size(); i += chunk)
+    MPI_Bcast(m.data() + i, int(std::min(chunk, m.size() - i)), MPI_C_DOUBLE_COMPLEX, root, c);
 }
 
 }  // namespace ph2

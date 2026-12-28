@@ -8,7 +8,11 @@ namespace ph2 {
 
 class Solver {
  public:
+  // The kernel must live as long as the solver.  An error on 1 of several processes ends the MPI job.
   Solver(const Kernel& a, const Options& opt, MPI_Comm comm = MPI_COMM_WORLD);
+  Solver(Kernel&&, const Options&, MPI_Comm = MPI_COMM_WORLD) = delete;
+  Solver(const Solver&) = delete;
+  Solver& operator=(const Solver&) = delete;
   void build();    // H2 build and recompression
   void factor();   // RS-S LU
   // Distributed form: rows = local_range() in tree order.
@@ -24,9 +28,13 @@ class Solver {
   const Rss& rss() const { return *f_; }
 
  private:
+  template <class F>
+  void guarded(const F& f) const;
+  void rescale(Mat& local, bool inverse) const;
   mutable Context c_;
   H2 h_;
   std::unique_ptr<Rss> f_;
+  bool blocks_ = false;  // near and coupling blocks exist; equal on all processes
 };
 
 }  // namespace ph2

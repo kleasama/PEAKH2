@@ -1,9 +1,12 @@
 #include "tree.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
+
+#include "dense.hpp"
 
 namespace ph2 {
 
@@ -24,24 +27,21 @@ bool admissible(const Box3& a, const Box3& b, double eta) {
   const double d = dist(a, b);
   return d > 0 && std::max(diam(a), diam(b)) <= eta * d;
 }
-int level_of(int node) {
-  int l = 0;
-  while (node >>= 1) l++;
-  return l;
-}
+int level_of(int node) { return std::bit_width(unsigned(node)) - 1; }
 
 Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
   Tree t;
   t.n = std::int64_t(x.size() / 3);
   if (t.n < 1 || opt.nleaf < 1) throw std::invalid_argument("build_tree: empty input");
-  while (((t.n - 1) >> t.depth) + 1 > opt.nleaf) t.depth++;
+  // No leaf is empty: 2^depth <= n.
+  while (((t.n - 1) >> t.depth) + 1 > opt.nleaf && (t.n >> (t.depth + 1)) > 0) t.depth++;
   t.perm.resize(t.n);
   std::iota(t.perm.begin(), t.perm.end(), 0);
   t.beg.assign(t.nodes(), 0);
   t.end.assign(t.nodes(), 0);
   t.box.assign(t.nodes(), Box3{});
   t.end[1] = int(t.n);
-  for (int i = 1; i < t.nodes(); i++) {
+  const auto split = [&](int i, int level) {
     int* p = t.perm.data() + t.beg[i];
     const int n = t.size(i);
     Box3 b{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}};
@@ -55,15 +55,19 @@ Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
     for (int c = 1; c < 3; c++)
       if (b.hi[c] - b.lo[c] > b.hi[ax] - b.lo[ax]) ax = c;
     // Strict total order (coordinate, DoF number): the tree is unique.
-    std::sort(p, p + n, [&](int u, int v) {
+    const auto less = [&](int u, int v) {
       const double a = x[3 * std::size_t(u) + ax], c = x[3 * std::size_t(v) + ax];
       return a < c || (a == c && u < v);
-    });
-    if (i >= t.first(t.depth)) continue;
+    };
+    const bool leaf = level == t.depth;
     int m = n / 2;
+    if (leaf || opt.gap > 0) std::sort(p, p + n, less);
+    else std::nth_element(p, p + m, p + n, less);
+    if (leaf) return;
     if (opt.gap > 0) {
+      const int need = 1 << (t.depth - level - 1);  // 1 DoF for each leaf below a child
       double g = opt.gap * (b.hi[ax] - b.lo[ax]);
-      for (int k = std::max(1, 3 * n / 8); k <= 5 * n / 8 && k < n; k++) {
+      for (int k = std::max(need, 3 * n / 8); k <= std::min(5 * n / 8, n - need); k++) {
         const double d = x[3 * std::size_t(p[k]) + ax] - x[3 * std::size_t(p[k - 1]) + ax];
         if (d > g) g = d, m = k;
       }
@@ -71,14 +75,15 @@ Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
     t.beg[2 * i] = t.beg[i];
     t.end[2 * i] = t.beg[2 * i + 1] = t.beg[i] + m;
     t.end[2 * i + 1] = t.end[i];
-  }
+  };
+  for (int l = 0; l <= t.depth; l++) pfor(t.count(l), [&](std::int64_t i) { split(t.first(l) + int(i), l); });
   return t;
 }
 
 namespace {
 // Dual tree traversal: each inadmissible pair goes to near and, above the leaves, to its 4 child pairs.
 void traverse(const Tree& t, Lists& l, int s, int r) {
-  if (admissible(t.box[s], t.box[r], l.eta)) {
+  if (s != r && admissible(t.box[s], t.box[r], l.eta)) {
     l.far[s].push_back(r);
     return;
   }
@@ -174,8 +179,13 @@ std::vector<int> far_sample(const Tree& t, const Lists& l, int node, int count) 
   std::vector<int> upper, out;
   for (int a = node >> 1; a >= 1; a >>= 1) upper.insert(upper.end(), l.far[a].begin(), l.far[a].end());
   const auto& same = l.far[node];
-  // Half of the sample from the own list, half from the far field of the ancestors.
-  const int a = upper.empty() ? count : same.empty() ? 0 : count / 2;
+  // Half of the sample from the own list, half from the far field of the ancestors; a short half passes the rest on.
+  const auto points = [&](const std::vector<int>& g) {
+    std::int64_t s = 0;
+    for (int c : g) s += t.size(c);
+    return int(std::min<std::int64_t>(s, count));
+  };
+  const int a = std::min(points(same), std::max(count / 2, count - points(upper)));
   sample_group(t, same, a, out);
   sample_group(t, upper, count - a, out);
   return out;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -12,6 +13,8 @@ extern "C" {
 using ph2::cplx;
 void zgemm_(const char*, const char*, const int*, const int*, const int*, const cplx*, const cplx*,
             const int*, const cplx*, const int*, const cplx*, cplx*, const int*);
+void zgemv_(const char*, const int*, const int*, const cplx*, const cplx*, const int*, const cplx*, const int*,
+            const cplx*, cplx*, const int*);
 void ztrsm_(const char*, const char*, const char*, const char*, const int*, const int*, const cplx*,
             const cplx*, const int*, cplx*, const int*);
 void zgeqp3_(const int*, const int*, cplx*, const int*, int*, cplx*, cplx*, const int*, double*, int*);
@@ -19,6 +22,8 @@ void zgeqrf_(const int*, const int*, cplx*, const int*, cplx*, cplx*, const int*
 void zungqr_(const int*, const int*, const int*, cplx*, const int*, const cplx*, cplx*, const int*, int*);
 void zheevd_(const char*, const char*, const int*, cplx*, const int*, double*, cplx*, const int*,
              double*, const int*, int*, const int*, int*);
+void zgesdd_(const char*, const int*, const int*, cplx*, const int*, double*, cplx*, const int*, cplx*, const int*,
+             cplx*, const int*, double*, int*, int*);
 void zgetrf_(const int*, const int*, cplx*, const int*, int*, int*);
 void zlaswp_(const int*, cplx*, const int*, const int*, const int*, const int*, const int*);
 void openblas_set_num_threads(int) __attribute__((weak));
@@ -119,7 +124,12 @@ void gemm(char ta, char tb, cplx alpha, const Mat& a, const Mat& b, cplx beta, M
     if (beta != 1.0) for (std::int64_t i = 0; i < c.size(); i++) c.data()[i] *= beta;
     return;
   }
-  const int la = ld(a), lb = ld(b), lc = ld(c);
+  const int la = ld(a), lb = ld(b), lc = ld(c), one = 1;
+  if (n == 1 && tb == 'N') {
+    const int ma = a.rows(), na = a.cols();
+    zgemv_(&ta, &ma, &na, &alpha, a.data(), &la, b.data(), &one, &beta, c.data(), &one);
+    return;
+  }
   zgemm_(&ta, &tb, &m, &n, &k, &alpha, a.data(), &la, b.data(), &lb, &beta, c.data(), &lc);
 }
 Mat mul(const Mat& a, const Mat& b, char ta, char tb) {
@@ -128,7 +138,31 @@ Mat mul(const Mat& a, const Mat& b, char ta, char tb) {
   return c;
 }
 
-RowId row_id(const Mat& a, double tol) {
+void hermitise(Mat& a) {
+  for (int j = 0; j < a.cols(); j++) {
+    a(j, j) = a(j, j).real();
+    for (int i = j + 1; i < a.rows(); i++) a(j, i) = std::conj(a(i, j));
+  }
+}
+Mat pack_herm(const Mat& a) {
+  const int n = a.cols();
+  const std::int64_t len = std::int64_t(n) * (n + 1) / 2;
+  if (len > INT_MAX) throw std::runtime_error("pack_herm: matrix too large");
+  Mat v(int(len), 1, false);
+  cplx* p = v.data();
+  for (int j = 0; j < n; j++) p = std::copy(a.col(j) + j, a.col(j) + n, p);
+  return v;
+}
+Mat unpack_herm(const Mat& v) {
+  const int n = int((std::sqrt(8.0 * double(v.size()) + 1) - 1) / 2 + 0.5);
+  Mat a(n, n, false);
+  const cplx* p = v.data();
+  for (int j = 0; j < n; j++, p += n - j + 1) std::copy_n(p, n - j, a.col(j) + j);
+  hermitise(a);
+  return a;
+}
+
+RowId row_id(const Mat& a, double tol, double floor) {
   const int m = a.rows(), n = a.cols(), k = std::min(m, n);
   RowId out;
   if (k == 0) {
@@ -148,8 +182,8 @@ RowId row_id(const Mat& a, double tol) {
   zgeqp3_(&n, &m, h.data(), &n, jp.data(), tau.data(), w.data(), &lw, rw.data(), &info);
   require(info, "zgeqp3");
   int r = 0;
-  const double r0 = std::abs(h(0, 0));
-  while (r < k && std::abs(h(r, r)) > tol * r0) r++;
+  out.cut = std::max(tol * std::abs(h(0, 0)), floor);
+  while (r < k && std::abs(h(r, r)) > out.cut) r++;
   Mat t = h.block(0, r, r, m - r);
   if (r > 0 && m > r) {
     const Mat r11 = h.block(0, 0, r, r);
@@ -183,6 +217,29 @@ void herm_eig(const Mat& a, std::vector<double>& lam, Mat& w) {
   std::vector<int> iw(liw);
   zheevd_("V", "L", &n, w.data(), &n, lam.data(), wk.data(), &lw, rw.data(), &lrw, iw.data(), &liw, &info);
   require(info, "zheevd");
+}
+
+void svd(const Mat& a, Mat& x, std::vector<double>& s, Mat& y) {
+  const int n = a.rows();
+  x = y = Mat(n, n);
+  s.assign(n, 0.0);
+  if (n == 0) return;
+  Mat t = a, u(n, n), vh(n, n);
+  std::vector<double> d(n), rw(std::size_t(n) * (5 * std::size_t(n) + 7));
+  std::vector<int> iw(8 * std::size_t(n));
+  int info = 0, lw = -1;
+  cplx q;
+  zgesdd_("A", &n, &n, t.data(), &n, d.data(), u.data(), &n, vh.data(), &n, &q, &lw, rw.data(), iw.data(), &info);
+  lw = int(q.real());
+  std::vector<cplx> w(lw);
+  zgesdd_("A", &n, &n, t.data(), &n, d.data(), u.data(), &n, vh.data(), &n, w.data(), &lw, rw.data(), iw.data(), &info);
+  require(info, "zgesdd");
+  for (int j = 0; j < n; j++) {
+    const int k = n - 1 - j;
+    s[j] = d[k];
+    x.set(0, j, u.block(0, k, n, 1));
+    for (int i = 0; i < n; i++) y(i, j) = std::conj(vh(k, i));
+  }
 }
 
 namespace {
@@ -239,6 +296,15 @@ void lu_right_upper(const Mat& f, Mat& b) {
   const cplx one = 1.0;
   ztrsm_("R", "U", "N", "N", &m, &n, &one, f.data(), &lf, b.data(), &lb);
 }
+void lu_update(const Mat& pan, const std::vector<int>& ipiv, int r, Mat& a) {
+  const int w = pan.cols(), m = pan.rows() - w, n = a.cols(), la = ld(a), lp = ld(pan), i1 = 1;
+  if (n == 0 || w == 0) return;
+  const cplx one = 1.0, neg = -1.0;
+  cplx* p = a.data() + r;
+  zlaswp_(&n, p, &la, &i1, &w, ipiv.data(), &i1);
+  ztrsm_("L", "L", "N", "U", &w, &n, &one, pan.data(), &lp, p, &la);
+  if (m > 0) zgemm_("N", "N", &m, &n, &w, &neg, pan.data() + w, &lp, p, &la, &one, p + w, &la);
+}
 void lu_solve(const Mat& f, const std::vector<int>& ipiv, Mat& b) {
   const int n = f.cols(), m = b.cols(), lf = ld(f), lb = ld(b);
   if (n == 0 || m == 0) return;
@@ -250,7 +316,7 @@ void lu_solve(const Mat& f, const std::vector<int>& ipiv, Mat& b) {
 double norm2(const Mat& a) {
   if (a.empty()) return 0;
   Mat x(a.cols(), 1);
-  for (int i = 0; i < a.cols(); i++) x(i, 0) = 1.0 + 0.5 * std::cos(double(i * i));
+  for (int i = 0; i < a.cols(); i++) x(i, 0) = 1.0 + 0.5 * std::cos(double(i) * i);
   double s = 0;
   for (int it = 0; it < 12; it++) {
     const double nx = x.norm();

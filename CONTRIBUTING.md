@@ -6,7 +6,7 @@ Handbook: `docs/peakh2.pdf` (source `docs/peakh2.tex`). Commands: `Makefile`, `C
 
 | item | rule |
 |---|---|
-| commit | `<area>: <summary>`, lower case (`core`, `parallel`, `kernel`, `fix`, `perf`, `test`, `bench`, `build`, `ci`, `docs`, `kg`, `release`); body: mechanism and measured effect, <= 5 lines; no co-author lines or other trailers |
+| commit | `<area>: <summary>`, lower case (`core`, `parallel`, `kernel`, `fix`, `perf`, `test`, `bench`, `build`, `ci`, `docs`, `kg`, `release`); body: mechanism and measured effect, <= 5 lines; no co-author lines |
 | C++ | C++20, namespace `ph2`; 1 contract comment per non-trivial function; no warnings with `-Wall -Wextra -Wpedantic` |
 | blocks | 1 owner and 1 writer per block; sums in ascending node order |
 | bits | equal bits for any process count P and thread count t: no reduction of rounded sums across processes, no order that depends on P or t |

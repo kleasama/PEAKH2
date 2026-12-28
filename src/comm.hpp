@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -32,6 +33,11 @@ std::uint64_t key(Kind k, int x, int y = 0);
 
 using BlockMap = std::unordered_map<std::uint64_t, Mat>;
 
+// Error that every process of the communicator throws.
+struct CollectiveError : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
 struct CommStats {
   std::int64_t bytes = 0, messages = 0, rounds = 0;
   double seconds = 0;
@@ -43,7 +49,7 @@ class Exchange {
  public:
   explicit Exchange(MPI_Comm c);
   void add(std::uint64_t k, int src, int dst);
-  void run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap& into, CommStats& st);
+  void run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap& into, CommStats& st);  // clears the set
 
  private:
   MPI_Comm comm_;
@@ -56,5 +62,8 @@ std::vector<int> unpack_ints(const Mat& m);
 
 // Element-wise maximum over the processes: shares per-node integers (unset entries are -1 or 0).
 void share_max(MPI_Comm c, std::vector<int>& v);
+// Sum and broadcast of a block of any size (MPI counts are 32-bit).
+void share_sum(MPI_Comm c, Mat& m);
+void share_from(MPI_Comm c, int root, Mat& m);
 
 }  // namespace ph2

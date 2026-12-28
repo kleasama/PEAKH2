@@ -245,6 +245,7 @@ TEST(errors) {
   // The LU reports a lost near block and a singular matrix on each process.
   Context c(*a, options(1e-4, 100), MPI_COMM_SELF);
   H2 h = build_h2(c);
+  build_near(c, h);
   h.near.clear();
   CHECK_THROWS(Rss(c, h), std::logic_error);
   const Short zero(a, -1);
