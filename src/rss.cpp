@@ -5,6 +5,8 @@
 #include <mutex>
 #include <numeric>
 
+#include "threads.hpp"
+
 namespace ph2 {
 
 namespace {
@@ -388,8 +390,7 @@ void Rss::updates(const Round& r) {
   }
   // Screen: a product with |G| |H| below tau / screen changes no digit that the tolerance keeps.  (eq:screen)
   const double cut = c_.opt.screen > 0 ? tau_ / c_.opt.screen : -1;
-  pfor(std::int64_t(tasks.size()), [&](std::int64_t i) {
-    Task& t = tasks[i];
+  pfor_each(tasks, [&](Task& t) {
     const Panel& g = pan[t.g];
     const int b = r.near[t.g].b, x = r.near[t.g].x;
     std::vector<std::function<void()>> todo;
@@ -463,10 +464,10 @@ void Rss::assemble_parent(int l) {
             ex.add(k, src, dst);
           }
       }
-  pfor(std::int64_t(send.size()), [&](std::int64_t i) { *send[i].out = child_block(send[i].x, send[i].y); });
+  pfor_each(send, [&](const Job& j) { *j.out = child_block(j.x, j.y); });
   ex.run([&](std::uint64_t k) -> const Mat& { return at(part, k); }, got, c_.st.c_factor, &part);
-  pfor(std::int64_t(jobs.size()), [&](std::int64_t i) {
-    const auto [x, y, out] = jobs[i];
+  pfor_each(jobs, [&](const Job& job) {
+    const auto [x, y, out] = job;
     if (ls.is_near(x, y)) *out = Mat(n_[x], n_[y]);
     for (int a : {0, 1})
       for (int b : {0, 1}) {
@@ -505,7 +506,7 @@ void Rss::assemble_root(int l) {
       }
       if (here) use[y - f].push_back(k);
     }
-  pfor(std::int64_t(own.size()), [&](std::int64_t i) { at(part, own[i]) = child_block(x_of(own[i]), y_of(own[i])); });
+  pfor_each(own, [&](std::uint64_t k) { at(part, k) = child_block(x_of(k), y_of(k)); });
   ex.run([&](std::uint64_t k) -> const Mat& { return at(part, k); }, part, c_.st.c_factor);
   pfor(f, [&](std::int64_t j) {
     for (auto k : use[j]) {
@@ -548,16 +549,15 @@ void Rss::apply_panels(Level& lv, const std::vector<int>& boxes, bool fwd, std::
     for (const Job& j : jobs) out[key(Kind::Aux, j.q, j.p)] = &j.out;
     e1.run([&](std::uint64_t k) -> const Mat& { return (fwd ? yr : x)[x_of(k)]; }, in, c_.st.c_solve);
   }
-  pfor(std::int64_t(jobs.size()), [&](std::int64_t i) {
-    Job& j = jobs[i];
+  pfor_each(jobs, [&](Job& j) {
     if ((fwd ? o.own(j.q, j.p) : o.own(j.p, j.q)) != c_.rank) return;
     const int s = fwd ? j.p : j.q;
     const Mat& v = c_.mine(s) ? (fwd ? yr : x)[s] : at(in, key(Kind::Vec, s));
     j.out = mul(fwd ? at(lv.g, key(Kind::G, j.q, j.p)) : at(lv.h, key(Kind::H, j.p, j.q)), v);
   });
   e2.run([&](std::uint64_t k) -> const Mat& { return *out.at(k); }, got, c_.st.c_solve);
-  pfor(std::int64_t(sums.size()), [&](std::int64_t i) {
-    for (std::size_t a = sums[i][0]; a < sums[i][1]; a++) {
+  pfor_each(sums, [&](const std::array<std::size_t, 2>& sum) {
+    for (std::size_t a = sum[0]; a < sum[1]; a++) {
       const Job& j = jobs[a];
       const bool here = (fwd ? o.own(j.q, j.p) : o.own(j.p, j.q)) == c_.rank;
       const Mat& v = here ? j.out : at(got, key(Kind::Aux, j.q, j.p));
@@ -592,13 +592,12 @@ void Rss::solve(Mat& b) {
       for (int p : c_.homes(lv.level)) x[p] = vcat(in(2 * p), in(2 * p + 1));
     }
     for (const auto& boxes : lv.colours) {
-      const auto v = my(boxes);
-      pfor(std::int64_t(v.size()), [&](std::int64_t i) {
-        const Pivot& p = piv_[v[i]];
-        yr[v[i]] = mul(p.tr, x[v[i]]);
-        Mat s = mul(p.us, x[v[i]], 'C');
-        gemm('N', 'N', -1.0, p.gs, yr[v[i]], 1.0, s);
-        x[v[i]] = std::move(s);
+      pfor_each(my(boxes), [&](int box) {
+        const Pivot& p = piv_[box];
+        yr[box] = mul(p.tr, x[box]);
+        Mat s = mul(p.us, x[box], 'C');
+        gemm('N', 'N', -1.0, p.gs, yr[box], 1.0, s);
+        x[box] = std::move(s);
       });
       apply_panels(lv, boxes, true, x, yr);
     }
@@ -615,13 +614,13 @@ void Rss::solve(Mat& b) {
   for (auto lv = levels_.rbegin(); lv != levels_.rend(); ++lv) {
     for (auto boxes = lv->colours.rbegin(); boxes != lv->colours.rend(); ++boxes) {
       const auto v = my(*boxes);
-      pfor(std::int64_t(v.size()), [&](std::int64_t i) { gemm('N', 'N', -1.0, piv_[v[i]].hs, x[v[i]], 1.0, yr[v[i]]); });
+      pfor_each(v, [&](int box) { gemm('N', 'N', -1.0, piv_[box].hs, x[box], 1.0, yr[box]); });
       apply_panels(*lv, *boxes, false, x, yr);
-      pfor(std::int64_t(v.size()), [&](std::int64_t i) {
-        const Pivot& p = piv_[v[i]];
-        Mat s = mul(p.vs, x[v[i]]);
-        gemm('N', 'N', 1.0, p.tc, yr[v[i]], 1.0, s);
-        x[v[i]] = std::move(s);
+      pfor_each(v, [&](int box) {
+        const Pivot& p = piv_[box];
+        Mat s = mul(p.vs, x[box]);
+        gemm('N', 'N', 1.0, p.tc, yr[box], 1.0, s);
+        x[box] = std::move(s);
       });
     }
     if (lv->level < t.depth) {

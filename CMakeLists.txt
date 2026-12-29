@@ -20,7 +20,7 @@ find_package(MPI REQUIRED COMPONENTS CXX)
 find_package(BLAS REQUIRED)
 find_package(LAPACK REQUIRED)
 
-add_library(peakh2 src/dense.cpp src/tree.cpp src/comm.cpp src/kernel_synth.cpp src/h2_build.cpp
+add_library(peakh2 src/threads.cpp src/dense.cpp src/tree.cpp src/comm.cpp src/kernel_synth.cpp src/h2_build.cpp
                    src/root.cpp src/rss.cpp src/solver.cpp)
 target_include_directories(peakh2 PUBLIC src)
 target_link_libraries(peakh2 PUBLIC OpenMP::OpenMP_CXX MPI::MPI_CXX LAPACK::LAPACK BLAS::BLAS)

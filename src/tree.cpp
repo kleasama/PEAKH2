@@ -6,7 +6,7 @@
 #include <numeric>
 #include <stdexcept>
 
-#include "dense.hpp"
+#include "threads.hpp"
 
 namespace ph2 {
 

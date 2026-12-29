@@ -8,6 +8,7 @@
 #include "check.hpp"
 #include "data.hpp"
 #include "dense.hpp"
+#include "threads.hpp"
 
 extern "C" int openblas_get_num_threads() __attribute__((weak));
 using namespace ref;
@@ -336,6 +337,14 @@ TEST(pfor_runs_each_task_one_time_and_throws_after_the_loop) {
     if (i % 100 == 7) throw std::range_error("task");
   }), std::range_error);
   CHECK(std::count(n.begin(), n.end(), 2) == 1000);
+}
+
+TEST(pfor_each_gives_each_element_one_time) {
+  std::vector<int> v = range(0, 1000);
+  pfor_each(v, [](int& e) { e = 2 * e + 1; });
+  int good = 0;
+  for (int i = 0; i < 1000; i++) good += v[i] == 2 * i + 1;
+  CHECK(good == 1000);
 }
 
 // Threads in 1 box: task 1 starts a loop while task 0 is short.  Each inner task waits for a second thread.

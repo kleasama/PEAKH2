@@ -1,4 +1,4 @@
-# Dense layer: matrix type and BLAS/LAPACK calls.
+# Dense layer: matrix type, BLAS/LAPACK calls, parallel loops.
 - id: dense.mat
   is: column-major complex matrix with owned memory, 64-byte alignment
   doc: [sec:keys]
@@ -68,17 +68,17 @@
 - id: dense.pfor
   is: parallel loop over tasks; an inner pfor feeds the free threads; the first exception goes on
   doc: [sec:threads]
-  src: [src/dense.cpp#pfor]
+  src: [src/threads.cpp#pfor, src/threads.hpp#pfor_each]
   tests: [test.dense]
 - id: dense.tiles
   is: "threads in 1 box: large products, solves and sums run as tiles; the tiles depend on the sizes only"
   doc: [sec:boxthreads, eq:tiles, tab:boxthreads, tab:chain]
   src: [src/dense.cpp#parts, src/dense.cpp#gemm, src/dense.cpp#lu_left_lower, src/dense.cpp#lu_right_upper,
-        src/dense.cpp#sum_herm, src/dense.cpp#pdo, src/rss.cpp#kSplit]
+        src/dense.cpp#sum_herm, src/threads.cpp#pdo, src/rss.cpp#kSplit]
   uses: [dense.pfor, dense.gemm, dense.lu, dense.pack]
   tests: [test.dense, test.rss, test.bits]
 - id: dense.blas_threads
   is: BLAS has 1 thread; the task loop holds all threads
   doc: [sec:threads]
-  src: [src/dense.cpp#set_blas_threads, src/solver.cpp#set_blas_threads]
+  src: [src/threads.cpp#set_blas_threads, src/solver.cpp#set_blas_threads]
   tests: [test.dense]
