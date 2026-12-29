@@ -22,7 +22,7 @@ find_package(LAPACK REQUIRED)
 
 add_library(peakh2 src/dense.cpp src/tree.cpp src/comm.cpp src/kernel_synth.cpp src/h2_build.cpp
                    src/root.cpp src/rss.cpp src/solver.cpp)
-target_include_directories(peakh2 PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src> $<INSTALL_INTERFACE:include/peakh2>)
+target_include_directories(peakh2 PUBLIC src)
 target_link_libraries(peakh2 PUBLIC OpenMP::OpenMP_CXX MPI::MPI_CXX LAPACK::LAPACK BLAS::BLAS)
 target_compile_definitions(peakh2 PUBLIC OMPI_SKIP_MPICXX MPICH_SKIP_MPICXX)
 target_compile_options(peakh2 PRIVATE -Wall -Wextra -Wpedantic)
@@ -56,8 +56,3 @@ if(PEAKH2_TESTS)
   enable_testing()
   add_subdirectory(tests)
 endif()
-
-include(GNUInstallDirs)
-install(TARGETS peakh2)
-install(FILES src/dense.hpp src/tree.hpp src/comm.hpp src/kernel.hpp src/h2.hpp src/root.hpp src/rss.hpp src/solver.hpp
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/peakh2)
