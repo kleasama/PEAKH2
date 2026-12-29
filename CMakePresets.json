@@ -2,7 +2,7 @@
   "version": 3,
   "configurePresets": [
     {"name": "release", "generator": "Ninja", "binaryDir": "${sourceDir}/build/release",
-     "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "CMAKE_PREFIX_PATH": "${sourceDir}/deps/peakmom"}},
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}},
     {"name": "coverage", "inherits": "release", "binaryDir": "${sourceDir}/build/coverage",
      "cacheVariables": {"PEAKH2_COVERAGE": "ON", "PEAKH2_BENCH": "OFF"}},
     {"name": "asan", "inherits": "release", "binaryDir": "${sourceDir}/build/asan",

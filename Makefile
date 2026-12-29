@@ -18,9 +18,10 @@ K ?= 5
 EPS ?= 1e-4
 PROCS ?= 1 2 4
 B := $(D)/$(PRESET)
-PEAKMOM ?= $(shell sed -nE 's/.*GIT_REPOSITORY ([^ ]+).*/\1/p' cmake/peakmom.cmake)
-PIN := $(shell sed -nE 's/.*GIT_TAG ([0-9a-f]+).*/\1/p' cmake/peakmom.cmake)
-PM := deps/peakmom/lib/cmake/peakmom/peakmomConfig.cmake
+PEAKMOM ?= https://github.com/kleasama/peakmom
+# PEAKMOM 1.1.0. The name of the stamp holds the commit: a new pin installs again.
+PIN := 99f1d2a3ed414e518bb92debd770142f0d79f7b3
+STAMP := deps/peakmom/$(PIN)
 SHELL := bash
 .SHELLFLAGS := -eo pipefail -c
 export OMPI_ALLOW_RUN_AS_ROOT := 1
@@ -28,18 +29,20 @@ export OMPI_ALLOW_RUN_AS_ROOT_CONFIRM := 1
 
 .PHONY: deps build test ci coverage asan bench docs graph clean
 
-deps: $(PM)
-$(PM): cmake/peakmom.cmake
+deps: $(STAMP)
+$(STAMP):
 	rm -rf deps/src
 	git clone -q $(PEAKMOM) deps/src
 	git -C deps/src checkout -q $(PIN)
 	cmake -S deps/src/kernel -B deps/src/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
 	  -DCMAKE_INSTALL_PREFIX=$(CURDIR)/deps/peakmom -DCMAKE_INSTALL_LIBDIR=lib
 	cmake --build deps/src/build -j $(JOBS) --target peakmom peakmom_mod
+	rm -rf deps/peakmom
 	cmake --install deps/src/build
 	touch $@
 
-build:
+# A build tree with PEAKH2_PEAKMOM=OFF needs no PEAKMOM.
+build: $(if $(shell grep -s PEAKH2_PEAKMOM:BOOL=OFF $(B)/CMakeCache.txt),,$(STAMP))
 	cmake --preset $(PRESET) -B $(B)
 	cmake --build $(B) -j $(JOBS)
 
