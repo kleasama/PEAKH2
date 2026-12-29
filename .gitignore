@@ -3,9 +3,3 @@
 /reports/
 /docs/build/
 __pycache__/
-*.aux
-*.log
-*.out
-*.toc
-*.fls
-*.fdb_latexmk

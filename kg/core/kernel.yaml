@@ -8,7 +8,7 @@
   is: RWG block; far pairs in SIMD blocks, 1 PEAKMOM call per other triangle pair, then a signed scatter
   doc: [sec:peakmom, eq:entry, alg:farpairs, tab:orders]
   src: [src/kernel_rwg.cpp#RwgKernel::fill]
-  uses: [kernel.interface, int.cfie, build.peakmom, kernel.farpairs]
+  uses: [kernel.interface, int.cfie, kernel.farpairs]
   tests: [test.rwg, test.mie]
 - id: kernel.farpairs
   is: "1 test against 8 far source triangles: L and nK with rules of degree 5, 6, 8; else PEAKMOM"
