@@ -77,7 +77,6 @@
         src/dense.cpp#sum_herm, src/dense.cpp#pdo, src/rss.cpp#kSplit]
   uses: [dense.pfor, dense.gemm, dense.lu, dense.pack]
   tests: [test.dense, test.rss, test.bits]
-  val: {task: 8.0e+6 flops, side: 32, box: 64}
 - id: dense.blas_threads
   is: BLAS has 1 thread; the task loop holds all threads
   doc: [sec:threads]

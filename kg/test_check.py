@@ -50,6 +50,13 @@ class Tree(unittest.TestCase):
     def test_missing_label(self):
         self.assertEqual(self.faults(NODE.replace("sec:a", "sec:b")), ["a: doc -> missing label sec:b"])
 
+    def test_case_is_a_test(self):
+        g = NODE.replace("src/m.cpp#foo", "src/m.cpp, tests/test_m.cpp#foo")
+        self.assertEqual(self.faults(g, {"tests/test_m.cpp": "TEST(foo) {}\n"}), [])
+        for text in ("// TEST(foo) {}\n", "void foo();\nTEST(foo_2) {}\n"):
+            self.assertEqual(self.faults(g, {"tests/test_m.cpp": text}),
+                             ["a: src -> missing symbol tests/test_m.cpp#foo"])
+
     def test_cite(self):
         s = "void foo();  // sec:a, tab:z\n// see Table 3\n"
         self.assertEqual(self.faults(NODE, {"src/m.cpp": s}),
@@ -79,10 +86,11 @@ class Tree(unittest.TestCase):
             return self.faults(NODE, {a: agent, ".claude/skills/kg/SKILL.md": SKILL})
 
         self.assertEqual(faults(AGENT), [])
+        self.assertEqual(faults(AGENT.replace("name", "tools: Read\nname")), [])
         self.assertEqual(faults(AGENT.replace("[kg]", "[kg, zz]")), [f"{a}: missing skill zz"])
         self.assertEqual(faults(AGENT.replace("core", "x")), [f"{a}: name is not the file name"])
         for bad in ("no front matter", AGENT.replace(": x", ": a: b"), AGENT.replace("name", "nom")):
-            self.assertEqual(faults(bad), [f"{a}: front matter is not ['description', 'name', 'skills']"])
+            self.assertEqual(faults(bad), [f"{a}: front matter needs ['description', 'name', 'skills']"])
 
     def test_show(self):
         r = self.tree(NODE + "- id: b\n  is: y\n  doc: [sec:a]\n  uses: [a]\n")

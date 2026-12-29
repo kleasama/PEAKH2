@@ -46,7 +46,6 @@
   src: [src/rss.cpp#Rss::pivot, src/h2.hpp#guard]
   uses: [rss.extend, dense.svd, h2.scale]
   tests: [test.rss, test.scaling]
-  val: {ratio: 2.0e-5, least: 1.0e-12, cut: 2 x guard, amplification: 2.5e+4}
 - id: rss.two_sided
   is: "A_BB in the new coordinates: 1 product per side for all 4 blocks, 16 n^3 flops"
   doc: [eq:twosided, tab:flops]
@@ -79,7 +78,6 @@
   src: [src/rss.cpp#skipped, src/h2.hpp#screen]
   uses: [rss.update, rss.scale]
   tests: [test.rss]
-  val: {screen: 200}
 - id: rss.order
   is: "fixed global elimination order: level, colour, node number; it does not depend on P or t"
   doc: [sec:state]

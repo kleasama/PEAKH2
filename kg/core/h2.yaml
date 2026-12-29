@@ -3,8 +3,6 @@
   is: tolerance, admissibility, sample, scaling, guard and tile parameters of 1 solver
   doc: [tab:options]
   src: [src/h2.hpp#Options]
-  val: {eps: 1.0e-4, eta: 2, nleaf: 50, id_factor: 20, sample: 1, check: 16, equilibrate: true, guard: 2.0e-5, screen: 200,
-        root_tile: 96}
 - id: h2.context
   is: tree, lists, owner map, scaling, options and counters that all modules share; no copy
   doc: [tab:source]
@@ -23,7 +21,6 @@
   src: [src/h2_build.cpp#equilibrate, src/h2.hpp#equilibrate, src/h2.hpp#scale]
   uses: [h2.entries, tree.cluster, tree.lists]
   tests: [test.scaling]
-  val: {steps: 6, weak: 0.5}
 - id: h2.scale
   is: "s: largest 2-norm of a leaf diagonal block of D A D; unit of all absolute thresholds"
   doc: [eq:scale, sec:buildorder]
@@ -35,7 +32,6 @@
   src: [src/h2_build.cpp#kFloor, src/h2_build.cpp#find_basis, src/h2_build.cpp#truncate]
   uses: [h2.scale]
   tests: [test.floor]
-  val: {factor: 0.02}
 - id: h2.stats
   is: phase times, message counters, entry, update and byte counts of 1 process since the last build()
   doc: [sec:use]
@@ -53,21 +49,18 @@
   src: [src/h2_build.cpp#id_level, src/h2_build.cpp#IdSide, src/h2_build.cpp#sample_tiles, src/h2_build.cpp#find_basis]
   uses: [tree.sample, dense.row_id, h2.floor, h2.id_test, h2.entries, par.exchange]
   tests: [test.h2]
-  val: {tolerance: eps / 20, tile: 64}
 - id: h2.id_test
   is: "row error on near (weight 1) and random (m / h) far columns outside the QR <= 10 x cut"
   doc: [sec:idtest, eq:idtest, tab:check, tab:idtest]
   src: [src/h2_build.cpp#passes, src/h2.hpp#check]
   uses: [tree.testcolumns, dense.row_id, h2.floor, par.share]
   tests: [test.id]
-  val: {check: 16, margin: 10}
 - id: h2.resample
   is: "a box that fails keeps all columns and adds columns up to 1.5 x the sample; stop: no box fails"
   doc: [sec:idtest, alg:id]
   src: [src/h2_build.cpp#id_level, src/h2_build.cpp#add_columns, src/tree.cpp#add_new, src/h2.hpp#resampled]
   uses: [h2.id_test, tree.sample]
   tests: [test.id]
-  val: {growth: 1.5}
 - id: h2.coupling
   is: coupling block = matrix entries at row and column skeletons; only skeleton lists travel
   doc: [eq:coupling]
