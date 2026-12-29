@@ -1998,7 +1998,7 @@ option out of range, wrong number of points, a point that is not finite, too man
 different numbers of columns & all processes: 1 maximum & \code{std::invalid_argument} on all\\
 wrong order of calls, for example \code{factor} before \code{build} & all processes: equal state & \code{std::logic_error} on all\\
 singular root & all processes: the tile owner sends the status & \code{CollectiveError} on all\\
-entry not finite (\code{Context::entries} checks each entry and gives its DoF numbers), block missing, LAPACK error, message too long, no memory, error in \code{Kernel::block} & 1 process & \code{guarded}: the exception or abort\\
+entry not finite (\code{Context::entries} checks each entry and gives its DoF numbers), block missing (\code{at} gives its kind and boxes), LAPACK error, message too long, no memory, error in \code{Kernel::block} & 1 process & \code{guarded}: the exception or abort\\
 \bottomrule
 \end{tabular}
 \end{table}

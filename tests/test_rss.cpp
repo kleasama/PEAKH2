@@ -18,6 +18,21 @@ Result check_solve(const std::string& name, const Kernel& a, const Options& o, d
   within(name, rel_diff(r.x, ref.empty() ? reference(a) : ref), factor * o.eps);
   return r;
 }
+// The LU of an H2 matrix without block (x, y) must stop with the name of this block.
+void check_lost(Kind kind, const std::string& name, int x, int y, const Kernel& a, const Options& o) {
+  Context c(a, o, MPI_COMM_SELF);
+  H2 h = build_h2(c);
+  build_near(c, h);
+  CHECK((kind == Kind::Near ? h.near : h.coup).erase(key(kind, x, y)) == 1);
+  const std::string want = "block " + name + " (" + std::to_string(x) + ", " + std::to_string(y) + ") is missing";
+  std::string text = "no error";
+  try {
+    Rss(c, h);
+  } catch (const std::logic_error& e) {
+    text = e.what();
+  }
+  if (text != want) check::fail(want.c_str(), 0, text);
+}
 // The H2 matrix as a dense matrix in DoF order.
 Mat h2_dense(Solver& s) { return s.gather(s.apply(s.scatter(Mat::identity(int(s.context().tree.n))))); }
 }  // namespace
@@ -157,6 +172,20 @@ TEST(leaves_of_few_dofs) {
   for (int n : {3, 5, 33, 100}) check_solve("1 DoF, n = " + std::to_string(n), *body(n), o, 1);
   o.nleaf = 4, o.gap = 0.02;
   check_solve("gap split", *body(400), o, 2);
+}
+
+// Only block of a matrix without levels, leaf, near block, coupling block of each level.
+TEST(a_lost_block_is_an_error_with_its_name) {
+  const auto a = body(100), a2 = body(n2);
+  check_lost(Kind::Near, "Near", 1, 1, *a, options(1e-4, 100));
+  const Options o = levels2(1e-4);
+  const Context c(*a2, o, MPI_COMM_SELF);
+  const Lists& l = c.lists;
+  const int x = c.tree.first(c.tree.depth), y = l.near[x].back();
+  CHECK(x != y && l.top < c.tree.depth);
+  check_lost(Kind::Near, "Near", x, x, *a2, o);
+  check_lost(Kind::Near, "Near", x, y, *a2, o);
+  for (int i = x; i >= c.tree.first(l.top); i >>= 1) check_lost(Kind::Coup, "Coup", i, l.far[i].at(0), *a2, o);
 }
 
 TEST(more_processes_than_boxes) {

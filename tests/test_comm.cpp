@@ -117,6 +117,25 @@ TEST(keys_are_unique) {
   CHECK(k.size() == (std::size_t(Kind::Aux) + 1) * v.size() * v.size());
 }
 
+TEST(a_missing_block_is_an_error_with_its_name) {
+  const auto k = key(Kind::Near, 5, 7);
+  BlockMap m;
+  m[k] = Mat(2, 3);
+  at(m, k) = Mat(4, 3);
+  CHECK(at(std::as_const(m), k).rows() == 4);
+  const auto text = [&](Kind kind, int x, int y) -> std::string {
+    try {
+      at(m, key(kind, x, y));
+    } catch (const std::logic_error& e) {
+      return e.what();
+    }
+    return "";
+  };
+  CHECK(text(Kind::Near, 7, 5) == "block Near (7, 5) is missing");
+  CHECK(text(Kind::Aux, 5, 7) == "block Aux (5, 7) is missing");
+  CHECK(m.size() == 1);
+}
+
 TEST(exchange_all_to_all_with_empty_blocks) {
   const int me = check::rank(), p = check::procs();
   // Block (s, d, i) from s to d.  The shapes include 0 x 0, 0 x n and m x 0.

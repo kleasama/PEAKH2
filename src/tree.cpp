@@ -97,6 +97,9 @@ void traverse(const Tree& t, Lists& l, int s, int r) {
 bool Lists::is_near(int s, int t) const {
   return std::binary_search(near[s].begin(), near[s].end(), t);
 }
+bool Lists::is_far(int s, int t) const {
+  return std::binary_search(far[s].begin(), far[s].end(), t);
+}
 
 Lists build_lists(const Tree& t, double eta) {
   Lists l;

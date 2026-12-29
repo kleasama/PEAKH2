@@ -38,6 +38,7 @@ struct Lists {
   std::vector<std::vector<int>> near, far, ring;  // N (with the node itself), I, D2; sorted
   int top = 0;             // coarsest level with a far pair; depth + 1 if there is none
   bool is_near(int s, int t) const;
+  bool is_far(int s, int t) const;
 };
 bool admissible(const Box3& a, const Box3& b, double eta);  // (eq:adm)
 Lists build_lists(const Tree& t, double eta);                // (alg:traverse, eq:ring)

@@ -36,6 +36,9 @@ inline int x_of(std::uint64_t k) { return int(k >> 29 & 0x1fffffff); }
 inline int y_of(std::uint64_t k) { return int(k & 0x1fffffff); }
 
 using BlockMap = std::unordered_map<std::uint64_t, Mat>;
+// Block k of the map.  A missing block is a fault of the program: std::logic_error with kind, x and y.
+const Mat& at(const BlockMap& m, std::uint64_t k);
+Mat& at(BlockMap& m, std::uint64_t k);
 
 // Error that every process of the communicator throws.
 struct CollectiveError : std::runtime_error {
