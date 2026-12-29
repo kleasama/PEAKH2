@@ -72,7 +72,8 @@ void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols
   const int nr = int(ur.size()), nc = int(uc.size());
   for (int j = 0; j < out.cols(); j++) std::fill_n(out.col(j), out.rows(), cplx(0));
   const auto tri = [&](int t) { return &tv_[9 * std::size_t(t)]; };
-  const bool l = alpha_ != 0, nk = alpha_ != 1, use_far = order_ == 0 && k_.imag() == 0 && k_.real() > 0;
+  const bool l = alpha_ != 0, nk = alpha_ != 1;
+  const bool use_far = order_ == 0 && k_.imag() == 0 && k_.real() > 1e-150;  // 1 / k^2 must be finite
   const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
   std::vector<TestTri> tr;
   for (const auto& u : ur) tr.push_back(test_tri(tri(u.first)));

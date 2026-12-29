@@ -81,6 +81,7 @@ TestTri test_tri(const double* v) {
   for (int c = 0; c < 3; c++) t.n[c] = e[0][(c + 1) % 3] * e[1][(c + 2) % 3] - e[0][(c + 2) % 3] * e[1][(c + 1) % 3];
   const double a2 = std::hypot(t.n[0], t.n[1], t.n[2]);
   for (double& x : t.n) x /= a2;
+  if (!(a2 > 1e-10 * t.diam * t.diam)) t.c[0] = std::nan("");
   return t;
 }
 
@@ -92,6 +93,8 @@ void set_lane(SourceTris& s, int lane, const TestTri& t) {
   s.diam[lane] = t.diam, s.rad[lane] = t.rad;
 }
 
+bool wide_lanes() { return std::experimental::native_simd<double>::size() >= 4; }
+
 std::array<int, kLanes> far_rule(const TestTri& t, const SourceTris& s, double k) {
   const Vec e = vec(t.c) - vec(s.c);
   const Lanes d = max(Lanes(t.diam), s.diam), gap = (sqrt(dot(e, e)) - t.rad - s.rad) / d, kd = k * d;
@@ -99,6 +102,7 @@ std::array<int, kLanes> far_rule(const TestTri& t, const SourceTris& s, double k
   for (int i = 0; i < kLanes; i++) {
     const bool far = gap[i] >= 1.5 && kd[i] <= 2;  // false for NaN
     out[i] = !far ? 0 : gap[i] < 3 ? 16 : kd[i] > 1 ? 12 : 7;
+    if (out[i] != 7 && !wide_lanes()) out[i] = 0;
   }
   return out;
 }
