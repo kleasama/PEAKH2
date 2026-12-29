@@ -28,7 +28,6 @@ bool Owner::in_group(int rank, int x) const {
 
 Owner build_owner(const Tree& t, const Lists& l, int procs) {
   Owner o;
-  o.procs = procs;
   if (procs > 1) {
     while ((1 << o.cut) < procs) o.cut++;
     o.cut = std::min(t.depth, o.cut + 2);
@@ -191,7 +190,6 @@ void Exchange::run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap
     });
   }
   MPI_Waitall(int(req.size()), req.data(), MPI_STATUSES_IGNORE);
-  st.rounds++;
   st.seconds += MPI_Wtime() - t0;
   out_.clear();
   in_.clear();

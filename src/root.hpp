@@ -2,6 +2,7 @@
 #pragma once
 #include <mpi.h>
 
+#include <algorithm>
 #include <vector>
 
 #include "comm.hpp"

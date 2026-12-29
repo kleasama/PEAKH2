@@ -2,6 +2,7 @@
 #pragma once
 #include <mpi.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -29,7 +30,7 @@ struct Options {
 
 struct Stats {  // totals since the last build()
   double t_symbolic = 0, t_sample = 0, t_id = 0, t_coup = 0, t_near = 0, t_recomp = 0;
-  double t_gram = 0, t_pivot = 0, t_panel = 0, t_update = 0, t_level = 0, t_root = 0, t_factor = 0, t_solve = 0;
+  double t_gram = 0, t_pivot = 0, t_panel = 0, t_update = 0, t_level = 0, t_root = 0, t_factor = 0;
   CommStats c_build, c_factor, c_solve;
   std::int64_t entries = 0;                              // matrix entries evaluated
   std::int64_t updates = 0, skipped = 0;                 // Schur updates done, screened out

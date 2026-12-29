@@ -17,7 +17,7 @@ namespace ph2 {
 // Owner of box rows and blocks.  Level >= cut: the process of the cut-level ancestor of the row box.
 // Level < cut: the blocks of row x go round robin to the processes below x (its group).  (eq:cut, eq:own)
 struct Owner {
-  int procs = 1, cut = 0;
+  int cut = 0;
   std::vector<int> cut_rank;  // process of each cut-level box, ascending
   int own(int x, int y) const;
   int home(int x) const { return own(x, x); }
@@ -52,7 +52,7 @@ void guarded(MPI_Comm c, const std::function<void()>& f);
 void together(MPI_Comm c, const std::function<void()>& f);
 
 struct CommStats {
-  std::int64_t bytes = 0, messages = 0, rounds = 0;
+  std::int64_t bytes = 0, messages = 0;
   double seconds = 0;
 };
 
