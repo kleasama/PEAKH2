@@ -37,12 +37,12 @@
   doc: [eq:planewave]
   src: [src/kernel_rwg.cpp#RwgKernel::plane_wave, src/kernel_rwg.cpp#RwgKernel::moments]
   uses: [int.cfie]
-  tests: [test.mie]
+  tests: [test.mie, test.rwg]
 - id: int.far_field
   is: far-field moment of the RWG solution for 1 polarisation and 1 direction
   src: [src/kernel_rwg.cpp#RwgKernel::far_moment]
   uses: [int.rwg]
-  tests: [test.mie]
+  tests: [test.mie, test.rwg]
 - id: int.nystrom
   is: synthetic point kernels, second kind (diagonal 1/2) and first kind (ill-conditioned)
   doc: [eq:second, eq:first]
