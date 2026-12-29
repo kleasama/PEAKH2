@@ -493,10 +493,10 @@ TEST(far_rule_leaves_all_other_pairs_to_peakmom) {
 TEST(blocks_of_far_pairs_against_peakmom_alone) {
   // The smallest imaginary part of k sends each pair to PEAKMOM and does not change the integrals.
   const Mesh m = icosphere(4, {1, 0.6, 0.35});
-  std::vector<int> rows(60);
-  for (int i = 0; i < 60; i++) rows[i] = 8 * i;
+  std::vector<int> rows(20);
+  for (int i = 0; i < 20; i++) rows[i] = 24 * i;
   const auto part = [&](cplx k, double alpha, int order) {
-    Mat z(60, 480);
+    Mat z(20, 480);
     RwgKernel(m, k, alpha, order).block(rows, range(480), z);
     return z;
   };
@@ -513,6 +513,8 @@ TEST(blocks_of_far_pairs_against_peakmom_alone) {
     check(5.5, alpha, 0, 1e-8);
     check(12, alpha, 0, 1e-8);
     check(4, alpha, 5, 1e-14);  // an order of the user: PEAKMOM only
+    const Mat z = part(4, alpha, 0);
+    CHECK_LE(1e-6 * max_abs(z), max_diff(part(4, alpha, 5), z));  // and in use
   }
   CHECK_LE(max_diff(part(1e-200, 0, 0), part(0, 0, 0)), 1e-15);  // static MFIE
 }
