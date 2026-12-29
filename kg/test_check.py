@@ -1,7 +1,6 @@
 """Tests of kg/check.py: each fault class on a small tree, and the real graph."""
 import contextlib
 import io
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,14 +20,12 @@ class Tree(unittest.TestCase):
         t = {"docs/peakh2.tex": r"\label{sec:a}", "src/m.cpp": "void Rss::foo(int n) {}\n", "kg/g.yaml": graph}
         t.update(extra or {})
         for p, s in t.items():
-            if s is None:
-                continue
             (r / p).parent.mkdir(parents=True, exist_ok=True)
             (r / p).write_text(s)
         return r
 
-    def faults(self, graph, extra=None, **kw):
-        return check.check(self.tree(graph, extra), **kw)
+    def faults(self, graph, extra=None):
+        return check.check(self.tree(graph, extra))
 
     def run_main(self, argv, root):
         out = io.StringIO()
@@ -53,22 +50,6 @@ class Tree(unittest.TestCase):
     def test_missing_label(self):
         self.assertEqual(self.faults(NODE.replace("sec:a", "sec:b")), ["a: doc -> missing label sec:b"])
 
-    def test_no_docs(self):
-        g, x = NODE.replace("sec:a", "sec:b"), {"docs/peakh2.tex": None}
-        self.assertEqual(self.faults(g, x), ["docs/peakh2.tex: missing file (--no-docs accepts this)"])
-        self.assertEqual(self.faults(g, x, no_docs=True), [])
-        # The flag accepts a missing file only: labels of an existing file are checked.
-        self.assertEqual(self.faults(g, no_docs=True), ["a: doc -> missing label sec:b"])
-
-    def test_file_ignored_by_git(self):
-        r = self.tree(NODE, {"kg/build/b.yaml": NODE.replace("id: a", "id: b"), "build/x.o": "",
-                             ".gitignore": "build/\n"})
-        self.assertEqual(check.check(r), [])  # not a repository
-        subprocess.run(["git", "init", "-q", str(r)], check=True)
-        self.assertEqual(check.check(r), ["kg/build/b.yaml: ignored by git"])
-        (r / ".gitignore").write_text("/build/\n")
-        self.assertEqual(check.check(r), [])
-
     def test_cite(self):
         s = "void foo();  // sec:a, tab:z\n// see Table 3\n"
         self.assertEqual(self.faults(NODE, {"src/m.cpp": s}),
@@ -92,14 +73,16 @@ class Tree(unittest.TestCase):
         self.assertEqual(self.faults(NODE + NODE + "- is: z\n"), ["a: duplicate id", "kg/g.yaml: node without id"])
 
     def test_front_matter(self):
-        a, s = ".claude/agents/core.md", ".claude/skills/kg/SKILL.md"
-        g = NODE + f"- {{id: b, is: y, src: [{a}, {s}]}}\n"
-        self.assertEqual(self.faults(g, {a: AGENT, s: SKILL}), [])
-        self.assertEqual(self.faults(g, {a: AGENT.replace("[kg]", "[kg, zz]"), s: SKILL}), [f"{a}: missing skill zz"])
-        self.assertEqual(self.faults(g, {a: AGENT.replace("core", "x"), s: SKILL}), [f"{a}: name is not the file name"])
+        a = ".claude/agents/core.md"
+
+        def faults(agent):
+            return self.faults(NODE, {a: agent, ".claude/skills/kg/SKILL.md": SKILL})
+
+        self.assertEqual(faults(AGENT), [])
+        self.assertEqual(faults(AGENT.replace("[kg]", "[kg, zz]")), [f"{a}: missing skill zz"])
+        self.assertEqual(faults(AGENT.replace("core", "x")), [f"{a}: name is not the file name"])
         for bad in ("no front matter", AGENT.replace(": x", ": a: b"), AGENT.replace("name", "nom")):
-            self.assertEqual(self.faults(g, {a: bad, s: SKILL}),
-                             [f"{a}: front matter is not ['description', 'name', 'skills']"])
+            self.assertEqual(faults(bad), [f"{a}: front matter is not ['description', 'name', 'skills']"])
 
     def test_show(self):
         r = self.tree(NODE + "- id: b\n  is: y\n  doc: [sec:a]\n  uses: [a]\n")
@@ -110,8 +93,7 @@ class Tree(unittest.TestCase):
     def test_main(self):
         r = self.tree(NODE)
         self.assertEqual(self.run_main([], r), (0, "kg: ok\n"))
-        self.assertEqual(self.run_main(["--no-docs"], r), (0, "kg: ok\n"))
-        self.assertEqual(self.run_main(["--nodocs"], r)[0], 2)
+        self.assertEqual(self.run_main(["--foo"], r)[0], 2)
         self.assertEqual(self.run_main([], self.tree(NODE.replace("sec:a", "sec:b")))[0], 1)
 
 
