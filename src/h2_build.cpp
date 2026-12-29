@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "h2.hpp"
+#include "threads.hpp"
 
 namespace ph2 {
 
@@ -247,8 +248,8 @@ void sample_tiles(Context& c, const std::vector<double>& xyz, std::vector<IdSide
       if (r == c.rank) tasks.push_back({&w, i, &(c.mine(w.s) ? tiles : sent)[w.tile(i)]});
       ex.add(w.tile(i), r, c.owner.home(w.s));
     }
-  pfor(std::int64_t(tasks.size()), [&](std::int64_t q) {
-    const auto [w, i, out] = tasks[q];
+  pfor_each(tasks, [&](const Task& task) {
+    const auto [w, i, out] = task;
     const std::vector<int> j(w->smp.begin() + w->cut[i], w->smp.begin() + w->cut[i + 1]);
     *out = w->col ? c.entries(j, w->cand).adjoint() : c.entries(w->cand, j);
     count += out->size();
@@ -302,8 +303,7 @@ void id_level(Context& c, H2& h2, int level, const std::vector<double>& xyz, std
     const double t1 = MPI_Wtime();
     c.st.t_sample += t1 - t0;
     fail.assign(2 * c.tree.count(level), 0);
-    pfor(std::int64_t(side.size()), [&](std::int64_t q) {
-      const IdSide& w = side[q];
+    pfor_each(side, [&](const IdSide& w) {
       if (w.open && c.mine(w.s)) flag(w) = !find_basis(c, h2, w, tiles);
     });
     if (c.procs > 1) share_max(c.comm, fail);
@@ -458,7 +458,7 @@ Mat transfer(const H2& h, int x, int b, int s) {
 void unpack(BlockMap& m) {
   std::vector<Mat*> v;
   for (auto& e : m) v.push_back(&e.second);
-  pfor(std::int64_t(v.size()), [&](std::int64_t i) { *v[i] = unpack_herm(*v[i]); });
+  pfor_each(v, [](Mat* a) { *a = unpack_herm(*a); });
 }
 
 // Messages: the matrices of the children go to the homes of the boxes of a level.
@@ -541,8 +541,8 @@ BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap
       if (own == c.rank && !c.mine(x)) tasks.push_back({x, y, 0, &out[u]});
       if (own == c.rank && !c.mine(y)) tasks.push_back({x, y, 1, &out[v]});
     }
-  pfor(std::int64_t(tasks.size()), [&](std::int64_t i) {
-    const auto [x, y, s, m] = tasks[i];
+  pfor_each(tasks, [&](const Task& task) {
+    const auto [x, y, s, m] = task;
     *m = pack_herm(weight_term(c, h, gram, got, x, y, s));
   });
   ex.run([&](std::uint64_t k) -> const Mat& { return at(out, k); }, in, c.st.c_build, &out);
@@ -563,8 +563,8 @@ BlockMap parent_terms(Context& c, const H2& h, const Sides& weight, int level) {
         if (c.mine(x)) tasks.push_back({x, b, s, &term[k]});
         ex.add(k, c.owner.home(x), c.owner.home(2 * x + b));
       }
-  pfor(std::int64_t(tasks.size()), [&](std::int64_t i) {
-    const auto [x, b, s, m] = tasks[i];
+  pfor_each(tasks, [&](const Task& task) {
+    const auto [x, b, s, m] = task;
     const Mat e = transfer(h, x, b, s);
     *m = mul(mul(e, weight[s][x]), e, 'N', 'C');
   });
@@ -635,8 +635,8 @@ void project_couplings(Context& c, H2& h, const Sides& change) {
         if (c.owner.own(x, y) == c.rank) tasks.push_back({x, y, &at(h.coup, key(Kind::Coup, x, y))});
   }
   ex.run([&](std::uint64_t k) -> const Mat& { return change[y_of(k)][x_of(k)]; }, got, c.st.c_build);
-  pfor(std::int64_t(tasks.size()), [&](std::int64_t i) {
-    const auto [x, y, m] = tasks[i];
+  pfor_each(tasks, [&](const BlockTask& task) {
+    const auto [x, y, m] = task;
     *m = mul(mul(pick(c, change, got, x, 0), *m), pick(c, change, got, y, 1), 'N', 'C');
   });
 }
@@ -672,10 +672,9 @@ Mat h2_apply(Context& c, const H2& h, const Mat& x) {
       ex.run([&](std::uint64_t k) -> const Mat& { return up[x_of(k)]; }, got, cs);
     }
     const auto in = [&](int ch) -> const Mat& { return c.mine(ch) ? up[ch] : at(got, key(Kind::Vec, ch)); };
-    const auto b = c.homes(l);
-    pfor(std::int64_t(b.size()), [&](std::int64_t i) {
-      const int p = b[i];
-      up[p] = mul(h.v[p], l == t.depth ? x.block(t.beg[p] - off, 0, t.size(p), nr) : vcat(in(2 * p), in(2 * p + 1)), 'C');
+    pfor_each(c.homes(l), [&](int p) {
+      const Mat segment = l == t.depth ? x.block(t.beg[p] - off, 0, t.size(p), nr) : vcat(in(2 * p), in(2 * p + 1));
+      up[p] = mul(h.v[p], segment, 'C');
     });
   }
   // Products at the block owners, sums at home in ascending column order.
@@ -702,8 +701,8 @@ Mat h2_apply(Context& c, const H2& h, const Mat& x) {
     for (int p : c.groups(l))
       for (int y : c.lists.far[p])
         if (o.own(p, y) == c.rank) tasks.push_back({p, y, &part[key(Kind::Aux, p, y)]});
-  pfor(std::int64_t(tasks.size()), [&](std::int64_t i) {
-    const auto [p, y, m] = tasks[i];
+  pfor_each(tasks, [&](const BlockTask& task) {
+    const auto [p, y, m] = task;
     *m = mul(at(h.coup, key(Kind::Coup, p, y)), c.mine(y) ? up[y] : at(src, key(Kind::Vec, y)));
   });
   back.run([&](std::uint64_t k) -> const Mat& { return at(part, k); }, part, cs);
@@ -716,9 +715,7 @@ Mat h2_apply(Context& c, const H2& h, const Mat& x) {
         for (int ch : {2 * p, 2 * p + 1}) dn.add(key(Kind::Vec, ch), o.home(p), o.home(ch));
       dn.run([&](std::uint64_t k) -> const Mat& { return down[x_of(k)]; }, got, cs);
     }
-    const auto b = c.homes(l);
-    pfor(std::int64_t(b.size()), [&](std::int64_t i) {
-      const int p = b[i];
+    pfor_each(c.homes(l), [&](int p) {
       Mat y(h.u[p].cols(), nr);
       for (int q : c.lists.far[p]) y.add(0, 0, at(part, key(Kind::Aux, p, q)));
       if (l > top) y.add(0, 0, o.home(p >> 1) == c.rank ? down[p] : at(got, key(Kind::Vec, p)));
@@ -731,11 +728,10 @@ Mat h2_apply(Context& c, const H2& h, const Mat& x) {
       }
     });
   }
-  const auto b = c.homes(t.depth);
-  pfor(std::int64_t(b.size()), [&](std::int64_t i) {
-    const int p = b[i];
+  pfor_each(c.homes(t.depth), [&](int p) {
     Mat y(t.size(p), nr);
-    for (int q : c.lists.near[p]) gemm('N', 'N', 1.0, at(h.near, key(Kind::Near, p, q)), at(src, key(Kind::Chunk, q)), 1.0, y);
+    for (int q : c.lists.near[p])
+      gemm('N', 'N', 1.0, at(h.near, key(Kind::Near, p, q)), at(src, key(Kind::Chunk, q)), 1.0, y);
     out.add(t.beg[p] - off, 0, y);
   });
   return out;

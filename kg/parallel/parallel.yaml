@@ -74,7 +74,7 @@
 - id: par.hybrid
   is: MPI calls from the main thread only (FUNNELED); OpenMP tasks inside each round
   doc: [sec:threads]
-  src: [bench/run.cpp#MPI_THREAD_FUNNELED, src/dense.cpp#pfor]
+  src: [bench/run.cpp#MPI_THREAD_FUNNELED, src/threads.cpp#pfor]
   uses: [dense.pfor, dense.blas_threads]
 - id: par.root_lu
   is: right-looking LU of the root, cyclic column tiles, in-place updates

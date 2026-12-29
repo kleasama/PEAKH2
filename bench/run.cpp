@@ -17,6 +17,7 @@
 #include "cases.hpp"
 #include "mie.hpp"
 #include "solver.hpp"
+#include "threads.hpp"
 
 using namespace ph2;
 

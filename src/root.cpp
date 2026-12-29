@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "threads.hpp"
+
 namespace ph2 {
 
 RootLu::RootLu(MPI_Comm c, int n, int tile) : comm_(c), n_(n), nb_(std::max(1, tile)) {
@@ -56,9 +58,9 @@ void RootLu::factor(CommStats& st) {
     std::vector<int> mine;
     for (int j = 0; j < tiles(); j++)
       if (home(j) == rank_ && j != k) mine.push_back(j);
-    pfor(std::int64_t(mine.size()), [&](std::int64_t i) {
-      if (mine[i] < k) swap_rows(a_[mine[i]], r, piv_[k]);
-      else lu_update(pan, piv_[k], r, a_[mine[i]]);
+    pfor_each(mine, [&](int j) {
+      if (j < k) swap_rows(a_[j], r, piv_[k]);
+      else lu_update(pan, piv_[k], r, a_[j]);
     });
   }
 }

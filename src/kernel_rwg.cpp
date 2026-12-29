@@ -12,6 +12,7 @@
 
 #include "far_pairs.hpp"
 #include "kernel.hpp"
+#include "threads.hpp"
 
 namespace ph2 {
 

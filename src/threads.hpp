@@ -1,0 +1,23 @@
+// Parallel loops over block tasks, and the number of BLAS threads.
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+namespace ph2 {
+
+// Parallel loop over tasks with dynamic schedule; the first exception is thrown after the loop.
+// Inside another pfor the tasks go to the threads that have no work: threads in 1 box.
+void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f);
+// The same with 1 task f(v[i]) for each element of a vector.
+template <class V, class F>
+void pfor_each(V&& v, const F& f) {
+  pfor(std::int64_t(v.size()), [&](std::int64_t i) { f(v[std::size_t(i)]); });
+}
+// Independent statements: in parallel if split, else in order.
+void pdo(bool split, const std::vector<std::function<void()>>& f);
+
+// OpenBLAS only.  The solver uses 1: the tasks of pfor hold all threads.
+void set_blas_threads(int n);
+
+}  // namespace ph2

@@ -2,7 +2,6 @@
 #pragma once
 #include <complex>
 #include <cstdint>
-#include <functional>
 #include <stdexcept>
 #include <vector>
 
@@ -95,13 +94,5 @@ void lu_right_upper(const Mat& f, Mat& b);
 void lu_update(const Mat& panel, const std::vector<int>& ipiv, int r, Mat& a);
 
 double norm2(const Mat& a);  // largest singular value, power iteration, 1 % level
-
-void set_blas_threads(int n);
-
-// Parallel loop over tasks with dynamic schedule; the first exception is thrown after the loop.
-// Inside another pfor the tasks go to the threads that have no work: threads in 1 box.
-void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f);
-// Independent statements: in parallel if split, else in order.
-void pdo(bool split, const std::vector<std::function<void()>>& f);
 
 }  // namespace ph2

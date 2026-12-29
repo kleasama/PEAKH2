@@ -6,6 +6,8 @@
 #include <numeric>
 #include <string>
 
+#include "threads.hpp"
+
 namespace ph2 {
 
 std::pair<int, int> Owner::group(int x) const {
@@ -157,10 +159,9 @@ void Exchange::run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap
       d += pack[i].from->size();
     }
   }
-  pfor(std::int64_t(pack.size()), [&](std::int64_t i) {
-    const Mat& m = *pack[i].from;
-    *pack[i].head = cplx(m.rows(), m.cols());
-    if (!m.empty()) std::copy_n(m.data(), m.size(), pack[i].data);
+  pfor_each(pack, [](const Copy& c) {
+    *c.head = cplx(c.from->rows(), c.from->cols());
+    if (!c.from->empty()) std::copy_n(c.from->data(), c.from->size(), c.data);
   });
   if (spent) spent->clear();
   std::vector<MPI_Request> req(buf.size());

@@ -1883,7 +1883,8 @@ kind & content\\
 \toprule
 file (\code{src/}) & content & chapter\\
 \midrule
-\code{dense} & \code{Mat}, packed Hermitian form, BLAS and LAPACK calls, \code{pfor} & \ref{ch:data}, \ref{ch:notes}\\
+\code{threads} & \code{pfor}, \code{pfor_each} (1 task for each element), \code{pdo}, number of BLAS threads & \ref{ch:notes}\\
+\code{dense} & \code{Mat}, packed Hermitian form, BLAS and LAPACK calls & \ref{ch:data}, \ref{ch:notes}\\
 \code{tree} & tree, lists, colours, samples, test columns & \ref{ch:tree}, \ref{ch:h2}\\
 \code{comm} & owner map, keys, \code{Exchange}, \code{guarded}, \code{CollectiveError}, block sum and broadcast & \ref{ch:parallel}, \ref{ch:notes}\\
 \code{kernel.hpp}, \code{kernel_rwg}, \code{kernel_synth} & entry providers, meshes & \ref{ch:integral}\\

@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "rss.hpp"
+#include "threads.hpp"  // set_blas_threads: the constructor of Solver sets 1 thread
 
 namespace ph2 {
 
