@@ -34,7 +34,8 @@ if(PEAKH2_COVERAGE)
   target_link_options(peakh2 PUBLIC --coverage)
 endif()
 if(PEAKH2_SANITIZE)
-  target_compile_options(peakh2 PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_compile_options(peakh2 PUBLIC -fsanitize=address,undefined -fno-sanitize-recover=undefined
+                         -fno-omit-frame-pointer)
   target_link_options(peakh2 PUBLIC -fsanitize=address,undefined)
 endif()
 
