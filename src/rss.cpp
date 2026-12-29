@@ -572,7 +572,6 @@ void Rss::solve(Mat& b) {
   const Tree& t = c_.tree;
   const Owner& o = c_.owner;
   const int nr = b.cols(), off = c_.local_range().first;
-  const double t0 = MPI_Wtime();
   CommStats& cs = c_.st.c_solve;
   std::vector<Mat> x(t.nodes()), yr(t.nodes());  // current segment, redundant part; at home
   for (int p : c_.homes(t.depth)) x[p] = b.block(t.beg[p] - off, 0, t.size(p), nr);
@@ -627,7 +626,7 @@ void Rss::solve(Mat& b) {
     }
     if (lv->level < t.depth) {
       Exchange ex(c_.comm);
-      BlockMap got, src;
+      BlockMap src;
       for (int p : c_.groups(lv->level))
         for (int ch : {2 * p, 2 * p + 1}) {
           if (c_.mine(p)) src[key(Kind::Vec, ch)] = x[p].block(ch & 1 ? k_[2 * p] : 0, 0, k_[ch], nr);
@@ -638,7 +637,6 @@ void Rss::solve(Mat& b) {
     }
   }
   for (int p : c_.homes(t.depth)) b.set(t.beg[p] - off, 0, x[p]);
-  c_.st.t_solve += MPI_Wtime() - t0;
 }
 
 }  // namespace ph2

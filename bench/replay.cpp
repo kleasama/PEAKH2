@@ -98,7 +98,8 @@ Record record(const Problem& problem, Options o) {
 class Replay {
  public:
   Replay(const Record& r, int procs, const Machine& m)
-      : r_(r), t_(r.context().tree), ls_(r.context().lists), o_(build_owner(t_, ls_, procs)), clock_(procs, m) {}
+      : r_(r), t_(r.context().tree), ls_(r.context().lists), procs_(procs), o_(build_owner(t_, ls_, procs)),
+        clock_(procs, m) {}
   Result build();
   Result factor();
   Result solve();
@@ -150,6 +151,7 @@ class Replay {
   const Record& r_;
   const Tree& t_;
   const Lists& ls_;
+  int procs_;
   const Owner o_;
   Clock clock_;
   std::unordered_set<std::uint64_t> fill_;  // fill blocks of the level that exist
@@ -386,18 +388,18 @@ void Replay::root() {
   boxes(l, [&](int y) {
     for (int q = begin / tile; q * tile < begin + r_.k[y]; q++)
       boxes(l, [&](int x) {
-        if (r_.k[x] > 0) clock_.send(key(Kind::Aux, x, y), o_.own(x, y), q % o_.procs, double(r_.k[x]) * r_.k[y]);
+        if (r_.k[x] > 0) clock_.send(key(Kind::Aux, x, y), o_.own(x, y), q % procs_, double(r_.k[x]) * r_.k[y]);
       });
     begin += r_.k[y];
   });
   clock_.deliver();
   for (int a = 0; a < n; a += tile) {
     const double rows = n - a, width = std::min(tile, n - a);
-    clock_.work(a / tile % o_.procs, kRoot, 4 * width * width * (rows - width / 3));
+    clock_.work(a / tile % procs_, kRoot, 4 * width * width * (rows - width / 3));
     clock_.run();
     clock_.broadcast(rows * width);
     for (int j = a + tile; j < n; j += tile)
-      clock_.work(j / tile % o_.procs, kRoot, 8 * width * std::min(tile, n - j) * (rows - width / 2));
+      clock_.work(j / tile % procs_, kRoot, 8 * width * std::min(tile, n - j) * (rows - width / 2));
     clock_.run();
   }
 }
@@ -458,7 +460,7 @@ void Replay::solve_root() {
   for (bool up : {false, true})
     for (int a = 0; a < n; a += tile) {
       const double width = std::min(tile, n - a), rows = up ? a + width : n - a;
-      clock_.work(a / tile % o_.procs, kSolve, 8 * width * rows);
+      clock_.work(a / tile % procs_, kSolve, 8 * width * rows);
       clock_.run();
       clock_.broadcast(rows);
     }
