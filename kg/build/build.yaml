@@ -5,7 +5,7 @@
   doc: [sec:build]
   uses: [build.peakmom]
 - id: build.peakmom
-  is: installed PEAKMOM package, else fetch and build at the pinned commit
+  is: finds PEAKMOM in deps/peakmom, else an error; make deps installs the pinned commit
   src: [cmake/peakmom.cmake]
   doc: [sec:build]
   val: {version: 1.1.0}
