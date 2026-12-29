@@ -3,7 +3,7 @@
 # ci         all that the CI does: graph, build without PEAKMOM, the suites that fit on 2 cores
 # coverage   line coverage of src/ >= 95 % -> reports/coverage.md
 # asan       all suites with address and undefined-behaviour checks
-# bench      strong scaling and replay model -> reports/ (N, K, EPS, CASE, PROCS)
+# bench      strong scaling and replay model -> reports/ (CASE, N, K, EPS; RUNS: pairs P x t; REPEAT)
 # docs       docs/peakh2.pdf; fails on an undefined label
 # graph lint knowledge graph check and its tests; ruff
 # gates      all that must pass before a push: graph, lint, build, test, coverage
@@ -17,7 +17,8 @@ CASE ?= ellipsoid
 N ?= 8000
 K ?= 5
 EPS ?= 1e-4
-PROCS ?= 1 2 4
+RUNS ?= 1x1 1x2 2x1 1x4 2x2 4x1
+REPEAT ?= 3
 B := $(D)/$(PRESET)
 PEAKMOM ?= https://github.com/kleasama/peakmom
 # PEAKMOM 1.1.0. The name of the stamp holds the commit: a new pin installs again.
@@ -66,10 +67,15 @@ coverage: | reports
 asan:
 	ASAN_OPTIONS=detect_leaks=0 $(MAKE) build test PRESET=asan
 
+# The pairs P x t alternate: a change of the machine speed falls on all of them.
+bench: PROBLEM := case $(CASE) n $(N) k $(K) eps $(EPS)
+bench: ADD_COMMIT = sed 's/^{/&"commit":"$(shell git describe --always --dirty)",/'
 bench: build | reports
-	for p in $(PROCS); do OMP_NUM_THREADS=1 $(MPIRUN) -n $$p $(B)/ph2_run case $(CASE) n $(N) k $(K) eps $(EPS); done > reports/bench.jsonl
-	$(PY) scripts/show.py N,P,t_build,t_factor,t_solve,residual,MB_peak_max,MB_msg_factor < reports/bench.jsonl
-	OMP_NUM_THREADS=1 $(MPIRUN) -n 1 $(B)/ph2_replay n $(N) k $(K) eps $(EPS) | tee reports/replay.json
+	for i in $$(seq $(REPEAT)); do for r in $(RUNS); do \
+	  OMP_NUM_THREADS=$${r#*x} $(MPIRUN) -n $${r%x*} $(B)/ph2_run $(PROBLEM); \
+	done; done | $(ADD_COMMIT) > reports/bench.jsonl
+	$(PY) scripts/show.py commit,N,P,t,t_build,t_factor,t_solve,residual,MB_peak_max,MB_msg_factor < reports/bench.jsonl
+	OMP_NUM_THREADS=1 $(MPIRUN) -n 1 $(B)/ph2_replay $(PROBLEM) | $(ADD_COMMIT) | tee reports/replay.json
 
 docs:
 	cd docs && latexmk -pdf -halt-on-error -interaction=nonstopmode -outdir=build peakh2.tex
