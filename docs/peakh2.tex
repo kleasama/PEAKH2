@@ -313,7 +313,7 @@ A_{mn}=\sum_{h=1}^{2}\sum_{h'=1}^{2}\sigma_h\sigma_{h'}\Big[\alpha\,z^{L}+(1-\al
 \end{equation}
 \begin{table}[H]
 \centering
-\caption{Moments of \code{peakmom_eval_tested_pair} (order 0; entry contract $10^{-6}$ of the block maximum).}\label{tab:moments}
+\caption{Moments of \code{peakmom_eval_tested_pair} (order 0; entry contract $10^{-6}$ of the block maximum, \code{znk} of far pairs: Section~\ref{sec:farpairs}).}\label{tab:moments}
 \begin{tabular}{@{}lllL{70mm}@{}}
 \toprule
 output & operator bit & quantity & note\\
@@ -350,7 +350,7 @@ Let $\vc z_i=\vc d+\vc x_i$. The difference $\vc x-\vc y$ is $(\vc z_i-\vc s_b)-
 z^{nK}_{ab}=\frac{l_al'_b}{16\pi}\sum_iw_i\,\nrm\times(\vc x_i-\vc p_a)\cdot\big[\vc P_i+\vc s_b\times\vc E_i\big],\qquad\vc P_i=\vc z_i\times\vc H_i,\quad\vc E_i=H_i\vc z_i-\vc H_i .
 \label{eq:farnk}
 \end{equation}
-The products with $\vc p_a$ and $\vc s_b$ leave the sum over $i$: 8 real numbers for \eqref{eq:farl} and 10 for \eqref{eq:farnk}, each complex, are enough for the 9 entries.
+The products with $\vc p_a$ and $\vc s_b$ leave the sum over $i$: 8 complex numbers for \eqref{eq:farl} and 10 for \eqref{eq:farnk} are enough for the 9 entries.
 \begin{algorithm}[H]
 \caption{RWG block (\code{RwgKernel::block}), \code{order} 0 and real $\kappa>0$}\label{alg:farpairs}
 \begin{algorithmic}[1]
@@ -370,17 +370,18 @@ The products with $\vc p_a$ and $\vc s_b$ leave the sum over $i$: 8 real numbers
 \caption{Rule of a pair. $\delta$: larger longest edge, $\rho$, $\rho'$: radii about the centroids, $r=(|\vc d|-\rho-\rho')/\delta$. The degrees are those of the default orders of PEAKMOM or higher.}\label{tab:farrule}
 \begin{tabular}{@{}lllrr@{}}
 \toprule
-gap & $\kappa\delta$ & degree & points for each triangle & time for each pair ($\mu$s)\\
+gap & $\kappa\delta$ & degree & points on each triangle & time of 1 pair ($\mu$s)\\
 \midrule
 $r\ge3$ & $\le1$ & 5 & 7 & 0.30\\
 $r\ge3$ & 1 to 2 & 6 & 12 & 0.78\\
 $1.5\le r<3$ & $\le2$ & 8 & 16 & 1.34\\
-\multicolumn{3}{@{}l}{each other pair, complex $\kappa$, or \code{order} $\ne0$} & \multicolumn{2}{l}{PEAKMOM}\\
+\multicolumn{5}{@{}l}{each other pair, complex $\kappa$, \code{order} $\ne0$, triangle without area: PEAKMOM}\\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item Largest error in 1600 random pairs of each kind, heights down to about $1/5$ of the longest edge, against order 32 of PEAKMOM: $2.3\cdot10^{-7}$ ($z^L$) and $9.6\cdot10^{-6}$ ($z^{nK}$) of the block maximum. The default orders of PEAKMOM have the same largest errors.
+\item Largest error in 1600 random pairs of each kind against order 32 of PEAKMOM: $2.3\cdot10^{-7}$ ($z^L$) and $9.6\cdot10^{-6}$ ($z^{nK}$) of the block maximum. The default orders of PEAKMOM have the same largest errors. Both reach about $10^{-4}$ in $z^{nK}$ if a height is $1/100$ of the longest edge.
+\item A build with less than 4 doubles in a register (\code{PEAKH2_MARCH} empty) uses the first rule only: there the other 2 are slower than PEAKMOM.
 \item Each lane does the same operations. The result of a pair does not depend on its lane or on the other 7 pairs.
 \item 8 lanes are 1 AVX-512 or 2 AVX2 registers. The type \code{fixed_size_simd} comes from \code{<experimental/simd>} of GCC.
 \end{itemize}
@@ -1996,8 +1997,8 @@ RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.1\cdot10^{-5}$ 
  tick label style={font=\footnotesize},label style={font=\footnotesize}]
 \addplot[blue!70!black,mark=*,thick] coordinates {(1e-3,5.116e-4)(1e-4,5.295e-5)(1e-5,4.759e-6)(1e-6,4.647e-7)(1e-7,4.234e-8)};
 \addplot[orange!90!black,mark=square*,thick] coordinates {(1e-4,3.474e-5)(1e-6,3.675e-7)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(1e-4,6.602e-5)(1e-6,3.362e-7)};
-\addplot[red!75!black,mark=diamond*,thick] coordinates {(1e-4,7.060e-4)(1e-6,3.958e-6)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(1e-4,6.682e-5)(1e-6,3.351e-7)};
+\addplot[red!75!black,mark=diamond*,thick] coordinates {(1e-4,7.042e-4)(1e-6,3.965e-6)};
 \addplot[violet,mark=pentagon*,thick] coordinates {(1e-4,6.327e-4)(1e-6,7.496e-6)};
 \addplot[black,dashed] coordinates {(1e-3,1e-3)(1e-7,1e-7)};
 \legend{ellipsoid,2 plates,RWG CFIE,RWG EFIE,first kind,error $=\varepsilon$}
@@ -2074,16 +2075,16 @@ With 501 rows and \code{sample} 1 all of the error is in 1 row (99.98\,\% of the
 \toprule
 $\varepsilon$ & \code{equilibrate} & error, $\norm\cdot_D$ & error, $\norm\cdot_2$ & error on small elements, $\norm\cdot_2$ & factors (MB)\\
 \midrule
-$10^{-3}$ & no & $2.5\cdot10^{-2}$ & $1.4\cdot10^{-1}$ & $3.8\cdot10^{-1}$ & 71\\
- & yes & $2.5\cdot10^{-2}$ & $3.0\cdot10^{-1}$ & $8.3\cdot10^{-1}$ & 75\\
-$10^{-4}$ & no & $4.7\cdot10^{-3}$ & $4.9\cdot10^{-2}$ & $1.4\cdot10^{-1}$ & 85\\
- & yes & $2.3\cdot10^{-3}$ & $1.8\cdot10^{-2}$ & $4.9\cdot10^{-2}$ & 93\\
-$10^{-6}$ & no & $1.8\cdot10^{-4}$ & $2.0\cdot10^{-3}$ & $5.7\cdot10^{-3}$ & 122\\
- & yes & $3.1\cdot10^{-5}$ & $2.7\cdot10^{-4}$ & $7.5\cdot10^{-4}$ & 130\\
+$10^{-3}$ & no & $3.0\cdot10^{-2}$ & $2.3\cdot10^{-1}$ & $6.3\cdot10^{-1}$ & 71\\
+ & yes & $1.6\cdot10^{-2}$ & $8.9\cdot10^{-2}$ & $2.3\cdot10^{-1}$ & 76\\
+$10^{-4}$ & no & $1.2\cdot10^{-2}$ & $7.4\cdot10^{-2}$ & $1.9\cdot10^{-1}$ & 84\\
+ & yes & $1.8\cdot10^{-3}$ & $1.7\cdot10^{-2}$ & $4.7\cdot10^{-2}$ & 93\\
+$10^{-6}$ & no & $3.2\cdot10^{-4}$ & $5.2\cdot10^{-3}$ & $1.5\cdot10^{-2}$ & 122\\
+ & yes & $4.4\cdot10^{-5}$ & $5.0\cdot10^{-4}$ & $1.4\cdot10^{-3}$ & 131\\
 \bottomrule
 \end{tabular}
 \end{table}
-On this mesh \eqref{eq:diagonal-scale} is $d_i=|A_{ii}|^{-1/2}$ for all $i$. At $10^{-4}$ and $10^{-6}$ the scaling reduces the error in $\norm\cdot_D$ by a factor of 2 and 6. At $10^{-3}$ it does not help: $\cond_2(A_D)\,\varepsilon>1$ in \eqref{eq:normD}, so no digit is sure.
+On this mesh \eqref{eq:diagonal-scale} is $d_i=|A_{ii}|^{-1/2}$ for all $i$. The scaling reduces the error in $\norm\cdot_D$ by a factor of 1.9, 6.7 and 7.3. At $10^{-3}$ no digit is sure: $\cond_2(A_D)\,\varepsilon>1$ in \eqref{eq:normD}. The errors change with the skeletons: with PEAKMOM alone (difference of the entries below $10^{-8}$) the run with scaling and $10^{-4}$ gives $7.1\cdot10^{-3}$ in place of $1.8\cdot10^{-3}$ in $\norm\cdot_D$; the others change by less than 15\,\%.
 \begin{table}[H]
 \centering
 \caption{Tiny diagonal blocks. $A=\left[\begin{smallmatrix}\frac12I+G&I+G\\I+G&q(I+G)\end{smallmatrix}\right]$ on 2 ellipsoids (1, 0.6, 0.05\,m) at a distance of 0.3\,m, 700 points each, $\eta=0.5$, $\varepsilon=10^{-4}$. Largest value for $q=0$, $10^{-14}$, $10^{-8}$. Reference: dense LU.}\label{tab:twofields}
@@ -2355,7 +2356,7 @@ The build needs about 90\,\% of the time: 1.6\,$\mu$s for each entry with 1 thre
 \paragraph{Blocks of far pairs.}
 \begin{table}[H]
 \centering
-\caption{Build with PEAKMOM alone and with Algorithm~\ref{alg:farpairs}. Sphere, $\varepsilon=10^{-4}$, $P=1$, $t=4$; 1 to 3 runs of each code in turn.}\label{tab:farspeed}
+\caption{Build with PEAKMOM alone and with Algorithm~\ref{alg:farpairs}. Sphere, $\varepsilon=10^{-4}$, $P=1$, $t=4$; 1 to 3 runs of each code in turn (EFIE: PEAKMOM alone last).}\label{tab:farspeed}
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
  & & & \multicolumn{2}{c}{build (s)} & \\
@@ -2363,7 +2364,7 @@ The build needs about 90\,\% of the time: 1.6\,$\mu$s for each entry with 1 thre
 equation & $N$ & $\kappa$ & PEAKMOM alone & far blocks & factor\\
 \midrule
 CFIE, $\alpha=0.5$ & 3000 & 3 & 9.5 to 10.6 & 3.7 to 4.4 & 2.6\\
- & 3000 & 10 & 12.7 to 15.0 & 6.2 to 7.3 & 2.0\\
+ & 3000 & 10 & 12.7 to 15.0 & 6.2 to 7.3 & 2.1\\
  & $12\,000$ & 10 & 57.9 to 66.0 & 17.1 to 17.2 & 3.4\\
 EFIE & $12\,000$ & 10 & 38.9 & 14.5 to 16.0 & 2.7\\
 \bottomrule
@@ -2371,7 +2372,7 @@ EFIE & $12\,000$ & 10 & 38.9 & 14.5 to 16.0 & 2.7\\
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item Factor: ratio of the shortest times. Ranks, number of entries and memory of the factors change by less than 1\,\%, the residual by up to 10\,\%.
-\item Share of the entry time with PEAKMOM alone, $N=12\,000$: 86\,\% for pairs with a gap of $r\ge3$. $N=3000$: 72\,\%. With far blocks the touching and near pairs need most of the time: about 200\,$\mu$s for each pair, and they are computed 1.6 times on average, because neighbour blocks share triangles.
+\item Share of the entry time with PEAKMOM alone, $N=12\,000$: 86\,\% for pairs with a gap of $r\ge3$. $N=3000$: 72\,\%. With far blocks the pairs with $r<0$ (touching or very near) need most of the time: 140 to 240\,$\mu$s for each pair. They are computed 1.6 times on average, because neighbour blocks share triangles. Other near pairs need 6 to 20\,$\mu$s.
 \end{itemize}
 
 \paragraph{Quadrature orders of PEAKMOM.}
