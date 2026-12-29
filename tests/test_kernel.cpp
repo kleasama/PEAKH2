@@ -214,7 +214,7 @@ Rule rule(int n) {
   return r;
 }
 // Entry of the EFIE and of the MFIE: point moments of the source triangle, outer rule on the test triangle.
-std::array<cplx, 2> reference(const Mesh& m, const Rwg& f, const Rwg& g, double k, const Rule& r) {
+std::array<cplx, 2> reference(const Mesh& m, const Rwg& f, const Rwg& g, cplx k, const Rule& r) {
   std::array<cplx, 2> z{};
   const double lf = len(at(m.v, f.a) - at(m.v, f.b)), lg = len(at(m.v, g.a) - at(m.v, g.b));
   for (int hf = 0; hf < 2; hf++)
@@ -227,12 +227,13 @@ std::array<cplx, 2> reference(const Mesh& m, const Rwg& f, const Rwg& g, double 
       for (std::size_t q = 0; q < r.w.size(); q++) {
         const V3 x = r.l[q][0] * v[0] + r.l[q][1] * v[1] + r.l[q][2] * v[2];
         cplx pot[3], normal[3], grad[9];
-        CHECK(peakmom_eval_point_moments(&s[0][0], k, 0, 1, 1, x.data(), 0, pot, normal, grad) == PEAKMOM_OK);
+        CHECK(peakmom_eval_point_moments(&s[0][0], k.real(), k.imag(), 1, 1, x.data(), 0, pot, normal, grad) ==
+              PEAKMOM_OK);
         const V3 fx = lf / (2 * af) * (x - pf), nf = 1 / (2 * af) * cross(nv, fx);
         const double w = sign * r.w[q] * af;
         for (int j = 0; j < 3; j++) {
           const V3 gj = lg / (2 * ag) * (s[j] - pg);
-          z[0] += w * pot[j] * cplx(0, -k) * (dot(fx, gj) - lf * lg / (af * ag * k * k));
+          z[0] += w * pot[j] * cplx(0, -1) * k * (dot(fx, gj) - lf * lg / (af * ag * k * k));
           if (f.t[hf] == g.t[hg]) continue;  // flat triangle: n x f . (grad g x f) = 0
           const V3 c = cross(gj, nf);  // nf . (grad x gj) = grad . (gj x nf)
           for (int d = 0; d < 3; d++) z[1] += w * grad[3 * j + d] * c[d];
@@ -252,22 +253,39 @@ Mat solve(Mat a, Mat b) {
 
 TEST(rwg_entries_against_point_moments) {
   const Mesh m = icosphere(2, {1, 0.6, 0.35});
-  const double k = 2;
-  const RwgKernel efie(m, k, 1), mfie(m, k, 0), cfie(m, k, 0.3);
-  const auto f = functions(m, efie.points());
-  CHECK(efie.size() == 120 && f.size() == 120);
   const std::vector<int> rows = {0, 41, 87};
-  Mat z[3] = {Mat(3, 120), Mat(3, 120), Mat(3, 120)}, ref[3] = {z[0], z[0], z[0]};
-  efie.block(rows, range(120), z[0]);
-  mfie.block(rows, range(120), z[1]);
-  cfie.block(rows, range(120), z[2]);
   const Rule r = rule(10);
-  for (int i = 0; i < 3; i++)
-    for (int j = 0; j < 120; j++) {
-      const auto e = reference(m, f[rows[i]], f[j], k, r);
-      ref[0](i, j) = e[0], ref[1](i, j) = e[1], ref[2](i, j) = 0.3 * e[0] + 0.7 * e[1];
-    }
-  for (int q = 0; q < 3; q++) CHECK_LE(max_diff(z[q], ref[q]) / max_abs(ref[q]), 1e-5);
+  for (const cplx k : {cplx(2), cplx(2, 0.5)}) {
+    const RwgKernel efie(m, k, 1), mfie(m, k, 0), cfie(m, k, 0.3);
+    const auto f = functions(m, efie.points());
+    CHECK(efie.size() == 120 && f.size() == 120);
+    Mat z[3] = {Mat(3, 120), Mat(3, 120), Mat(3, 120)}, ref[3] = {z[0], z[0], z[0]};
+    efie.block(rows, range(120), z[0]);
+    mfie.block(rows, range(120), z[1]);
+    cfie.block(rows, range(120), z[2]);
+    for (int i = 0; i < 3; i++)
+      for (int j = 0; j < 120; j++) {
+        const auto e = reference(m, f[rows[i]], f[j], k, r);
+        ref[0](i, j) = e[0], ref[1](i, j) = e[1], ref[2](i, j) = 0.3 * e[0] + 0.7 * e[1];
+      }
+    for (int q = 0; q < 3; q++) CHECK_LE(max_diff(z[q], ref[q]) / max_abs(ref[q]), 1e-5);
+  }
+}
+
+// A shift c of the mesh multiplies the plane wave by exp(i k d.c) and the far moment by exp(-i k d.c).
+TEST(waves_with_loss_follow_a_shift_of_the_mesh) {
+  const cplx k(2, 0.5);
+  const V3 pol = {0, 1, 0}, dir = {0.6, 0, 0.8}, c = {0.7, -0.4, 0.5};
+  const Mesh m = icosphere(2, {1, 0.6, 0.35});
+  Mesh moved = m;
+  for (std::size_t i = 0; i < m.v.size(); i++) moved.v[i] += c[i % 3];
+  const cplx phase = std::exp(cplx(0, dot(dir, c)) * k);
+  const RwgKernel a(m, k, 0.3), b(moved, k, 0.3);
+  Mat x = a.plane_wave(pol, dir);
+  const cplx far = a.far_moment(x, pol, dir);
+  CHECK_LE(std::abs(b.far_moment(x, pol, dir) * phase - far) / std::abs(far), 1e-13);
+  for (int i = 0; i < x.rows(); i++) x(i, 0) *= phase;
+  CHECK_LE(max_diff(b.plane_wave(pol, dir), x) / max_abs(x), 1e-13);
 }
 
 TEST(rwg_functions_of_an_open_plate) {
