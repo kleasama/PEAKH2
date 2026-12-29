@@ -198,6 +198,8 @@ TEST(colour_classes_have_distance_above_2) {
 }
 
 TEST(bit_reversed_prefix_is_spread) {
+  // The limit of the numbers is N < 2^31.
+  CHECK(bit_reversed((1 << 30) + 1, 3) == std::vector<int>({0, 1 << 30, 1 << 29}));
   CHECK(bit_reversed(8, 8) == std::vector<int>({0, 4, 2, 6, 1, 5, 3, 7}));
   CHECK(bit_reversed(6, 9) == std::vector<int>({0, 4, 2, 1, 5, 3}));
   CHECK(bit_reversed(0, 3).empty());

@@ -67,7 +67,8 @@ Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
     if (opt.gap > 0) {
       const int need = 1 << (t.depth - level - 1);  // 1 DoF for each leaf below a child
       double g = opt.gap * (b.hi[ax] - b.lo[ax]);
-      for (int k = std::max(need, 3 * n / 8); k <= std::min(5 * n / 8, n - need); k++) {
+      const int from = int(std::int64_t(3) * n / 8), to = int(std::int64_t(5) * n / 8);
+      for (int k = std::max(need, from); k <= std::min(to, n - need); k++) {
         const double d = x[3 * std::size_t(p[k]) + ax] - x[3 * std::size_t(p[k - 1]) + ax];
         if (d > g) g = d, m = k;
       }
@@ -145,7 +146,7 @@ std::vector<std::vector<int>> colour_level(const Tree& t, const Lists& l, int le
 std::vector<int> bit_reversed(int n, int count) {
   std::vector<int> out;
   int bits = 0;
-  while ((1 << bits) < n) bits++;
+  while ((std::int64_t(1) << bits) < n) bits++;
   count = std::min(count, n);
   out.reserve(count);
   for (int i = 0; int(out.size()) < count; i++) {
