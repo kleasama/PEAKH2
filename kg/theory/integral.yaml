@@ -49,4 +49,3 @@
   src: [src/kernel_synth.cpp#PointKernel::block]
   uses: [conv.time]
   tests: [test.point_kernel]
-  val: {first_kind_diag: w / (4 pi 0.3 h)}

@@ -23,7 +23,6 @@
         src/h2.hpp#memory]
   uses: [kernel.rwg, kernel.farpairs, dense.mat]
   tests: [test.nearpairs]
-  val: {pairs_per_triangle: 32, shards: 1024}
 - id: kernel.point
   is: point kernel block for fast accuracy and scaling runs
   doc: [sec:pointkernel]

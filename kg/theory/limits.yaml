@@ -19,7 +19,6 @@
   is: "entry noise above eps / 20 of the far field of a box: ID ranks and build time grow"
   doc: [sec:noise, eq:noise, tab:noise]
   uses: [h2.id, kernel.interface]
-  val: {limit: eps / 20}
 - id: limit.message
   is: 1 message holds at most 2^31 - 1 complex entries
   doc: [sec:types]

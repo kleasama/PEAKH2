@@ -4,7 +4,6 @@
   doc: [sec:split, eq:depth]
   src: [src/tree.cpp#build_tree, src/tree.hpp#Tree]
   tests: [test.tree]
-  val: {nleaf: 50}
 - id: tree.gap
   is: optional cut at a coordinate gap in the middle 25 % (multi-sheet bodies)
   doc: [eq:gap]
@@ -16,7 +15,6 @@
   doc: [eq:adm]
   src: [src/tree.cpp#admissible]
   tests: [test.tree]
-  val: {eta: 2}
 - id: tree.lists
   is: dual traversal gives near and far lists of each node; pairs join boxes of 1 level
   doc: [alg:traverse, prop:cover, fig:lists]

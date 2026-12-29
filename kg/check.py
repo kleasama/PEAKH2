@@ -1,6 +1,16 @@
-"""Knowledge graph check: python3 kg/check.py | --show <id>.
+r"""Knowledge graph check: python3 kg/check.py | --show <id>.
 
+Checks names only (paths, symbols, labels, ids), not the text of a node.
 Prints 1 line per fault, else "kg: ok".  Exit code 1 on a fault.
+
+Node: 1 concept, src or doc, no other keys.
+  id     <area>.<concept>[.<part>], unique
+  is     1 line of at most 100 characters
+  src    implemented in: path or path#symbol (whole word, same case; Rss::pivot is permitted);
+         path of a suite tests/test_*.cpp: the symbol is a case, TEST(symbol)
+  doc    defined in: \label of docs/peakh2.tex
+  uses   depends on: node ids, no cycle
+  tests  proved by: node ids test.*
 """
 import re
 import sys
@@ -10,10 +20,11 @@ from pathlib import Path
 import yaml
 
 LISTS = ("src", "doc", "uses", "tests")
-KEYS = {"id", "is", "val", *LISTS}
+KEYS = {"id", "is", *LISTS}
 EDGES = ("uses", "tests")
 TEX = "docs/peakh2.tex"
 CODE = ("src/*", "tests/*", "bench/*")
+SUITE = re.compile(r"tests/test_\w+\.cpp")
 REF = re.compile(r"\b(?:sec|ch|tab|eq|alg|fig|prop):[A-Za-z][\w-]*")
 NUM = re.compile(r"//.*\b(?:eqs?\.|[Ss]ection|[Tt]able|[Cc]hapter|Algorithm)\s*\(?\d")
 AI = {".claude/agents/*.md": {"name", "description", "skills"}, ".claude/skills/*/SKILL.md": {"name", "description"}}
@@ -58,10 +69,16 @@ def check(root):
                 faults.append(f"{i}: src -> missing file {path}")
                 continue
             used.add(path)
-            if sym and not re.search(rf"(?<!\w){re.escape(sym)}(?!\w)", (root / path).read_text()):
+            if sym and not defines(path, sym, (root / path).read_text()):
                 faults.append(f"{i}: src -> missing symbol {s}")
     faults += [f"{p}: no node names this file" for p in files(root, CODE) if p not in used]
     return faults + cycles(nodes) + cites(root, labels) + front(root)
+
+
+def defines(path, sym, text):
+    """True if the text holds the symbol; a name in a comment is not a test case."""
+    pattern = rf"^TEST\({re.escape(sym)}\)" if SUITE.fullmatch(path) else rf"(?<!\w){re.escape(sym)}(?!\w)"
+    return re.search(pattern, text, re.M)
 
 
 def files(root, globs):
@@ -80,7 +97,7 @@ def cites(root, labels):
 
 
 def front(root):
-    """Front matter of agents and skills: exact keys, name = file name, each listed skill exists."""
+    """Front matter of agents and skills: required keys, name = file name, each listed skill exists."""
     out = []
     skills = {p.parent.name for p in root.glob(".claude/skills/*/SKILL.md")}
     for g, keys in AI.items():
@@ -90,8 +107,8 @@ def front(root):
                 d = yaml.safe_load(m[1]) if m else None
             except yaml.YAMLError:
                 d = None
-            if not isinstance(d, dict) or set(d) != keys:
-                out.append(f"{r}: front matter is not {sorted(keys)}")
+            if not isinstance(d, dict) or not keys <= set(d):
+                out.append(f"{r}: front matter needs {sorted(keys)}")
                 continue
             p = Path(r)
             if d["name"] != (p.parent.name if p.name == "SKILL.md" else p.stem):

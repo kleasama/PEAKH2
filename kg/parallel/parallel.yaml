@@ -82,7 +82,6 @@
   src: [src/root.hpp#RootLu, src/root.cpp#RootLu::factor, src/root.cpp#RootLu::solve]
   uses: [dense.lu, par.stats]
   tests: [test.root, test.bits]
-  val: {tile: 96}
 - id: par.approaches
   is: "3 designs compared: subdomain RS-S, owner-computes rounds (chosen), task graph"
   doc: [tab:approaches]
