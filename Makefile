@@ -5,7 +5,8 @@
 # asan       all suites with address and undefined-behaviour checks
 # bench      strong scaling and replay model -> reports/ (N, K, EPS, CASE, PROCS)
 # docs       docs/peakh2.pdf; fails on an undefined label
-# graph      knowledge graph check and its tests
+# graph lint knowledge graph check and its tests; ruff
+# gates      all that must pass before a push: graph, lint, build, test, coverage
 # D: root of the build trees.  JOBS: parallel jobs.
 D ?= build
 JOBS ?= $(shell nproc)
@@ -27,7 +28,9 @@ SHELL := bash
 export OMPI_ALLOW_RUN_AS_ROOT := 1
 export OMPI_ALLOW_RUN_AS_ROOT_CONFIRM := 1
 
-.PHONY: deps build test ci coverage asan bench docs graph clean
+.PHONY: deps build test ci coverage asan bench docs graph lint gates clean
+# "make build test" is a sequence; JOBS gives the parallel work.
+.NOTPARALLEL:
 
 deps: $(STAMP)
 $(STAMP):
@@ -76,6 +79,11 @@ docs:
 graph:
 	$(PY) kg/check.py
 	cd kg && $(PY) -m unittest -q
+
+lint:
+	ruff check .
+
+gates: graph lint build test coverage
 
 clean:
 	rm -rf $(D) docs/build reports
