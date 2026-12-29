@@ -71,6 +71,13 @@
         tests/test_kernel.cpp#far_rule_leaves_all_other_pairs_to_peakmom,
         tests/test_kernel.cpp#blocks_of_far_pairs_against_peakmom_alone]
   uses: [test.harness]
+- id: test.nearpairs
+  is: "1 PEAKMOM call per touching pair, equal bits on 4 threads, bytes, limit; build uses the memory"
+  doc: [tab:tests]
+  src: [tests/test_kernel.cpp#memory_computes_each_touching_pair_once, tests/test_kernel.cpp#memory_has_a_limit,
+        tests/test_kernel.cpp#memory_does_not_block_other_pairs, tests/test_kernel.cpp#memory_on_a_large_mesh,
+        tests/test_h2.cpp#build_uses_the_kernel_with_memory]
+  uses: [test.harness]
 - id: test.mie
   is: far field of a PEC sphere against the Mie series, dense LU and RS-S LU
   doc: [tab:tests]

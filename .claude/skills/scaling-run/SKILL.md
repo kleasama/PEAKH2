@@ -10,7 +10,7 @@ description: Measure or model the parallel scaling of PEAKH2. Use after a change
 | quick | `make bench` (P = 1, 2, 4; `N= K= EPS= CASE= PROCS=`) |
 | 1 point | `OMP_NUM_THREADS=t mpirun --bind-to none -n P build/release/ph2_run case ellipsoid n N k K eps E` |
 | table | `python3 scripts/show.py N,P,t,t_factor,s_comm_factor,MB_msg_factor,MB_peak_max < reports/bench.jsonl` |
-| model | `mpirun -n 1 build/release/ph2_replay n N k K pmax 256 threads t alpha 2e-6 beta 1e-10 entry 0` (`entry`: s per matrix entry, RWG 1.6e-6) |
+| model | `mpirun -n 1 build/release/ph2_replay n N k K pmax 256 threads t alpha 2e-6 beta 1e-10 entry 0` (`entry`: s per matrix entry, RWG 1e-6) |
 
 | check | pass |
 |---|---|

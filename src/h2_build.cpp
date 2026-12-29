@@ -68,7 +68,7 @@ Mat Context::entries(const std::vector<int>& rows, const std::vector<int>& cols,
   for (std::size_t i = 0; i < q.size(); i++) q[i] = tree.perm[cols[i]];
   Mat m(int(r.size()), int(q.size()));
   if (m.empty()) return m;
-  a.block(r, q, m);
+  (memory ? *memory : a).block(r, q, m);
   for (int j = 0; j < m.cols(); j++)
     for (int i = 0; i < m.rows(); i++) {
       if (!std::isfinite(m(i, j).real()) || !std::isfinite(m(i, j).imag()))

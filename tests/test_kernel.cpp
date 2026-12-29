@@ -1,14 +1,19 @@
 // Matrix entries: synthetic point kernels, meshes, RWG functions with PEAKMOM.
 #include <algorithm>
+#include <atomic>
+#include <functional>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <numbers>
+#include <numeric>
 #include <random>
 #include <set>
 
 #include "check.hpp"
 #include "kernel.hpp"
 #ifdef PEAKH2_WITH_PEAKMOM
+#include <dlfcn.h>
 #include <peakmom.h>
 
 #include "far_pairs.hpp"
@@ -280,7 +285,14 @@ TEST(rwg_rejects_an_edge_with_3_triangles) {
 TEST(rwg_reports_a_peakmom_error) {
   Mesh m = plate(1, 1, 1, 1);
   Mat z(1, 1);
-  CHECK_THROWS(RwgKernel(m, 0, 1).block({0}, {0}, z), std::runtime_error);  // the EFIE needs k != 0
+  const RwgKernel bad_k(m, 0, 1);  // the EFIE needs k != 0
+  CHECK_THROWS(bad_k.block({0}, {0}, z), std::runtime_error);
+  const auto base = mem::current();
+  {
+    const auto memory = bad_k.with_memory();  // it keeps no failed pair: 2 triangles have 3 pairs
+    for (int i = 0; i < 4; i++) CHECK_THROWS(memory->block({0}, {0}, z), std::runtime_error);
+  }
+  CHECK(mem::current() == base);
   for (int c = 0; c < 3; c++) m.v[9 + c] = m.v[3 + c];                      // triangle without area
   CHECK_THROWS(RwgKernel(m, 1, 0).block({0}, {0}, z), std::runtime_error);
   // A bad triangle far from the other DoF: also no block of far pairs.
@@ -485,6 +497,147 @@ TEST(blocks_of_far_pairs_against_peakmom_alone) {
     check(4, alpha, 5, 1e-14);  // an order of the user: PEAKMOM only
   }
   CHECK_LE(max_diff(part(1e-200, 0, 0), part(0, 0, 0)), 1e-15);  // static MFIE
+}
+
+namespace {
+// Calls of PEAKMOM: the vertices of the test and of the source triangle.
+using Call = std::pair<const double*, const double*>;
+std::vector<Call> calls;
+std::mutex calls_mutex;
+std::atomic<int> inside{0};         // threads in PEAKMOM
+std::atomic<bool> met{false};       // 2 threads were in PEAKMOM at the same time
+std::atomic<double> wait_until{0};  // until this time a call waits for a second thread
+// Calls of `f` for triangles with a common vertex.
+std::vector<Call> touching_calls(const std::function<void()>& f) {
+  calls.clear();
+  f();
+  std::erase_if(calls, [](const Call& c) {
+    for (int a = 0; a < 3; a++)
+      for (int b = 0; b < 3; b++)
+        if (std::equal(c.first + 3 * a, c.first + 3 * a + 3, c.second + 3 * b)) return false;
+    return true;
+  });
+  return calls;
+}
+// Ordered pairs of triangles with a common vertex.
+int touching_pairs(const Mesh& m) {
+  const int nt = int(m.t.size() / 3);
+  int n = 0;
+  for (int t = 0; t < nt; t++)
+    for (int s = 0; s < nt; s++)
+      n += std::find_first_of(&m.t[3 * t], &m.t[3 * t] + 3, &m.t[3 * s], &m.t[3 * s] + 3) != &m.t[3 * t] + 3;
+  return n;
+}
+// n triangles about 1 vertex: each pair has a common vertex.
+Mesh fan(int n) {
+  Mesh m;
+  m.v = {0, 0, 0};
+  for (int i = 0; i < n; i++) {
+    for (double x : {std::cos(2 * pi * i / n), std::sin(2 * pi * i / n), 0.0}) m.v.push_back(x);
+    for (int t : {0, 1 + i, 1 + (i + 1) % n}) m.t.push_back(t);
+  }
+  return m;
+}
+// All entries of a, from blocks of 3 x 3 random index sets on 4 threads.
+Mat in_parts(const Kernel& a) {
+  std::vector<int> p(a.size());
+  std::iota(p.begin(), p.end(), 0);
+  std::shuffle(p.begin(), p.end(), std::mt19937(5));
+  std::vector<int> part[3];
+  for (int i = 0; i < a.size(); i++) part[i % 3].push_back(p[i]);
+  Mat z(a.size(), a.size());
+#pragma omp parallel for num_threads(4) schedule(dynamic, 1)
+  for (int q = 0; q < 9; q++) {
+    const auto &r = part[q / 3], &c = part[q % 3];
+    Mat b(int(r.size()), int(c.size()));
+    a.block(r, c, b);
+    for (int j = 0; j < b.cols(); j++)
+      for (int i = 0; i < b.rows(); i++) z(r[i], c[j]) = b(i, j);
+  }
+  return z;
+}
+}  // namespace
+// Takes the place of the function of the PEAKMOM library in this program, and calls it.
+extern "C" int peakmom_eval_tested_pair(const double* vt, const double* vs, double kr, double ki, int ft, int fs, int p,
+                                        int nt, int ns, const double* a, const double* b, const double* c, const double* d,
+                                        const double* e, const double* f, int ops, int order, peakmom_complex* zl,
+                                        peakmom_complex* znl, peakmom_complex* zk, peakmom_complex* znk, double* i4k,
+                                        double* i4nk) {
+  static const auto library = reinterpret_cast<decltype(&peakmom_eval_tested_pair)>(dlsym(RTLD_NEXT, __func__));
+  {
+    const std::lock_guard<std::mutex> lock(calls_mutex);
+    calls.push_back({vt, vs});
+  }
+  inside++;
+  do {
+    if (inside > 1) met = true;
+  } while (!met && MPI_Wtime() < wait_until);
+  const int st = library(vt, vs, kr, ki, ft, fs, p, nt, ns, a, b, c, d, e, f, ops, order, zl, znl, zk, znk, i4k, i4nk);
+  inside--;
+  return st;
+}
+
+TEST(memory_computes_each_touching_pair_once) {
+  const Mesh m = icosphere(2, {1, 0.6, 0.35});
+  const int pairs = touching_pairs(m), nt = int(m.t.size() / 3);
+  for (const double alpha : {0.0, 0.5, 1.0}) {
+    const RwgKernel a(m, 3, alpha);
+    const Mat z = full(a);
+    const auto base = mem::current();
+    {
+      const auto memory = a.with_memory();
+      CHECK(memory->size() == a.size() && memory->points() == a.points());
+      Mat y[2];
+      auto seen = touching_calls([&] { for (Mat& v : y) v = in_parts(*memory); });
+      CHECK(max_diff(y[0], z) == 0 && max_diff(y[1], z) == 0);
+      // The EFIE operator is symmetric: 1 call for (t, s) and (s, t).
+      const int once = alpha == 1 ? (pairs + nt) / 2 : pairs;
+      CHECK(int(seen.size()) == once);
+      std::sort(seen.begin(), seen.end());
+      CHECK(std::unique(seen.begin(), seen.end()) == seen.end());
+      // 9 values, the key and 2 pointers.
+      CHECK(mem::current() - base == once * 168LL + 2 * z.size() * std::int64_t(sizeof(cplx)));
+      CHECK(int(touching_calls([&] { in_parts(a); }).size()) > 2 * once);  // without memory
+    }
+    CHECK(mem::current() == base);
+  }
+}
+
+TEST(memory_does_not_block_other_pairs) {
+  const RwgKernel a(fan(12), 1, 0.5);
+  const auto memory = a.with_memory();
+  met = false;
+  wait_until = MPI_Wtime() + 5;
+  in_parts(*memory);
+  CHECK(met);
+}
+
+// Triangle numbers above 2^16.
+TEST(memory_on_a_large_mesh) {
+  const RwgKernel a(plate(200, 200, 1, 1), 1, 0.5);
+  std::vector<int> d(40);
+  std::iota(d.begin(), d.end(), a.size() - 40);
+  Mat y(40, 40), z(40, 40);
+  const auto memory = a.with_memory();
+  for (int twice = 0; twice < 2; twice++) memory->block(d, d, y);
+  a.block(d, d, z);
+  CHECK(max_diff(y, z) == 0);
+}
+
+// 1600 pairs: the memory keeps 32 per triangle.
+TEST(memory_has_a_limit) {
+  const int n = 40;
+  const RwgKernel a(fan(n), 1, 0);
+  const Mat z = full(a);
+  const auto base = mem::current();
+  const auto memory = a.with_memory();
+  for (int twice = 0; twice < 2; twice++) {
+    Mat y;
+    const int seen = int(touching_calls([&] { y = full(*memory); }).size());
+    CHECK(seen == (twice ? n * n - 32 * n : n * n));
+    CHECK(max_diff(y, z) == 0);
+  }
+  CHECK(mem::current() - base == 32 * n * 168);
 }
 
 TEST(pec_sphere_against_the_mie_series) {

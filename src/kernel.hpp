@@ -15,6 +15,8 @@ class Kernel {
   virtual std::vector<double> points() const = 0;  // 3 x size, one point per DoF
   // out(a, b) = A(rows[a], cols[b]); DoF numbers.  Must be reentrant.
   virtual void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const = 0;
+  // The same entries, bit for bit, with a memory for costly integrals; null: no such kernel.  *this must outlive it.
+  virtual std::unique_ptr<Kernel> with_memory() const { return nullptr; }
 };
 
 // Synthetic Nystrom matrices on an ellipsoid (Fibonacci lattice) with semi-axes s.
@@ -51,12 +53,14 @@ Mesh plate(int nx, int ny, double lx, double ly);                // z = 0, norma
 // PEC surface integral equation on RWG functions, entries from PEAKMOM.  zeta: wave impedance.
 // alpha 1: EFIE / zeta; 0: MFIE; between: CFIE / zeta = alpha EFIE / zeta + (1 - alpha) MFIE.  (eq:system, eq:entry)
 // order 0: PEAKMOM default orders, for real k > 0 with far pairs in blocks (alg:farpairs); else that order, PEAKMOM only.
-class RwgKernel : public Kernel {
+// final: with_memory() cannot see another block().
+class RwgKernel final : public Kernel {
  public:
   RwgKernel(Mesh m, cplx k, double alpha, int order = 0);
   int size() const override { return int(half_.size() / 2); }
   std::vector<double> points() const override;
   void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override;
+  std::unique_ptr<Kernel> with_memory() const override;  // keeps the pairs with a common vertex (alg:nearpairs)
   // Tested plane wave E = pol exp(i k dir.r) with the same combination (n x 1).
   Mat plane_wave(const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
   // Far-field moment sum_n x_n int f_n . pol exp(-i k dir.r) dS.
@@ -67,6 +71,11 @@ class RwgKernel : public Kernel {
     int tri, loc;
     double sign;
   };
+  using Pair = std::array<cplx, 9>;  // [a + 3 b]: local functions a, b of a test and a source triangle
+  struct Memory;
+  bool common_vertex(int t, int s) const;
+  Pair pair(int t, int s) const;
+  void fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const;
   std::vector<cplx> moments(const std::array<double, 3>& u, const std::array<double, 3>& d, bool rot) const;
   Mesh m_;
   cplx k_;
