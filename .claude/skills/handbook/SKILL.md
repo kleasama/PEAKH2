@@ -5,14 +5,8 @@ description: Edit the PEAKH2 handbook docs/peakh2.tex and keep it equal to the c
 
 # Handbook
 
-| rule | detail |
-|---|---|
-| source | `docs/peakh2.tex` only; README and CONTRIBUTING point to it |
-| labels | each chapter, section, equation, algorithm, table and figure: `ch: sec: eq: alg: tab: fig: prop:` |
-| cite | `\ref`, `\eqref`; never a hard number. In code comments: the label, for example `eq:schur` |
-| style | tables over prose; ASD-STE100; British spelling; each symbol defined; no "now", "new", "today" |
-| rename a label | update `doc` in `kg/` in the same commit |
-| sync | each code change has its doc change: algorithm, defaults, options, source map |
-| numbers | each measured number has a run (N, k, eps, P, t, machine) |
-
-Build: `make docs` (output `docs/peakh2.pdf`, commit it). Then `make graph`.
+1. Find the place: `grep -n "label{<doc of the node>}" docs/peakh2.tex`.
+2. Edit `docs/peakh2.tex` by the table Documents of `CONTRIBUTING.md`.
+3. `make docs` fails on an undefined label. Look at the changed pages: `pdftoppm -r 60 -png -f <page> -l <page> docs/build/peakh2.pdf <file>`.
+4. `git restore docs/peakh2.pdf`, except at the end of a series of commits.
+5. `make graph`.

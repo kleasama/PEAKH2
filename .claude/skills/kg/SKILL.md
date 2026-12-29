@@ -5,27 +5,14 @@ description: Read or update the PEAKH2 knowledge graph (kg/). Use before a code,
 
 # Knowledge graph
 
-## Node
+Read:
 
-| key | edge | value |
-|---|---|---|
-| `id` | | `<area>.<concept>[.<part>]`, unique |
-| `is` | | 1 line, <= 100 characters |
-| `src` | implements | `path` or `path#symbol` (whole word, same case; `Rss::pivot` is permitted) |
-| `doc` | defined in | `\label` in `docs/peakh2.tex` |
-| `uses` | depends on | node ids; no cycles |
-| `tests` | proved by | node ids `test.*` |
-| `val` | | key numbers |
-
-No other keys. A node has `src` or `doc`. 1 concept per node.
-
-## Read
-
-1. `python3 kg/check.py --show <id>`: node and incoming edges.
+1. `python3 kg/check.py --show <id>` prints the node and the edges that point to it.
 2. Follow `uses` 1 level. Open `src` and `doc` of the nodes in scope only.
 
-## Write
+Write:
 
-1. Folders: `theory/`, `core/`, `parallel/`, `verify/`, `build/`, `bench/`.
-2. Add or edit nodes. Each source, test, script, workflow, agent and skill file is in the `src` of a node.
-3. `make graph`. Correct all faults. `python3 kg/check.py --no-docs` accepts a missing handbook.
+1. Schema of a node: top of `kg/check.py`. Folders: `theory/`, `core/`, `parallel/`, `verify/` (tests), `bench/`.
+2. Each file in `src/`, `tests/` and `bench/` is in the `src` of a node.
+3. After a change: correct the text of each node whose `src` you changed. The check finds a wrong name, not a wrong text.
+4. `make graph`.

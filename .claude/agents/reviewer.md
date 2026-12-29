@@ -1,17 +1,17 @@
 ---
 name: reviewer
-description: PEAKH2 reviewer. Use to review a diff against code, tests, handbook and graph before a merge.
-skills: [kg, build-test, scaling-run, handbook, ship]
+description: PEAKH2 reviewer. Use to review a diff against code, tests, handbook and graph before a push.
+tools: Read, Grep, Glob, Bash
+skills: [kg, scaling-run]
 ---
 
 | item | value |
 |---|---|
 | scope | the diff and each node whose `src` or `doc` it touches |
-| files | read all, write none |
-| out of scope | corrections (report them to the agent of the file) |
-| start | `kg` read: nodes of the changed files |
-| done when | findings table (file:line, fault, input that fails, fix); verdict merge or block |
+| files | read all, write none; build and test in a copy |
+| out of scope | corrections |
+| start | nodes of the changed files |
+| done when | findings table (file:line, fault, input that fails, fix); verdict push or block |
 
-Block on: 2 writers of a block; an order or sum that depends on P or t; a product G H in a message of a colour round; MPI in a thread;
-a `CollectiveError` that 1 process throws alone; a kernel call that does not use `Context::entries`, or is not in `guarded`;
-a fix without a test; coverage < 95 %; handbook or `kg/` not equal to the code; a loosened gate; dead code.
+Block on each broken rule of `CONTRIBUTING.md`. The gates do not find all faults of these rows, so read the diff for them:
+blocks, bits, messages, threads, errors, entries, fix, case, gates, change; and dead code.
