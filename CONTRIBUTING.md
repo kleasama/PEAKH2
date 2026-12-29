@@ -1,33 +1,64 @@
 # Contributing to PEAKH2
 
-Handbook: `docs/peakh2.pdf` (source `docs/peakh2.tex`). Commands: `Makefile`, `CLAUDE.md`.
+This file holds all rules of the project. Handbook: `docs/peakh2.pdf`, source `docs/peakh2.tex`. Commands: top of the `Makefile`.
 
-## Conventions
+Ask the owner first for a change of the mathematics, a default, the elimination order or the public API.
+
+## Code
+
+`python3 kg/check.py --show <node>` gives the code and the handbook section of a rule.
+
+| item | rule | node |
+|---|---|---|
+| blocks | each block has 1 owner and 1 writer | `par.owner`, `par.writer` |
+| bits | equal bits for any process count P and thread count t: sums in ascending node order, no reduction of rounded sums across processes, no order that depends on P or t | `par.bits` |
+| order | the elimination order (level, colour, node) is global and fixed | `rss.order` |
+| messages | blocks travel through `Exchange` or `share_*`; both sides of an exchange add the same items. In a colour round only Grams, records and panels travel, never a product G H; between levels and to the root: skeleton blocks | `par.wires` |
+| threads | `pfor` over tasks; a large box runs as tiles whose sizes do not depend on t; BLAS has 1 thread; no lock over an inner `pfor`; MPI calls from the main thread only | `dense.tiles`, `dense.blas_threads` |
+| errors | input checks run in `together` (exception on all). Code that reads entries or sends blocks runs in `guarded` (a fault on 1 process ends the MPI job); there, throw `CollectiveError` only if all processes throw it | `par.errors` |
+| entries | `build_h2` sets D from the near field; ID, couplings, near blocks and LU see D A D only: read entries through `Context::entries` | `h2.equilibrate` |
+| thresholds | an absolute threshold is relative to `h2.scale`; the size `\|lambda\|` selects eigenvectors of a Gram | `h2.scale` |
+| C++ | C++20, namespace `ph2`, lines of at most 120 characters, no warnings with `-Wall -Wextra -Wpedantic`; 1 contract comment for each function that is not trivial; no dead code | |
+| Python | `make lint` (rules: `pyproject.toml`) | |
+
+## Tests
 
 | item | rule |
 |---|---|
-| commit | `<area>: <summary>`, lower case (`core`, `parallel`, `kernel`, `fix`, `perf`, `test`, `bench`, `build`, `ci`, `docs`, `kg`, `release`); body: mechanism and measured effect, <= 5 lines; no co-author lines |
-| C++ | C++20, namespace `ph2`; 1 contract comment per non-trivial function; no warnings with `-Wall -Wextra -Wpedantic` |
-| blocks | 1 owner and 1 writer per block; sums in ascending node order |
-| bits | equal bits for any process count P and thread count t: no reduction of rounded sums across processes, no order that depends on P or t |
-| messages | blocks through `Exchange` or `share_*`; in a colour round send Grams, records and panels, never a product G H |
-| threads | `pfor` over tasks, inner `pfor` for the tiles of a large box; BLAS has 1 thread; MPI calls from the main thread |
-| tests | each fix adds a case in `tests/` that fails on the old code; coverage of `src/` >= 95 % (`make coverage`) |
-| results | no loss of accuracy; give N, k, eps, P, t and the machine for each time |
-| Python | `ruff check .` (rules in `pyproject.toml`) |
-| docs | `peakh2.tex`, rebuilt `peakh2.pdf` and `README.md` in the same commit as the code |
-| graph | `kg/` nodes match code and handbook (`make graph`) |
+| fix | adds a case that fails on the old code |
+| case | fails on a planted fault in its target; compares with a dense or closed-form reference; its tolerance comes from the contract |
+| accuracy | error against dense LU at most 10 `eps` |
+| coverage | at least 95 % of the lines of `src/` |
+| gates | never skip, disable or loosen a test or a gate |
 
-## Pull requests
+## Documents
 
-1. Branch from `main`. 1 commit per step. 1 PR per subject.
-2. Before each push:
+| item | rule |
+|---|---|
+| change | code, `docs/peakh2.tex`, `README.md` and `kg/` change in 1 commit: algorithm, defaults, options, source map |
+| text | ASD-STE100, British spelling, few words, tables before prose; define each symbol; no history ("now", "new", "today"); cut what the code or a table states |
+| facts | each fact has a source in the code; each measured number has a run: N, k, `eps`, P, t, machine |
+| labels | chapters, sections, equations, algorithms, tables, figures and propositions have `ch: sec: eq: alg: tab: fig: prop:`. Cite with `\ref` and `\eqref`, in code comments with the label (`eq:schur`), never with a number. A new name of a label changes `kg/` in the same commit |
+| PDF | build and commit `docs/peakh2.pdf` 1 time, at the end of a series of commits |
+| graph | 1 concept for each node, facts from code and handbook only; `uses` points down. Schema: top of `kg/check.py` |
+
+## Measurements
+
+P x t at most the number of cores, no other load. 3 runs or more: give the least and the largest value, as `make bench` prints them. A number of the replay model has the label "model".
+
+## Commits and push
+
+1. Work on a local branch from `main`. 1 commit for each step.
+2. Message: `<area>: <summary>`; the area is 1 short word, lower case. Body: mechanism and measured effect, at most 5 lines. No co-author lines.
+3. No loss of accuracy: the results have equal bits (`x_hash` of `ph2_run`, old and new program on 1 machine), or the body gives the change of the error.
+4. Before each push:
 
 | change | gates |
 |---|---|
-| all | `make build test graph`, `ruff check .` |
-| `src/` | `make coverage`; memory or index code also `make asan` |
-| handbook | `make docs` |
+| all | `make gates` (graph, lint, build, test, coverage) |
+| memory or index code | also `make asan` |
+| handbook | also `make docs` |
 
-3. The CI job `check` (`make ci`) must pass.
-4. Ask the owner first for a change of maths, defaults, elimination order or public API.
+5. Push to `main` as a fast-forward. The CI runs `make ci` only: no RWG kernel, at most 2 processes, no lint, coverage or PDF. Correct a red CI at once.
+
+Tools of the gates: `pip install ruff`; `apt install latexmk lmodern texlive-latex-extra texlive-pictures texlive-science`; the rest is in `README.md`.
