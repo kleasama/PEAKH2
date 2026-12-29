@@ -4,6 +4,7 @@
 #include <climits>
 #include <cstdio>
 #include <numeric>
+#include <string>
 
 namespace ph2 {
 
@@ -63,6 +64,21 @@ Owner build_owner(const Tree& t, const Lists& l, int procs) {
 std::uint64_t key(Kind k, int x, int y) {
   return std::uint64_t(k) << 58 | std::uint64_t(x) << 29 | std::uint64_t(y);
 }
+
+namespace {
+constexpr const char* kKindName[] = {"Near", "Fill", "Coup", "GramR", "GramC", "Tr", "Us", "Gs", "Tc", "Vs",
+                                     "Hs", "G", "H", "SkelU", "SkelV", "Chunk", "WorkU", "WorkV", "Vec", "Aux"};
+static_assert(std::size(kKindName) == std::size_t(Kind::Aux) + 1);
+}  // namespace
+
+const Mat& at(const BlockMap& m, std::uint64_t k) {
+  const auto it = m.find(k);
+  if (it == m.end())
+    throw std::logic_error(std::string("block ") + kKindName[int(kind_of(k))] + " (" + std::to_string(x_of(k)) + ", " +
+                           std::to_string(y_of(k)) + ") is missing");
+  return it->second;
+}
+Mat& at(BlockMap& m, std::uint64_t k) { return const_cast<Mat&>(at(std::as_const(m), k)); }
 
 void guarded(MPI_Comm c, const std::function<void()>& f) {
   int procs, rank;

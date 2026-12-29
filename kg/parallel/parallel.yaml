@@ -24,11 +24,11 @@
   uses: [par.cut, tree.lists]
   tests: [test.comm]
 - id: par.key
-  is: "64-bit block key: kind, row node, column node"
+  is: "64-bit block key: kind, row node, column node; the error of a missing block names them"
   doc: [eq:key, tab:kinds]
-  src: [src/comm.hpp#Kind, src/comm.cpp#key, src/comm.hpp#kind_of, src/comm.hpp#BlockMap]
+  src: [src/comm.hpp#Kind, src/comm.cpp#key, src/comm.hpp#kind_of, src/comm.hpp#BlockMap, src/comm.cpp#kKindName]
   uses: [dense.mat]
-  tests: [test.comm]
+  tests: [test.comm, test.rss]
 - id: par.exchange
   is: "block copies: 1 message per destination, packed and unpacked by pfor; can free the sources"
   doc: [alg:exchange]

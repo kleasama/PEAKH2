@@ -210,12 +210,7 @@ TEST(errors) {
   CHECK_THROWS(s.factor(), std::logic_error);  // before build
   s.build();
   CHECK_THROWS(s.solve(rhs(100, 1)), std::logic_error);  // before factor
-  // The LU reports a lost near block and a singular matrix on each process.
-  Context c(*a, options(1e-4, 100), MPI_COMM_SELF);
-  H2 h = build_h2(c);
-  build_near(c, h);
-  h.near.clear();
-  CHECK_THROWS(Rss(c, h), std::logic_error);
+  // The LU reports a singular matrix on each process.
   const Short zero(a, -1);
   Solver z(zero, options(1e-4, 100));
   z.build();

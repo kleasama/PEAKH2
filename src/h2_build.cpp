@@ -94,11 +94,6 @@ std::vector<int> range(int a, int b) {
   for (int i = a; i < b; i++) v[i - a] = i;
   return v;
 }
-const Mat& at(const BlockMap& m, std::uint64_t k) {
-  const auto it = m.find(k);
-  if (it == m.end()) throw std::logic_error("block " + std::to_string(k) + " is missing");
-  return it->second;
-}
 
 // D: the largest near entry of each row and column of D A D is about 1.  The rule sees the leaf diagonal blocks
 // (`near`) and, for each other near leaf, 1 row and 1 column.  If these show a larger entry than the diagonal
@@ -112,7 +107,7 @@ void equilibrate(Context& c, const std::vector<int>& leaves, BlockMap& near, std
     bool weak = true;
   };
   std::vector<Side> side(leaves.size());
-  const auto block = [&](std::int64_t b) -> Mat& { return near.at(key(Kind::Near, leaves[b], leaves[b])); };
+  const auto block = [&](std::int64_t b) -> Mat& { return at(near, key(Kind::Near, leaves[b], leaves[b])); };
   std::vector<double> d;
   for (int full : {0, 1}) {
     pfor(nb, [&](std::int64_t b) {
@@ -639,7 +634,7 @@ void project_couplings(Context& c, H2& h, const Sides& change) {
     add_to_owners(c, l, ex);
     for (int x : c.groups(l))
       for (int y : c.lists.far[x])
-        if (c.owner.own(x, y) == c.rank) tasks.push_back({x, y, &h.coup.at(key(Kind::Coup, x, y))});
+        if (c.owner.own(x, y) == c.rank) tasks.push_back({x, y, &at(h.coup, key(Kind::Coup, x, y))});
   }
   ex.run([&](std::uint64_t k) -> const Mat& { return change[y_of(k)][x_of(k)]; }, got, c.st.c_build);
   pfor(std::int64_t(tasks.size()), [&](std::int64_t i) {
