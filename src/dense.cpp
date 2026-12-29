@@ -40,11 +40,6 @@ namespace ph2 {
 namespace {
 std::atomic<std::int64_t> g_cur{0}, g_peak{0};
 
-void account(std::int64_t b) {
-  const std::int64_t c = g_cur.fetch_add(b) + b;
-  std::int64_t p = g_peak.load();
-  while (c > p && !g_peak.compare_exchange_weak(p, c)) {}
-}
 void require(int info, const char* what) {
   if (info != 0) throw std::runtime_error(std::string(what) + ": info " + std::to_string(info));
 }
@@ -61,6 +56,11 @@ namespace mem {
 std::int64_t current() { return g_cur.load(); }
 std::int64_t peak() { return g_peak.load(); }
 void reset_peak() { g_peak.store(g_cur.load()); }
+void account(std::int64_t b) {
+  const std::int64_t c = g_cur.fetch_add(b) + b;
+  std::int64_t p = g_peak.load();
+  while (c > p && !g_peak.compare_exchange_weak(p, c)) {}
+}
 void release() {
 #ifdef __GLIBC__
   malloc_trim(0);
@@ -76,7 +76,7 @@ Mat::Mat(int m, int n, bool zero) : m_(m), n_(n) {
   if (!raw) throw std::bad_alloc();
   p_ = reinterpret_cast<cplx*>((reinterpret_cast<std::uintptr_t>(raw) / 64 + 1) * 64);
   reinterpret_cast<void**>(p_)[-1] = raw;
-  account(std::int64_t(bytes));
+  mem::account(std::int64_t(bytes));
   if (zero) std::memset(static_cast<void*>(p_), 0, bytes);
 }
 Mat::Mat(const Mat& o) : Mat(o.m_, o.n_, false) {
@@ -84,7 +84,7 @@ Mat::Mat(const Mat& o) : Mat(o.m_, o.n_, false) {
 }
 Mat::~Mat() {
   if (!p_) return;
-  account(-size() * std::int64_t(sizeof(cplx)));
+  mem::account(-size() * std::int64_t(sizeof(cplx)));
   std::free(reinterpret_cast<void**>(p_)[-1]);
 }
 void Mat::swap(Mat& o) noexcept {

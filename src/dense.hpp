@@ -15,6 +15,7 @@ std::int64_t current();
 std::int64_t peak();
 void reset_peak();
 void release();  // gives the free heap pages back to the system
+void account(std::int64_t bytes);  // memory outside Mat: > 0 new, < 0 free
 }  // namespace mem
 
 class Mat {

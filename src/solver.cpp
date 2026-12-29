@@ -30,8 +30,13 @@ void Solver::build() {
   c_.st = Stats();
   c_.st.t_symbolic = t;
   mem::reset_peak();
+  struct Free {  // also if the build fails
+    Context& c;
+    ~Free() { c.memory.reset(); }
+  } at_end{c_};
   guarded(c_.comm, [&] {
     h_ = H2();
+    c_.memory = c_.a.with_memory();
     h_ = build_h2(c_);
     recompress(c_, h_);
     build_near(c_, h_);

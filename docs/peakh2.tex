@@ -359,7 +359,7 @@ The products with $\vc p_a$ and $\vc s_b$ leave the sum over $i$: 8 complex numb
 \For{each test triangle}
 \State find the rule of each pair (Table~\ref{tab:farrule})
 \State for each rule in use: \eqref{eq:farinner} to \eqref{eq:farnk} for the 8 pairs; keep the pairs of this rule
-\State for each pair without a rule: 1 call of PEAKMOM
+\State for each pair without a rule: 1 call of PEAKMOM; for a touching pair Algorithm~\ref{alg:nearpairs}
 \EndFor
 \State add the $3\times3$ blocks with signs, source triangle first \Comment{equal bits in each block}
 \EndFor
@@ -384,6 +384,50 @@ $1.5\le r<3$ & $\le2$ & 8 & 16 & 1.34\\
 \item A build with less than 4 doubles in a register (\code{PEAKH2_MARCH} empty) uses the first rule only: there the other 2 are slower than PEAKMOM.
 \item Each lane does the same operations. The result of a pair does not depend on its lane or on the other 7 pairs.
 \item 8 lanes are 1 AVX-512 or 2 AVX2 registers. The type \code{fixed_size_simd} comes from \code{<experimental/simd>} of GCC.
+\end{itemize}
+
+\section{Memory of touching pairs}
+\label{sec:nearpairs}
+2 triangles with a common vertex have singular integrals: PEAKMOM needs up to 147\,$\mu$s for 1 pair (Table~\ref{tab:touching}). The 3 edges of a triangle can be in different leaves, so neighbour blocks need the same pair: 1.64 times on average for $N=12\,000$. \code{RwgKernel::with_memory} gives a kernel that keeps the $3\times3$ blocks of the pairs with a common mesh vertex. \code{Solver::build} makes it at the start and frees it at the end.
+\begin{table}[H]
+\centering
+\caption{Touching pairs of a sphere, order 0, 1 thread. Pairs: for each triangle, vertices with 6 triangles.}\label{tab:touching}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{time of 1 pair ($\mu$s)}\\
+\cmidrule(l){3-5}
+in common & pairs & $z^L$ & $z^{nK}$ & both\\
+\midrule
+1 vertex & 9 & 83 & 147 & 147\\
+1 edge & 3 & 50 & 104 & 103\\
+same triangle & 1 & 5 & 1 & 5\\
+\midrule
+none, $r<1.5$ & & 4 & 6 & 6\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{algorithm}[H]
+\caption{Touching pair $(t,s)$ (step 1: \code{RwgKernel::fill}, then \code{RwgKernel::Memory::pair})}\label{alg:nearpairs}
+\begin{algorithmic}[1]
+\If{$\alpha=1$ and $t>s$} \Return the transpose of the pair $(s,t)$ \Comment{\eqref{eq:zl}: $z^L_{ab}(t,s)=z^L_{ba}(s,t)$}
+\EndIf
+\State lock the shard of $(t,s)$, 1 of 1024
+\If{the shard has $(t,s)$} \Return it
+\EndIf
+\If{the memory has less than 32 pairs for each triangle of the mesh}
+\State call PEAKMOM, keep the result, \Return it
+\EndIf
+\State unlock, call PEAKMOM, \Return the result
+\end{algorithmic}
+\end{algorithm}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item PEAKMOM gives equal bits for equal input. So the memory changes no bit, and the result does not depend on the order of the requests.
+\item Step 1 is also in use without memory. The transpose has the same error as the direct value: tested against order 32 for orders 0, 4, 8 and the fast preset, real and complex $\kappa$, edges up to 20:1.
+\item A second thread that needs the same pair waits for the first one. Threads with different pairs wait only if the shards are equal.
+\item A pair needs 168 bytes. A regular closed mesh has 13 pairs for each triangle ($1.5$\,kB for each DoF); the EFIE has 7. The limit of 32 is for vertices with many triangles.
+\item Slender triangles: PEAKMOM needs 2 to 5\,ms for a pair with a common vertex if the longest edge is 5 to 20 times the height. The number of pairs in the memory does not change.
+\item The memory does not keep pairs without a common vertex. 2 plates with a gap of 0.3 and 0.1 times the edge: the pairs with $r<0$ between them need 0.08 and 0.20\,ms on average, 17 pairs for each triangle.
+\item Each process keeps the pairs of its own blocks. The sum over the processes grows by the pairs on the borders. $N=5880$, $P=4$: 4.5\,\% (CFIE); 8.7\,\% (EFIE: $(t,s)$ and $(s,t)$ can be on 2 processes). \code{mem::current} counts these bytes.
 \end{itemize}
 
 \section{Point kernels}
@@ -915,6 +959,7 @@ Rounding of size $u\lambda_1$ in \eqref{eq:trunc} hides singular values below $\
 data & ID & coupl. & recomp. & near & LU & root & solve\\
 \midrule
 leaf blocks $A_{XX}$ & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ & & \\
+touching pairs, RWG only (Section~\ref{sec:nearpairs}) & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ & & & \\
 sample tiles, 1 level: $c\times m$ for each box and side & $\bullet$ & & & & & & \\
 bases with the ranks of $\varepsilon_\text{ID}$ & $\bullet$ & $\bullet$ & $\bullet$ & & & & \\
 couplings with the ranks of $\varepsilon_\text{ID}$ & & $\bullet$ & $\bullet$ & & & & \\
@@ -1671,7 +1716,7 @@ Task $j$ has the time $T_j$ and the chain $S_j=\sigma_jT_j$. With $t$ threads a 
 \max\Big(\max_jS_j,\ \frac1t\sum_jT_j+\frac12\Big(1-\frac1t\Big)\max_jS_j\Big).
 \label{eq:wave}
 \end{equation}
-Products: $\sigma=\min(1,F_0/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+37/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. Option \code{entry} sets the time of 1 matrix entry, for example $1.6\cdot10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
+Products: $\sigma=\min(1,F_0/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+37/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. Option \code{entry} sets the time of 1 matrix entry, for example $10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
 
 %======================================================================================
 \chapter{Data structures}
@@ -1790,7 +1835,7 @@ ph2::Mat x = s.gather(s.solve(s.scatter(b)));                 // all rows, DoF o
 \code{solve} works on the local rows in tree order. \code{scatter} and \code{gather} are for small problems: they hold the full vector on each process. \code{sampled_residual} evaluates $\norm{(A\hat x-b)_I}_2/\norm{b_I}_2$ with entries of $A$ on a bit-reversed set $I$ of rows. It is the check for large $N$; it can miss an error in a small number of rows (Section~\ref{sec:accuracy}). $A$, $b$, $x$ here are not scaled. All functions of \code{Solver} are collective, also \code{scatter}; only \code{context}, \code{h2} and \code{rss} are local. \code{build} sets the counters of \code{Stats} to 0. The kernel must live as long as the solver.
 
 \paragraph{New kernel.}
-Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contract of \code{block}: reentrant; the value of an entry has the same bits in each block that contains it; no state; all entries finite. The noise of the entries has the limit \eqref{eq:noise}.
+Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contract of \code{block}: reentrant; the value of an entry has the same bits in each block that contains it; no state; all entries finite. The noise of the entries has the limit \eqref{eq:noise}. A kernel with costly integrals can also give \code{with_memory}: a second kernel with the same bits that can keep data. \code{build} takes all entries from it.
 
 \section{Threads}
 \label{sec:threads}
@@ -1799,7 +1844,7 @@ Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contra
 \item \code{pfor} inside \code{pfor}: the inner tasks go to the threads that have no work (Section~\ref{sec:boxthreads}).
 \item BLAS has 1 thread: \code{set_blas_threads(1)} in the constructor of \code{Solver}. Threaded BLAS inside \code{pfor} would use more threads than cores, and its bits depend on the number of threads.
 \item Only the main thread calls MPI: \code{MPI_THREAD_FUNNELED} is sufficient.
-\item No loop changes a map. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid.
+\item No loop changes a map of blocks. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid. The memory of touching pairs is the only data that tasks share: it has 1 lock for each of its 1024 maps (Algorithm~\ref{alg:nearpairs}).
 \item The first exception of a loop is thrown again after the loop, on the main thread.
 \end{itemize}
 
@@ -1945,8 +1990,8 @@ suite & checks\\
 \code{test_dense} & BLAS wrappers, tiles with equal bits for each $t$; ID error \eqref{eq:id-error}; eigenvectors; complement; LU; \code{pfor}, inner loops\\
 \code{test_tree} & sizes \eqref{eq:sizes}; gap split \eqref{eq:gap}; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); samples; test columns (Table~\ref{tab:testcolumns})\\
 \code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also with \code{spent}\\
-\code{test_kernel} & \eqref{eq:second} against finite differences; RWG entries \eqref{eq:entry} against point moments; far pairs against order 32 of PEAKMOM and against PEAKMOM alone; PEC sphere against the Mie series\\
-\code{test_h2} & product error; test of the ID \eqref{eq:idtest} with samples of any size; scaling \eqref{eq:maxscaling}; weights \eqref{eq:weight} against singular values; absolute floor; memory of the build and of the recompression; entries that are not finite; options; equal bits\\
+\code{test_kernel} & \eqref{eq:second} against finite differences; RWG entries \eqref{eq:entry} against point moments; far pairs against order 32 of PEAKMOM and against PEAKMOM alone; memory of touching pairs: 1 PEAKMOM call for each pair, calls from 2 threads at the same time, bytes, limit, errors; PEC sphere against the Mie series\\
+\code{test_h2} & product error; test of the ID \eqref{eq:idtest} with samples of any size; scaling \eqref{eq:maxscaling}; weights \eqref{eq:weight} against singular values; absolute floor; memory of the build and of the recompression; kernel with memory; entries that are not finite; options; equal bits\\
 \code{test_rss} & error against dense LU, for the first kind down to $\varepsilon=10^{-12}$; tiny diagonal entry; graded mesh; vectors of a wrong size; \code{build} that fails; skeletons hold bases and fill \eqref{eq:dropped}; guard \eqref{eq:guard}; screen \eqref{eq:screen}; tiny diagonal blocks (Table~\ref{tab:twofields}); wrong input on 1 process; trace; second LU; CFIE sphere against the Mie series\\
 \code{test_root} & root LU against LAPACK; equal bits; singular matrix; pivot ratio\\
 \code{test_solver} & error against dense LU for $\varepsilon=10^{-3},10^{-5},10^{-7}$; equal bits against 1 process; process memory after the LU at most $1.16$ times the factors $+$ 4\,MB on 1 process, $1.3$ times the factors $+$ 4\,MB on more\\
@@ -2338,41 +2383,42 @@ $N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum & largest & larg
 \end{itemize}
 \begin{table}[H]
 \centering
-\caption{Measured scaling with RWG entries. CFIE on a sphere, $\alpha=0.5$, $N=5880$, $\kappa=6$, best of 2 runs. Same machine.}\label{tab:scalingrwg}
+\caption{Measured scaling with RWG entries. CFIE on a sphere, $\alpha=0.5$, $N=5880$, $\kappa=6$, best of 2 runs. 4 cores of a virtual Xeon, 2.1\,GHz (another machine than for Table~\ref{tab:scaling}).}\label{tab:scalingrwg}
 \begin{tabular}{@{}rrrrrrr@{}}
 \toprule
 $\varepsilon$ & $P$ & $t$ & build (s) & LU (s) & solve (s) & residual\\
 \midrule
-$10^{-4}$ & 1 & 1 & 29.8 & 2.24 & 0.026 & $6.4\cdot10^{-5}$\\
- & 1 & 4 & 8.0 & 0.72 & 0.014 & $6.4\cdot10^{-5}$\\
- & 2 & 2 & 8.1 & 0.82 & 0.016 & $6.4\cdot10^{-5}$\\
- & 4 & 1 & 9.7 & 1.23 & 0.022 & $6.4\cdot10^{-5}$\\
-$10^{-6}$ & 1 & 4 & 11.3 & 1.78 & 0.021 & $3.5\cdot10^{-7}$\\
+$10^{-4}$ & 1 & 1 & 18.8 & 1.66 & 0.025 & $6.4\cdot10^{-5}$\\
+ & 1 & 4 & 4.8 & 0.48 & 0.012 & $6.4\cdot10^{-5}$\\
+ & 2 & 2 & 4.9 & 0.58 & 0.014 & $6.4\cdot10^{-5}$\\
+ & 4 & 1 & 4.9 & 0.72 & 0.015 & $6.4\cdot10^{-5}$\\
+$10^{-6}$ & 1 & 4 & 6.4 & 1.22 & 0.020 & $3.5\cdot10^{-7}$\\
 \bottomrule
 \end{tabular}
 \end{table}
-The build needs about 90\,\% of the time: 1.6\,$\mu$s for each entry with 1 thread. The speedup of the build with 4 cores is 3.1 ($P=4$) to 3.7 ($t=4$).
+The build needs about 90\,\% of the time: 1.0\,$\mu$s for each entry with 1 thread. The speedup of the build with 4 cores is 3.8 ($P=4$) to 3.9 ($t=4$).
 
-\paragraph{Blocks of far pairs.}
+\paragraph{Far blocks and memory of pairs.}
 \begin{table}[H]
 \centering
-\caption{Build with PEAKMOM alone and with Algorithm~\ref{alg:farpairs}. Sphere, $\varepsilon=10^{-4}$, $P=1$, $t=4$; 1 to 3 runs of each code in turn (EFIE: PEAKMOM alone last).}\label{tab:farspeed}
-\begin{tabular}{@{}lrrrrr@{}}
+\caption{Build with PEAKMOM alone, with Algorithm~\ref{alg:farpairs}, and with Algorithms~\ref{alg:farpairs} and \ref{alg:nearpairs}. Sphere, $\varepsilon=10^{-4}$, $P=1$, $t=4$; 2 to 6 runs of each code. Machine of Table~\ref{tab:scalingrwg}.}\label{tab:farspeed}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
- & & & \multicolumn{2}{c}{build (s)} & \\
-\cmidrule(lr){4-5}
-equation & $N$ & $\kappa$ & PEAKMOM alone & far blocks & factor\\
+ & & & \multicolumn{3}{c}{build (s)} & \\
+\cmidrule(lr){4-6}
+equation & $N$ & $\kappa$ & PEAKMOM alone & far blocks & and memory & factor\\
 \midrule
-CFIE, $\alpha=0.5$ & 3000 & 3 & 9.5 to 10.6 & 3.7 to 4.4 & 2.6\\
- & 3000 & 10 & 12.7 to 15.0 & 6.2 to 7.3 & 2.1\\
- & $12\,000$ & 10 & 57.9 to 66.0 & 17.1 to 17.2 & 3.4\\
-EFIE & $12\,000$ & 10 & 38.9 & 14.5 to 16.0 & 2.7\\
+CFIE, $\alpha=0.5$ & 3000 & 3 & 6.8 to 7.4 & 2.6 to 2.8 & 2.2 & 3.1\\
+ & 3000 & 10 & 8.9 to 9.3 & 3.7 to 4.1 & 3.4 to 3.5 & 2.6\\
+ & $12\,000$ & 10 & 44.4 to 44.7 & 13.0 to 13.3 & 11.1 to 11.2 & 4.0\\
+EFIE & 3000 & 3 & 4.3 to 4.5 & 1.9 to 2.0 & 1.4 & 3.0\\
+ & $12\,000$ & 10 & 27.4 to 27.6 & 9.9 to 10.5 & 8.2 to 8.3 & 3.3\\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item Factor: ratio of the shortest times. Ranks, number of entries and memory of the factors change by less than 1\,\%, the residual by up to 10\,\%.
-\item Share of the entry time with PEAKMOM alone, $N=12\,000$: 86\,\% for pairs with a gap of $r\ge3$. $N=3000$: 72\,\%. With far blocks the pairs with $r<0$ (touching or very near) need most of the time: 140 to 240\,$\mu$s for each pair. They are computed 1.6 times on average, because neighbour blocks share triangles. Other near pairs need 6 to 20\,$\mu$s.
+\item Factor: ratio of the shortest times, first to last column. The memory of pairs makes the time of the near blocks 26 to 46\,\% shorter. It adds 0 to 3\,\% to the peak of \code{mem::current}; the process memory does not change. Far blocks: ranks, number of entries and memory of the factors change by less than 1\,\%, the residual by up to 10\,\%.
+\item Share of the entry time with PEAKMOM alone, $N=12\,000$: 86\,\% for pairs with a gap of $r\ge3$. $N=3000$: 72\,\%. With far blocks the pairs with a common vertex need most of the time of the near blocks (Table~\ref{tab:touching}).
 \end{itemize}
 
 \paragraph{Quadrature orders of PEAKMOM.}
@@ -2445,7 +2491,7 @@ model & 128\,000 & 10 & $64\times32$ & 0.27\\
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item Model against measurement, $N=512\,000$, $P=4$: build 20.3 against 28.2\,s, LU 13.4 against 15.7\,s. The model does not contain the memory bandwidth that 4 processes share.
 \item The build scales: its tasks are independent on each level, and a sample moves between the processes of 1 group only.
-\item With RWG entries (mean 1.6\,$\mu$s) the build efficiency for $N=32\,000$ is 0.94, 0.86, 0.67 for $P=16$, 64, 256. The model gives each entry the same time.
+\item With RWG entries (mean 1.0\,$\mu$s, Table~\ref{tab:scalingrwg}) the build efficiency for $N=32\,000$ is 0.94, 0.86, 0.66 for $P=16$, 64, 256. The model gives each entry the same time.
 \item The LU does not scale in the strong sense. A coarse level has fewer boxes than $P\,n_\text{col}$. For $N=128\,000$ the LU time does not go below 0.27\,s, also with $t=32$ (Table~\ref{tab:boxspeed}). The chain of 1 box is the QR and the eigenvalue solver of K1.
 \item Weak scaling of the LU with $n$ unknowns for each process: $\frac{P\,T_1(n)}{T_1(Pn)}\,E_P(Pn)$, with the efficiency $E_P$ of Figure~\ref{fig:replay} and the measured time $T_1$ of 1 thread: 0.82, 2.88, 10.6, 43.9\,s for $N=8000$, $32\,000$, $128\,000$, $512\,000$ (best of 2 to 6 runs). $n=32\,000$: 0.94, 0.74 for $P=4$, 16. $n=8000$: 0.90, 0.71, 0.51 for $P=4$, 16, 64.
 \end{itemize}

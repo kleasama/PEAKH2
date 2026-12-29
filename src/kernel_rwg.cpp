@@ -1,9 +1,12 @@
 #include <peakmom.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 #include "far_pairs.hpp"
@@ -57,7 +60,69 @@ std::vector<double> RwgKernel::points() const {
   return x;
 }
 
+bool RwgKernel::common_vertex(int t, int s) const {
+  const int *a = &m_.t[3 * std::size_t(t)], *b = &m_.t[3 * std::size_t(s)];
+  return std::find_first_of(a, a + 3, b, b + 3) != a + 3;
+}
+
+RwgKernel::Pair RwgKernel::pair(int t, int s) const {
+  const bool l = alpha_ != 0, nk = alpha_ != 1;
+  const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
+  Pair zl = {}, znk = {}, z;
+  double i4[9] = {};
+  check(peakmom_eval_tested_pair(&tv_[9 * std::size_t(t)], &tv_[9 * std::size_t(s)], k_.real(), k_.imag(), PEAKMOM_RWG,
+                                 PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops, order_,
+                                 l ? zl.data() : nullptr, nullptr, nullptr, nk ? znk.data() : nullptr, nullptr,
+                                 nk ? i4 : nullptr));
+  for (int e = 0; e < 9; e++) z[e] = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
+  return z;
+}
+
+// Keeps up to kMost pairs per triangle of the mesh (a regular mesh has 13).  The PEAKMOM call runs under the lock of its
+// shard: a second thread that needs the pair waits for it.  (alg:nearpairs)
+struct RwgKernel::Memory : Kernel {
+  explicit Memory(const RwgKernel& k) : a(k) {}
+  ~Memory() override { mem::account(-kBytes * stored); }
+  int size() const override { return a.size(); }
+  std::vector<double> points() const override { return a.points(); }
+  void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override {
+    a.fill(rows, cols, out, this);
+  }
+  Pair pair(int t, int s) const {
+    const std::uint64_t key = std::uint64_t(t) << 32 | std::uint64_t(s);
+    Shard& q = shards[key * 0x9E3779B97F4A7C15u >> 54];
+    {
+      const std::lock_guard<std::mutex> lock(q.mutex);
+      const auto it = q.pairs.find(key);
+      if (it != q.pairs.end()) return it->second;
+      if (stored < kMost * std::int64_t(a.tv_.size() / 9)) {
+        const Pair p = a.pair(t, s);
+        q.pairs.emplace(key, p);
+        stored++;
+        mem::account(kBytes);
+        return p;
+      }
+    }
+    return a.pair(t, s);
+  }
+  using Pairs = std::unordered_map<std::uint64_t, Pair>;
+  struct Shard {
+    std::mutex mutex;
+    Pairs pairs;
+  };
+  static constexpr std::int64_t kMost = 32, kBytes = sizeof(Pairs::value_type) + 2 * sizeof(void*);
+  const RwgKernel& a;
+  mutable std::array<Shard, 1024> shards;
+  mutable std::atomic<std::int64_t> stored{0};
+};
+
+std::unique_ptr<Kernel> RwgKernel::with_memory() const { return std::make_unique<Memory>(*this); }
+
 void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const {
+  fill(rows, cols, out, nullptr);
+}
+
+void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const {
   using Uses = std::vector<std::pair<int, std::vector<Use>>>;  // by triangle number
   const auto uses = [&](const std::vector<int>& d) {
     std::map<int, std::vector<Use>> u;
@@ -72,19 +137,17 @@ void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols
   const int nr = int(ur.size()), nc = int(uc.size());
   for (int j = 0; j < out.cols(); j++) std::fill_n(out.col(j), out.rows(), cplx(0));
   const auto tri = [&](int t) { return &tv_[9 * std::size_t(t)]; };
-  const bool l = alpha_ != 0, nk = alpha_ != 1;
   const bool use_far = order_ == 0 && k_.imag() == 0 && k_.real() > 1e-150;  // 1 / k^2 must be finite
-  const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
   std::vector<TestTri> tr;
   for (const auto& u : ur) tr.push_back(test_tri(tri(u.first)));
-  std::vector<std::array<cplx, 9>> z(kLanes * std::size_t(nr));  // [a + 3 b] of each triangle pair
+  std::vector<Pair> z(kLanes * std::size_t(nr));
   // kLanes source triangles at a time: far pairs together, 1 PEAKMOM call for each other pair.  (alg:farpairs)
   for (int c0 = 0; c0 < nc; c0 += kLanes) {
     const int n = std::min(kLanes, nc - c0);
     SourceTris src;
     for (int i = 0; i < kLanes; i++) set_lane(src, i, test_tri(tri(uc[c0 + std::min(i, n - 1)].first)));
     for (int r = 0; r < nr; r++) {
-      auto* zr = &z[kLanes * std::size_t(r)];
+      Pair* zr = &z[kLanes * std::size_t(r)];
       const auto points = use_far ? far_rule(tr[r], src, k_.real()) : std::array<int, kLanes>{};
       for (int q : {7, 12, 16}) {
         if (std::count(points.begin(), points.begin() + n, q) == 0) continue;
@@ -96,13 +159,10 @@ void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols
       }
       for (int i = 0; i < n; i++) {
         if (points[i]) continue;
-        cplx zl[9] = {}, znk[9] = {};
-        double i4[9] = {};
-        check(peakmom_eval_tested_pair(tri(ur[r].first), tri(uc[c0 + i].first), k_.real(), k_.imag(), PEAKMOM_RWG,
-                                       PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops,
-                                       order_, l ? zl : nullptr, nullptr, nullptr, nk ? znk : nullptr, nullptr,
-                                       nk ? i4 : nullptr));
-        for (int e = 0; e < 9; e++) zr[i][e] = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
+        const int t = ur[r].first, s = uc[c0 + i].first;
+        const bool touch = common_vertex(t, s), swap = touch && alpha_ == 1 && t > s;  // z^L(t, s) = z^L(s, t)^T
+        const Pair p = touch && memory ? memory->pair(swap ? s : t, swap ? t : s) : pair(swap ? s : t, swap ? t : s);
+        for (int e = 0; e < 9; e++) zr[i][swap ? e / 3 + 3 * (e % 3) : e] = p[e];
       }
     }
     // Signed scatter, source triangle first: the order of the 4 terms of an entry does not depend on the block.

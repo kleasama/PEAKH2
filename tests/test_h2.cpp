@@ -8,8 +8,10 @@ using namespace ref;
 
 namespace {
 H2 build_blocks(Context& c) {
+  c.memory = c.a.with_memory();
   H2 h = build_h2(c);
   build_near(c, h);
+  c.memory.reset();
   return h;
 }
 // The H2 matrix as a dense matrix in tree order (product with the identity).
@@ -313,6 +315,44 @@ TEST(memory_of_the_build) {
     CHECK(mem::current() - base == s.context().st.b_h2);
     CHECK_LE(double(mem::peak() - base) / b, 1.1);
   }
+}
+
+// build() asks the kernel with memory for all entries, then frees it: also if an entry is not finite.
+TEST(build_uses_the_kernel_with_memory) {
+  struct Remembers : PointKernel {
+    using PointKernel::PointKernel;
+    struct Memory : Kernel {
+      explicit Memory(const Remembers& k) : a(k) { a.made++, a.alive++; }
+      ~Memory() override { a.alive--; }
+      int size() const override { return a.size(); }
+      std::vector<double> points() const override { return a.points(); }
+      void block(const std::vector<int>& r, const std::vector<int>& c, Mat& out) const override {
+        a.entries += out.size();
+        a.PointKernel::block(r, c, out);
+        if (a.bad) out(0, 0) = std::nan("");
+      }
+      const Remembers& a;
+    };
+    std::unique_ptr<Kernel> with_memory() const override { return std::make_unique<Memory>(*this); }
+    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& out) const override {
+      direct++;
+      PointKernel::block(r, c, out);
+    }
+    mutable int made = 0, alive = 0;
+    mutable std::atomic<std::int64_t> entries{0}, direct{0};
+    bool bad = false;
+  };
+  Remembers a(ellipsoid(1000, {1, 0.6, 0.35}), 5);
+  Solver s(a, options(1e-4));
+  for (int n : {1, 2}) {
+    a.entries = 0;
+    s.build();
+    CHECK(a.made == n && a.alive == 0 && a.direct == 0);
+    CHECK(a.entries == s.context().st.entries);
+  }
+  a.bad = true;
+  if (check::procs() == 1) CHECK_THROWS(s.build(), std::runtime_error);  // P > 1: the job ends
+  CHECK(a.alive == 0);
 }
 
 TEST(small_systems_have_no_far_field) {

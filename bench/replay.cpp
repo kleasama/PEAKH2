@@ -255,7 +255,7 @@ int main(int argc, char** argv) {
   MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &lvl);
   std::map<std::string, double> a = {{"n", 64000}, {"k", 1}, {"eps", 1e-4}, {"eta", 2}, {"nleaf", 50}, {"threads", 1},
                                      {"alpha", 2e-6}, {"beta", 1e-10}, {"pmax", 256},
-                                     {"entry", 0}};  // entry > 0: s per matrix entry, for example 1.6e-6 for RWG
+                                     {"entry", 0}};  // entry > 0: s per matrix entry, for example 1e-6 for RWG
   for (int i = 1; i < argc; i += 2) {
     if (i + 1 == argc || !a.count(argv[i])) {
       std::fprintf(stderr, "ph2_replay: unknown option or no value: %s\n", argv[i]);

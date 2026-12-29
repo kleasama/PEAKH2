@@ -45,6 +45,7 @@ struct Context {
   MPI_Comm comm = MPI_COMM_NULL;  // own copy of the communicator of the caller
   int rank = 0, procs = 1;
   const Kernel& a;                // must live as long as the solver
+  std::unique_ptr<Kernel> memory;  // a.with_memory() during Solver::build
   Options opt;
   Tree tree;
   Lists lists;

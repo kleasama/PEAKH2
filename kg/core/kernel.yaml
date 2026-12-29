@@ -1,13 +1,13 @@
 # Matrix entry providers and test geometries.
 - id: kernel.interface
-  is: "abstract Kernel: size, 1 point per DoF, block(rows, cols); reentrant, any process gets any entry"
+  is: "abstract Kernel: size, 1 point per DoF, block(rows, cols), with_memory; reentrant, no owner"
   doc: [sec:use, eq:noise]
   src: [src/kernel.hpp#Kernel]
   uses: [dense.mat]
 - id: kernel.rwg
   is: RWG block; far pairs in SIMD blocks, 1 PEAKMOM call per other triangle pair, then a signed scatter
   doc: [sec:peakmom, eq:entry, alg:farpairs, tab:orders]
-  src: [src/kernel_rwg.cpp#RwgKernel::block]
+  src: [src/kernel_rwg.cpp#RwgKernel::fill]
   uses: [kernel.interface, int.cfie, build.peakmom, kernel.farpairs]
   tests: [test.rwg, test.mie]
 - id: kernel.farpairs
@@ -16,6 +16,14 @@
   src: [src/far_pairs.hpp, src/far_pairs.cpp#far_pairs, src/far_pairs.cpp#far_rule]
   uses: [int.efie, int.mfie]
   tests: [test.farpairs]
+- id: kernel.nearpairs
+  is: "build: 1 PEAKMOM call per touching pair and process; EFIE: 1 for (t, s), (s, t)"
+  doc: [sec:nearpairs, alg:nearpairs, tab:touching]
+  src: [src/kernel.hpp#with_memory, src/kernel_rwg.cpp#RwgKernel::Memory, src/kernel_rwg.cpp#RwgKernel::pair,
+        src/h2.hpp#memory]
+  uses: [kernel.rwg, kernel.farpairs, dense.mat]
+  tests: [test.nearpairs]
+  val: {pairs_per_triangle: 32, shards: 1024}
 - id: kernel.point
   is: point kernel block for fast accuracy and scaling runs
   doc: [sec:pointkernel]
