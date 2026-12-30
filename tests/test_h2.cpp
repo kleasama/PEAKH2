@@ -31,7 +31,7 @@ Mat tree_order(const Context& c, const Mat& a) {
   const auto& p = c.tree.perm;
   Mat t(a.rows(), a.cols());
   for (int j = 0; j < a.cols(); j++)
-    for (int i = 0; i < a.rows(); i++) t(i, j) = c.scale[i] * a(p[i], p[j]) * c.scale[j];
+    for (int i = 0; i < a.rows(); i++) t(i, j) = c.d[i] * a(p[i], p[j]) * c.d[j];
   return t;
 }
 std::vector<int> leaf_of(const Tree& t) {
@@ -208,7 +208,7 @@ TEST(scale_makes_each_row_and_column_about_1) {
     }
     CHECK_LE(hi, 1.1);
     CHECK_LE(0.9, lo);
-    const auto& d = c.scale;
+    const auto& d = c.d;
     CHECK_LE(*std::max_element(d.begin(), d.end()) / *std::min_element(d.begin(), d.end()), 40);  // cells 1 : 4
   }
   // A DoF without entries gets the factor of the largest entry.
@@ -218,7 +218,7 @@ TEST(scale_makes_each_row_and_column_about_1) {
   Context c(e, options(1e-4), MPI_COMM_WORLD);
   build_h2(c);
   const int at = int(std::find(c.tree.perm.begin(), c.tree.perm.end(), 7) - c.tree.perm.begin());
-  CHECK(c.scale[at] > 0 && c.scale[at] == *std::min_element(c.scale.begin(), c.scale.end()));
+  CHECK(c.d[at] > 0 && c.d[at] == *std::min_element(c.d.begin(), c.d.end()));
 }
 
 // The product error of the smallest cells is relative to their own entries.
@@ -287,7 +287,7 @@ int check_ranks(const KernelPtr& a) {
       std::vector<double> lam;
       Mat w;
       herm_eig(mul(f, f, 'N', 'C'), lam, w);
-      const double cut = std::max(1e-8 * lam.back(), std::pow(0.02 * c.opt.eps * c.st.scale, 2));
+      const double cut = std::max(1e-8 * lam.back(), std::pow(0.02 * c.opt.eps * c.norm, 2));
       const auto above = [&](double v) { return int(std::count_if(lam.begin(), lam.end(), [&](double q) { return q > v; })); };
       const int r = (s ? h.rv : h.ru)[x];
       CHECK(above(1.0001 * cut) <= r && r <= above(0.9999 * cut));

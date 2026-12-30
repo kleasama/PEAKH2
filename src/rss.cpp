@@ -55,7 +55,7 @@ Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
   ub_.resize(t.nodes());
   vb_.resize(t.nodes());
   for (int x = t.first(t.depth); x < t.nodes(); x++) n_[x] = t.size(x);
-  tau_ = c.opt.eps * c.st.scale;
+  tau_ = c.opt.eps * c.norm;
 
   if (keep) near_ = h.near; else near_ = std::move(h.near);
   const int top = c.lists.top;
@@ -137,7 +137,7 @@ void Rss::pivot(int b, Split& u, Split& v) {
   Mat& a = at(near_, key(Kind::Near, b, b));
   // The rounding error of A_RR is relative to the full block, and the fill of the other blocks is relative to
   // the matrix scale (a diagonal block can be tiny): so is the pivot ratio.  (eq:guard)
-  const double size = a.norm(), ref = std::max(size / std::sqrt(std::max(1.0, double(n))), c_.st.scale);
+  const double size = a.norm(), ref = std::max(size / std::sqrt(std::max(1.0, double(n))), c_.norm);
   if (!std::isfinite(size)) throw std::runtime_error("RS-S: entries of box " + std::to_string(b) + " are not finite");
   // Order of the S coordinates: basis, extension, pad.  Couplings then need no write.
   const int k0 = std::max(u.s.cols(), v.s.cols());

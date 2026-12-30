@@ -20,7 +20,7 @@ void Solver::check(const Mat& x, std::int64_t rows) const {
 void Solver::rescale(Mat& x, bool inverse) const {
   const int a = c_.local_range().first;
   for (int j = 0; j < x.cols(); j++)
-    for (int i = 0; i < x.rows(); i++) x(i, j) *= inverse ? 1 / c_.scale[a + i] : c_.scale[a + i];
+    for (int i = 0; i < x.rows(); i++) x(i, j) *= inverse ? 1 / c_.d[a + i] : c_.d[a + i];
 }
 
 void Solver::build() {
