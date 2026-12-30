@@ -5,7 +5,7 @@
 # asan       all suites with address and undefined-behaviour checks
 # bench      strong scaling and replay model -> reports/ (CASE, N, K, EPS; RUNS: pairs P x t; REPEAT)
 # docs       docs/peakh2.pdf; fails on an undefined label
-# graph lint knowledge graph check and its tests; ruff
+# graph lint knowledge graph check and its tests; ruff, lines above 120 characters
 # gates      all that must pass before a push: graph, lint, build, test, coverage
 # D: root of the build trees.  JOBS: parallel jobs.
 D ?= build
@@ -88,6 +88,7 @@ graph:
 
 lint:
 	ruff check .
+	! grep -nE '^.{121}' CMakeLists.txt cmake/* src/* bench/* tests/* examples/* scripts/*
 
 gates: graph lint build test coverage
 

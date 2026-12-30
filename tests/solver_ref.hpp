@@ -21,7 +21,9 @@ using KernelPtr = std::shared_ptr<const Kernel>;
 inline void within(const std::string& name, double v, double limit) {
   if (!(v <= limit)) check::fail(name.c_str(), 0, sci(v) + " > " + sci(limit));
 }
-inline void sum(Mat& m) { MPI_Allreduce(MPI_IN_PLACE, m.data(), int(2 * m.size()), MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD); }
+inline void sum(Mat& m) {
+  MPI_Allreduce(MPI_IN_PLACE, m.data(), int(2 * m.size()), MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+}
 inline double sum(double v) {
   MPI_Allreduce(MPI_IN_PLACE, &v, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   return v;
@@ -64,7 +66,8 @@ class Derived : public Kernel {
 // a(i, j) = r(i) g(i, j) c(j) off the diagonal.  Zero factors give far blocks of rank 0.
 class Masked : public Derived {
  public:
-  Masked(KernelPtr g, std::vector<double> r, std::vector<double> c) : Derived(std::move(g)), r_(std::move(r)), c_(std::move(c)) {}
+  Masked(KernelPtr g, std::vector<double> r, std::vector<double> c)
+      : Derived(std::move(g)), r_(std::move(r)), c_(std::move(c)) {}
   void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override {
     g_->block(rows, cols, out);
     for (std::size_t j = 0; j < cols.size(); j++)
@@ -146,7 +149,9 @@ class Formula : public Kernel {
 inline KernelPtr body(int n, double k = 5, bool first = false) {
   return std::make_shared<PointKernel>(ellipsoid(n, {1, 0.6, 0.35}), k, first);
 }
-inline KernelPtr plates(int n, bool first = false) { return std::make_shared<PointKernel>(two_plates(n, 0.1), 5.0, first); }
+inline KernelPtr plates(int n, bool first = false) {
+  return std::make_shared<PointKernel>(two_plates(n, 0.1), 5.0, first);
+}
 inline KernelPtr needle(int n) { return std::make_shared<PointKernel>(ellipsoid(n, {1, 0.1, 0.1}), 5.0); }
 // Medium with loss: the field decreases by exp(-al) per unit length.
 inline KernelPtr lossy(int n, double al) {
