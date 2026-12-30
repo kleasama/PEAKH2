@@ -127,15 +127,26 @@ TEST(product_of_2_spheres_of_different_size) {
   if (check::procs() > 1 || omp_get_max_threads() > 1) return;
   check_product("cfie", *cfie_2_spheres(4, 3), options(1e-4, 32), 3);
 }
-// EFIE plate with x -> x^3, y -> 0.8 y^2.5: long thin triangles.  If the spread points take the columns nearest to a
-// box into its sample, the test does not see the fault: 166 eps.
+namespace {
+// EFIE on the plate [0, 1] x [0, h] with nx x ny squares, x -> x^3, y -> h y^p: long thin triangles.
+RwgKernel thin_triangles(int nx, int ny, double h, double p) {
+  Mesh m = plate(nx, ny, 1, 1);
+  for (std::size_t i = 0; i < m.v.size(); i += 3)
+    m.v[i] = std::pow(m.v[i], 3), m.v[i + 1] = h * std::pow(m.v[i + 1], p);
+  return RwgKernel(m, 3, 1);
+}
+}  // namespace
+// If the spread points take the columns nearest to a box into its sample, the test does not see the fault: 166 eps.
 // Only with 3 processes: 20 s on 1 core, and the bits do not depend on P.
 TEST(product_on_a_plate_with_thin_triangles) {
   if (check::procs() != 3) return;
-  Mesh m = plate(16, 19, 1, 1);
-  for (std::size_t i = 0; i < m.v.size(); i += 3)
-    m.v[i] = std::pow(m.v[i], 3), m.v[i + 1] = 0.8 * std::pow(m.v[i + 1], 2.5);
-  within("efie", whole_error(RwgKernel(m, 3, 1), options(1e-5, 50, 3)), 1e-5);
+  within("efie", whole_error(thin_triangles(16, 19, 0.8, 2.5), options(1e-5, 50, 3)), 1e-5);
+}
+// The boxes nearest to a leaf can be in the far list of an ancestor.  Test columns from the own list only: 70 eps.
+// Only with 3 processes, as above.
+TEST(test_columns_from_the_lists_of_the_ancestors) {
+  if (check::procs() != 3) return;
+  within("efie", whole_error(thin_triangles(15, 15, 1, 3), options(1e-3, 20)), 1e-3);
 }
 #endif
 

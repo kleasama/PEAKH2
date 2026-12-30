@@ -304,7 +304,8 @@ std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<do
   auto have = skip;
   std::sort(have.begin(), have.end());
   std::vector<std::pair<double, int>> box;
-  for (int y : l.far[node]) box.emplace_back(dist(t.box[node], t.box[y]), y);
+  for (int a = node; a >= 1; a >>= 1)
+    for (int y : l.far[a]) box.emplace_back(dist(t.box[node], t.box[y]), y);
   std::sort(box.begin(), box.end());
   if (int(box.size()) > count) box.resize(count);
   std::vector<int> out;
