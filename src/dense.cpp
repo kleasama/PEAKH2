@@ -155,8 +155,8 @@ void gemm(char ta, char tb, cplx alpha, const Mat& a, const Mat& b, cplx beta, M
   pfor(std::int64_t(pm) * pn, [&](std::int64_t q) {
     const int i = part(m, pm, int(q % pm)), j = part(n, pn, int(q / pm));
     const int mi = part(m, pm, int(q % pm) + 1) - i, nj = part(n, pn, int(q / pm) + 1) - j;
-    zgemm_(&ta, &tb, &mi, &nj, &k, &alpha, ta == 'N' ? a.data() + i : a.col(i), &la, tb == 'N' ? b.col(j) : b.data() + j,
-           &lb, &beta, c.col(j) + i, &lc);
+    const cplx *ai = ta == 'N' ? a.data() + i : a.col(i), *bj = tb == 'N' ? b.col(j) : b.data() + j;
+    zgemm_(&ta, &tb, &mi, &nj, &k, &alpha, ai, &la, bj, &lb, &beta, c.col(j) + i, &lc);
   });
 }
 Mat mul(const Mat& a, const Mat& b, char ta, char tb) {
@@ -193,11 +193,13 @@ Mat sum_herm(int n, const std::vector<const Mat*>& v) {
   Mat a(n, n);
   const int count = parts(n, kTile);
   pfor(count, [&](std::int64_t q) {
-    for (const Mat* m : v)
+    for (const Mat* m : v) {
+      const bool full = m->rows() == n && m->cols() == n;
       for (int j = part(n, count, int(q)); j < part(n, count, int(q) + 1); j++) {
-        const cplx* p = m->rows() == n && m->cols() == n ? m->col(j) : m->data() + std::int64_t(j) * (2 * n - j - 1) / 2;
+        const cplx* p = full ? m->col(j) : m->data() + std::int64_t(j) * (2 * n - j - 1) / 2;
         for (int i = j; i < n; i++) a(i, j) += p[i];
       }
+    }
   });
   hermitise(a);
   return a;

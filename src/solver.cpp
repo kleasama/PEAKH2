@@ -102,7 +102,8 @@ Mat Solver::gather(const Mat& local) const {
 }
 double Solver::sampled_residual(const Mat& x, const Mat& b, int count) const {
   check(x, this->rows()), check(b, this->rows());
-  if (x.cols() != b.cols() || count < 1) throw std::invalid_argument("Solver: sampled_residual() needs equal columns and count > 0");
+  if (x.cols() != b.cols() || count < 1)
+    throw std::invalid_argument("Solver: sampled_residual() needs equal columns and count > 0");
   const auto rows = bit_reversed(int(c_.tree.n), count);
   const int lo = c_.local_range().first, hi = c_.local_range().second;
   const int m = int(rows.size()), nr = x.cols();
