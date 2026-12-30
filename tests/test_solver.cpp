@@ -8,6 +8,7 @@
 #include "check.hpp"
 #include "solver.hpp"
 
+extern "C" int openblas_get_num_threads() __attribute__((weak));
 using namespace ph2;
 
 namespace {
@@ -45,6 +46,15 @@ TEST(error_follows_the_tolerance) {
     // 0.4 eps; a fill threshold of 10 eps gives 1.3 to 2.4 eps
     CHECK_LE(diff(s.gather(s.solve(s.scatter(b))), ref), eps);
   }
+}
+
+// ctest sets OPENBLAS_NUM_THREADS=1; a user does not.  With more BLAS threads the LU needs 2.8 times the time.
+TEST(solver_uses_1_blas_thread) {
+  if (!openblas_get_num_threads) return;
+  set_blas_threads(3);
+  const PointKernel a(ellipsoid(20, {1, 0.6, 0.35}), 5);
+  const Solver s(a, Options{});
+  CHECK(openblas_get_num_threads() == 1);
 }
 
 #if defined(__linux__) && defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
