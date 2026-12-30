@@ -21,8 +21,8 @@ RUNS ?= 1x1 1x2 2x1 1x4 2x2 4x1
 REPEAT ?= 3
 B := $(D)/$(PRESET)
 PEAKMOM ?= https://github.com/kleasama/peakmom
-# PEAKMOM 1.1.0. The name of the stamp holds the commit: a new pin installs again.
-PIN := 99f1d2a3ed414e518bb92debd770142f0d79f7b3
+# PEAKMOM 1.1.0 of 2026-12-30. The name of the stamp holds the commit: a new pin installs again.
+PIN := 6224ee379d6898b6ab38f51671d2646f5525f62f
 STAMP := deps/peakmom/$(PIN)
 SHELL := bash
 .SHELLFLAGS := -eo pipefail -c
