@@ -34,23 +34,19 @@ double max_diff(Mat a, const Mat& b) {
   for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] -= b.data()[i];
   return max_abs(a);
 }
-// RWG function from the mesh alone: + on the triangle with the lower number.
 struct Rwg {
   int a, b;                 // edge vertices
   std::array<int, 2> t, p;  // triangles (+, -) and their opposite vertices
 };
-std::vector<Rwg> functions(const Mesh& m) {  // in the order in which the second triangle of an edge comes
-  std::map<std::pair<int, int>, Rwg> e;
-  std::vector<Rwg> out;
-  for (int t = 0; t < int(m.t.size() / 3); t++)
-    for (int c = 0; c < 3; c++) {
-      const int w = m.t[3 * t + c], u = m.t[3 * t + (c + 1) % 3], v = m.t[3 * t + (c + 2) % 3];
-      const auto [it, fresh] = e.try_emplace(std::minmax(u, v), Rwg{u, v, {t, -1}, {w, -1}});
-      if (fresh) continue;
-      it->second.t[1] = t, it->second.p[1] = w;
-      out.push_back(it->second);
-    }
-  return out;
+std::vector<Rwg> functions(const Mesh& m) {
+  const RwgKernel a(m, 0, 1);
+  std::vector<Rwg> f;
+  for (int i = 0; i < a.size(); i++) {
+    const Edge e = a.edge(i);
+    const auto opposite = [&](int t) { return m.t[3 * t] + m.t[3 * t + 1] + m.t[3 * t + 2] - e.a - e.b; };
+    f.push_back({e.a, e.b, {e.plus, e.minus}, {opposite(e.plus), opposite(e.minus)}});
+  }
+  return f;
 }
 // Triangle rule, n^2 points: collapsed Gauss-Legendre, clustered at the edges (weak singularities).
 struct Rule {
@@ -190,12 +186,26 @@ TEST(waves_with_loss_follow_a_shift_of_the_mesh) {
   CHECK_LE(max_diff(b.plane_wave(pol, dir), x) / max_abs(x), 1e-13);
 }
 
-TEST(rwg_functions_have_the_order_of_their_second_triangle) {
-  for (const Mesh& m : {plate(4, 3, 1, 1), icosphere(3, {1, 0.6, 0.35})}) {
-    std::vector<double> mid;
-    for (const Rwg& f : functions(m))
-      for (double x : 0.5 * (at(m.v, f.a) + at(m.v, f.b))) mid.push_back(x);
-    CHECK(RwgKernel(m, 1, 1).points() == mid);
+// A DoF gets its number when the search finds the second triangle of its edge.
+TEST(edges_against_a_search_in_the_mesh) {
+  Mesh mixed = box(2);  // orientation
+  for (int t : {0, 5, 30}) std::swap(mixed.t[3 * t], mixed.t[3 * t + 1]);
+  for (const Mesh& m : {plate(4, 3, 1, 1), icosphere(3, {1, 0.6, 0.35}), mixed}) {
+    const RwgKernel a(m, 1, 1);
+    const auto x = a.points();
+    std::map<std::pair<int, int>, std::array<int, 3>> first;  // edge -> vertices and triangle
+    int dof = 0;
+    for (int t = 0; t < int(m.t.size() / 3); t++)
+      for (int c = 0; c < 3; c++) {
+        const int u = m.t[3 * t + (c + 1) % 3], v = m.t[3 * t + (c + 2) % 3];
+        const auto [it, fresh] = first.try_emplace(std::minmax(u, v), std::array<int, 3>{u, v, t});
+        if (fresh) continue;
+        const auto [p, q, plus] = it->second;
+        const Edge e = a.edge(dof);
+        CHECK(e.a == p && e.b == q && e.plus == plus && e.minus == t);
+        CHECK(at(x, dof++) == 0.5 * (at(m.v, p) + at(m.v, q)));
+      }
+    CHECK(dof == a.size());
   }
   CHECK(RwgKernel(plate(4, 3, 1, 1), 1, 1).size() == (3 * 24 - 14) / 2);  // interior edges only
 }

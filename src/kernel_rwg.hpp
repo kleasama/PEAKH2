@@ -9,6 +9,12 @@
 
 namespace ph2 {
 
+// Edge between 2 triangles of a mesh.
+struct Edge {
+  int a, b;         // vertices, in the order of the triangle plus
+  int plus, minus;  // triangles, plus has the lower number.  A current > 0 flows from plus to minus.
+};
+
 // PEC surface integral equation on RWG functions, entries from PEAKMOM.  zeta: wave impedance.
 // alpha 1: EFIE / zeta; 0: MFIE; between: CFIE / zeta = alpha EFIE / zeta + (1 - alpha) MFIE.  (eq:system, eq:entry)
 // order 0: PEAKMOM default orders, for real k > 0 with far pairs in blocks (alg:farpairs).
@@ -22,6 +28,8 @@ class RwgKernel final : public Kernel {
   RwgKernel(Mesh m, cplx k, double alpha, int order = 0);
   int size() const override { return int(half_.size()); }
   std::vector<double> points() const override;
+  // DoFs in ascending order of the triangle minus, then of its vertex opposite the edge.  (eq:rwg)
+  Edge edge(int dof) const;
   void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override;
   std::unique_ptr<Kernel> with_memory() const override;  // keeps the pairs with a common vertex (alg:nearpairs)
   // Tested plane wave E = pol exp(i k dir.r) with the same combination (n x 1).  Its source is outside: an error for

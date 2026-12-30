@@ -12,7 +12,7 @@
 - id: int.rwg
   is: "RWG function per interior edge: + on the lower triangle number; order by the - side; at the centre"
   doc: [sec:rwg, eq:rwg, fig:rwg]
-  src: [src/kernel_rwg.cpp#half_functions, src/kernel_rwg.cpp#RwgKernel::points]
+  src: [src/kernel_rwg.cpp#half_functions, src/kernel_rwg.cpp#RwgKernel::points, src/kernel_rwg.cpp#RwgKernel::edge]
   tests: [test.rwg]
 - id: int.efie
   is: "EFIE entry: tested L operator, rows divided by eta0 (alpha = 1)"

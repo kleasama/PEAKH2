@@ -73,7 +73,7 @@
         tests/test_rwg.cpp#waves_with_loss_follow_a_shift_of_the_mesh,
         tests/test_rwg.cpp#waves_call_peakmom_once_for_each_triangle,
         tests/test_rwg.cpp#waves_skip_a_triangle_without_a_function,
-        tests/test_rwg.cpp#rwg_functions_have_the_order_of_their_second_triangle,
+        tests/test_rwg.cpp#edges_against_a_search_in_the_mesh,
         tests/test_rwg.cpp#long_wave_gives_the_sign_of_each_rwg_function,
         tests/test_rwg.cpp#loop_currents_have_no_charge,
         tests/test_rwg.cpp#block_entries_do_not_depend_on_the_request,

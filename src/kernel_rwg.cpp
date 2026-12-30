@@ -181,12 +181,19 @@ RwgKernel::RwgKernel(Mesh m, cplx k, double alpha, int order)
   if (alpha_ != 1) inward_ = inward_triangle(m_, half_);
 }
 
+Edge RwgKernel::edge(int dof) const {
+  const auto [plus, minus] = half_[dof];
+  const int* v = &m_.t[plus - plus % 3];
+  return {v[(plus + 1) % 3], v[(plus + 2) % 3], plus / 3, minus / 3};
+}
+
 std::vector<double> RwgKernel::points() const {
   std::vector<double> x;
   x.reserve(3 * half_.size());
-  for (const auto& [h, minus] : half_) {
-    const auto v = corners(m_, h / 3);
-    for (int c = 0; c < 3; c++) x.push_back(0.5 * (v[(h + 1) % 3][c] + v[(h + 2) % 3][c]));
+  for (int i = 0; i < size(); i++) {
+    const Edge e = edge(i);
+    const V3 a = vertex(m_, e.a), b = vertex(m_, e.b);
+    for (int c = 0; c < 3; c++) x.push_back(0.5 * (a[c] + b[c]));
   }
   return x;
 }
