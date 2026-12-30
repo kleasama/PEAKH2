@@ -24,9 +24,10 @@ constexpr double kZeta0 = 376.730313668;  // wave impedance of vacuum (ohm)
 // final: with_memory() cannot see another block().
 class RwgKernel final : public Kernel {
  public:
-  // Mesh: 1 number for each point; edges of at most 1 wavelength, with 1 or 2 triangles.  For alpha < 1 also: closed,
-  // all normals into the region of the field (outwards; inwards for a cavity).  k = 0: only for alpha 0.
-  // order: -1 to 32.  Else std::invalid_argument; for a mesh with the numbers of triangles or vertices.
+  // Mesh: 1 number for each point: 2 vertices nearer than 1e-6 of the shortest edge are an error; edges of at most
+  // 1 wavelength, with 1 or 2 triangles.  For alpha < 1 also: closed, all normals into the region of the field
+  // (outwards; inwards for a cavity).  k = 0: only for alpha 0.  order: -1 to 32.  Else std::invalid_argument; for a
+  // mesh with the numbers of triangles or vertices.
   RwgKernel(Mesh m, cplx k, double alpha, int order = 0);
   int size() const override { return int(half_.size()); }
   std::vector<double> points() const override;

@@ -14,7 +14,12 @@
   is: "rules for mesh, k, alpha and order: std::invalid_argument; inward normals: no plane wave"
   doc: [sec:rwg, tab:equations]
   src: [src/kernel_rwg.cpp#check_input, src/kernel_rwg.cpp#half_functions, src/kernel_rwg.cpp#inward_triangle]
-  uses: [kernel.mesh, int.rwg]
+  uses: [kernel.mesh, kernel.vertices, int.rwg]
+  tests: [test.mesh_rules]
+- id: kernel.vertices
+  is: "2 vertices nearer than 1e-6 of the shortest edge: error; sort by x, chains of near ones by y, z"
+  doc: [sec:rwg]
+  src: [src/kernel_rwg.cpp#check_distances]
   tests: [test.mesh_rules]
 - id: kernel.pair
   is: "1 triangle pair: 1 PEAKMOM call, turned, after an error as given; no nK for 2 triangles in 1 plane"

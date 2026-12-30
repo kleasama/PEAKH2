@@ -372,11 +372,68 @@ TEST(rwg_rejects_wrong_input) {
       }));
   bad("no edge has 2 triangles", {});
   bad("no edge has 2 triangles", {{0, 0, 0, 1, 0, 0, 0, 1, 0}, {0, 1, 2}}, {1});
-  bad("triangle 0 has no neighbour at the edge of the vertices 0 and 1", open, {0, 0.5});
+  bad("triangle 0 has no neighbour at the edge of the vertices 0 and 1: open surface (needs alpha 1), or a gap", open,
+      {0, 0.5});
   bad("triangle 2 has no neighbour at the edge of the vertices 2 and 4",
       changed(good, [](Mesh& m) { m.t.erase(m.t.begin() + 21, m.t.begin() + 24); }), {0, 0.5});
   bad("triangles 2 and 7 have a common edge, but opposite normals",
       changed(good, [](Mesh& m) { flip(m, 7); }), {0, 0.5});
+}
+
+// No current crosses a seam of double vertices, and for alpha 1 an open edge is legal.  So the vertices must show it.
+TEST(rwg_rejects_2_vertices_for_1_point) {
+  const Mesh good = icosphere(2, {1, 0.6, 0.35});
+  const int nv = 42, corner = good.t[22];
+  const std::vector<double> alphas = {0, 0.5, 1};
+  // The corners first to end - 1 of the triangles get their own vertices.
+  const auto seam = [](Mesh m, int first, int end, const std::function<V3(V3)>& place) {
+    const Mesh copy = mapped(m, place);
+    m.v.insert(m.v.end(), copy.v.begin(), copy.v.end());
+    for (int i = first; i < end; i++) m.t[i] += nv;
+    return m;
+  };
+  for (int p : {-80, 0, 80})  // half of the body with other rounding, also far from the origin
+    for (const V3& c : {V3{0, 0, 0}, V3{1e4, -1e4, 1e4}}) {
+      const Mesh m = mapped(good, [&](V3 x) { return std::ldexp(1, p) * (x + c); });
+      const Mesh two = seam(m, 120, 240, [](V3 x) { return (1 + 0x1p-52) * x; });
+      for (double alpha : alphas) stops(" are 1 point", [&] { RwgKernel(two, std::ldexp(1, -p), alpha); });
+    }
+  // Limit: 1e-6 of the shortest edge.
+  double edge = 1;
+  for (const auto& [a, b] : directed_edges(good)) edge = std::min(edge, len(at(good.v, a) - at(good.v, b)));
+  const std::string text = "vertices " + std::to_string(corner) + " and " + std::to_string(corner + nv) + " are 1 ";
+  for (const V3& d : {V3{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0.48, 0.6, -0.64}}) {
+    const auto moved = [&](double by) { return seam(good, 22, 23, [&](V3 x) { return x + by * edge * d; }); };
+    for (double alpha : alphas) stops(text, [&] { RwgKernel(moved(0.99e-6), 1, alpha); });
+    CHECK(RwgKernel(moved(1.01e-6), 1, 1).size() == 118);
+    stops("a gap in a closed body", [&] { RwgKernel(moved(1.01e-6), 1, 0.5); });
+    // Far vertices just before the 2 near ones in the order of x, y or z.
+    const V3 e = {d[1], d[2], d[0]}, f = {d[2], d[0], d[1]}, before = at(good.v, corner) - 0.5e-6 * edge * d;
+    Mesh m = moved(0.99e-6);
+    for (const V3& x : {before + 3 * e, before + 3 * f, before + 3 * (e + f)})
+      m.v.insert(m.v.end(), x.begin(), x.end());
+    m.t.insert(m.t.end(), {2 * nv, 2 * nv + 1, 2 * nv + 2});
+    stops(text, [&] { RwgKernel(m, 1, 1); });
+  }
+  for (const V3& d : {V3{1.001, 0, 0}, {0, 1.001, 0}, {0, 0, 1.001}})  // 2 cubes with a gap
+    CHECK(RwgKernel(joined(box(1), mapped(box(1), [&](V3 x) { return x + d; })), 1, 0.5).size() == 36);
+}
+
+// A strip along an axis: rows of 20001 vertices with 2 equal coordinates.  A search of near vertices that compares all
+// pairs with 1 or 2 equal coordinates needs 100 times longer.
+TEST(input_check_of_a_plane_mesh_is_fast) {
+  const Mesh m = plate(20000, 8, 1, 4e-4);
+  const auto seconds = [&](const std::function<V3(V3)>& place) {
+    Mesh c = mapped(m, place);
+    const double t = MPI_Wtime();
+    CHECK(RwgKernel(std::move(c), 1, 1).size() == 459992);
+    return MPI_Wtime() - t;
+  };
+  const double turned = seconds([](V3 x) {
+    return V3{0.36 * x[0] + 0.48 * x[1], 0.6 * x[1] - 0.8 * x[0], 0.48 * x[0] + 0.64 * x[1]};
+  });
+  for (int c : {0, 1, 2})
+    CHECK_LE(seconds([&](V3 x) { return V3{x[c], x[(c + 1) % 3], x[(c + 2) % 3]}; }), 20 * turned);
 }
 
 // EFIE: the normals have no effect.  MFIE, CFIE: normals into the region of the field, so inward for a cavity.

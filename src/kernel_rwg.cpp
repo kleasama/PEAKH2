@@ -6,6 +6,7 @@
 #include <atomic>
 #include <climits>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <numbers>
@@ -98,6 +99,28 @@ std::array<V3, 3> corners(const Mesh& m, int t) {
   const int* v = &m.t[3 * std::size_t(t)];
   return {vertex(m, v[0]), vertex(m, v[1]), vertex(m, v[2])};
 }
+// Stops if 2 vertices are nearer than `limit`.  Then all steps between them in the order of x are <= limit: only chains
+// of such steps need a search in the order of y, then of z, then of all pairs.  So a mesh in 1 plane is as fast.
+using Place = std::pair<double, int>;  // coordinate, vertex
+void check_distances(const Mesh& m, Place* first, Place* last, double limit, int axis = 0) {
+  if (axis == 3) {
+    for (const Place* p = first; p != last; p++)
+      for (const Place* q = first; q != p; q++) {
+        const auto [a, b] = std::minmax(p->second, q->second);
+        const double d = length(vertex(m, a) - vertex(m, b));
+        if (d <= limit)
+          stop("vertices ", a, " and ", b, " are 1 point: use 1 number for it (distance ", d, ", limit ", limit,
+               ": 1e-6 of the shortest edge)");
+      }
+    return;
+  }
+  for (Place* p = first; p != last; p++) p->first = vertex(m, p->second)[axis];
+  std::sort(first, last);
+  for (Place *p = first, *end; p != last; p = end) {
+    for (end = p + 1; end != last && end->first - end[-1].first <= limit;) end++;
+    if (end - p > 1) check_distances(m, p, end, limit, axis + 1);
+  }
+}
 // All rules of the constructor, except those of the edges.
 void check_input(const Mesh& m, cplx k, double alpha, int order) {
   if (!(alpha >= 0 && alpha <= 1)) stop("alpha ", alpha, " is not in [0, 1]");
@@ -107,24 +130,23 @@ void check_input(const Mesh& m, cplx k, double alpha, int order) {
   if (m.v.size() % 3 || m.t.size() % 3) stop("a vertex needs 3 coordinates, a triangle 3 vertices");
   if (m.t.size() > INT_MAX) stop("more than 2^31 / 3 triangles");
   const std::size_t nv = m.v.size() / 3;
-  std::vector<std::pair<V3, int>> vertices;  // of the triangles
+  std::vector<Place> vertices;  // of the triangles
   std::vector<char> known(nv);
   for (std::size_t i = 0; i < m.t.size(); i++) {
     const int v = m.t[i];
     if (v < 0 || std::size_t(v) >= nv)
       stop("triangle ", i / 3, " has the vertex ", v, ", but the mesh has ", nv, " vertices and the first number is 0");
-    if (!std::exchange(known[v], 1)) vertices.push_back({vertex(m, v), v});
+    if (!std::exchange(known[v], 1)) vertices.push_back({0, v});
   }
+  double shortest = std::numeric_limits<double>::infinity();  // edge
   for (int t = 0; t < int(m.t.size() / 3); t++) {
     const Triangle q = triangle(corners(m, t)[0].data());
     if (std::isnan(q.c[0])) stop("triangle ", t, " has no area, or a coordinate that is not finite");
     const double waves = std::abs(k) * q.diam / (2 * std::numbers::pi);
     if (!(waves <= 1)) stop("triangle ", t, " has an edge of ", waves, " wavelengths, limit 1: is the mesh in metres?");
+    shortest = std::min({shortest, q.len[0], q.len[1], q.len[2]});
   }
-  std::sort(vertices.begin(), vertices.end());
-  for (std::size_t i = 1; i < vertices.size(); i++)
-    if (vertices[i].first == vertices[i - 1].first)
-      stop("vertices ", vertices[i - 1].second, " and ", vertices[i].second, " are 1 point: use 1 number for it");
+  check_distances(m, vertices.data(), vertices.data() + vertices.size(), 1e-6 * shortest);
 }
 // The half functions + and - of each edge with 2 triangles.  h = 3 t + a: triangle t, edge opposite its vertex a.
 // The triangle with the lower number has the +.  DoF order: ascending h of the -.
@@ -150,7 +172,7 @@ std::vector<std::array<int, 2>> half_functions(const std::vector<int>& triangles
       plus[g] = h;
     } else if (closed) {
       stop("triangle ", h / 3, " has no neighbour at the edge of the vertices ", a, " and ", b,
-           ": an open surface needs alpha 1");
+           ": open surface (needs alpha 1), or a gap in a closed body (double vertices, missing triangle)");
     }
   }
   std::vector<std::array<int, 2>> half;
