@@ -22,9 +22,9 @@
   src: [src/kernel_rwg.cpp#check_distances]
   tests: [test.mesh_rules]
 - id: kernel.pair
-  is: "1 triangle pair: 1 PEAKMOM call, turned, after an error as given; no nK for 2 triangles in 1 plane"
+  is: "1 triangle pair: 1 PEAKMOM call; no nK for 2 triangles in 1 plane"
   doc: [sec:peakmom, eq:znk, tab:moments]
-  src: [src/kernel_rwg.cpp#RwgKernel::pair, src/kernel_rwg.cpp#turn, src/kernel_rwg.cpp#coplanar]
+  src: [src/kernel_rwg.cpp#RwgKernel::pair, src/kernel_rwg.cpp#coplanar]
   uses: [int.efie, int.mfie]
   tests: [test.pair]
 - id: kernel.farpairs

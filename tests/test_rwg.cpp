@@ -115,7 +115,40 @@ std::array<std::array<cplx, 9>, 2> direct(const double* vt, const double* vs, cp
   for (int e = 0; e < 9; e++) z[1][e] += 0.5 * i4[e];
   return z;
 }
-// Matrices of the EFIE and of the MFIE from the functions of the mesh and 1 direct call for each pair of triangles.
+// The same from conforming parts.  A triangle with a vertex x of the other one inside an edge is cut from x to the
+// opposite vertex.  On the part q of p: r - p_f = sum_i c_i (r - q_i), c: barycentric coordinates of p_f in q.
+using Corners = std::array<V3, 3>;
+std::array<std::array<cplx, 9>, 2> by_parts(const Corners& t, const Corners& s, cplx k, int order) {
+  const auto inside = [](V3 a, V3 b, V3 x) {
+    return dot(x - a, x - b) < 0 && len(cross(x - a, b - a)) < 1e-12 * dot(b - a, b - a);
+  };
+  for (const bool cut_t : {true, false}) {
+    const Corners &p = cut_t ? t : s, &other = cut_t ? s : t;
+    for (int e = 0; e < 3; e++)
+      for (const V3& x : other) {
+        const V3 a = p[(e + 1) % 3], b = p[(e + 2) % 3];
+        if (!inside(a, b, x)) continue;
+        std::array<std::array<cplx, 9>, 2> z{};
+        for (const Corners& q : {Corners{p[e], a, x}, Corners{p[e], x, b}}) {
+          const auto y = cut_t ? by_parts(q, s, k, order) : by_parts(t, q, k, order);
+          const V3 n = cross(q[1] - q[0], q[2] - q[0]);
+          const double part = len(n) / len(cross(p[1] - p[0], p[2] - p[0]));
+          for (int f = 0; f < 3; f++)
+            for (int i = 0; i < 3; i++) {
+              const V3 u = q[(i + 1) % 3], v = q[(i + 2) % 3];
+              const double c = dot(n, cross(u - p[f], v - p[f])) / dot(n, n);
+              const double w = c * part * len(p[(f + 1) % 3] - p[(f + 2) % 3]) / len(u - v);
+              for (int op : {0, 1})
+                for (int g = 0; g < 3; g++)
+                  z[op][cut_t ? f + 3 * g : g + 3 * f] += w * y[op][cut_t ? i + 3 * g : g + 3 * i];
+            }
+        }
+        return z;
+      }
+  }
+  return direct(t[0].data(), s[0].data(), k, order);
+}
+// Matrices of the EFIE and of the MFIE from the functions of the mesh and direct calls for each pair of triangles.
 std::array<Mat, 2> direct(const Mesh& m, cplx k, int order) {
   const auto f = functions(m);
   const int n = int(f.size()), nt = int(m.t.size() / 3);
@@ -124,7 +157,7 @@ std::array<Mat, 2> direct(const Mesh& m, cplx k, int order) {
     double sign;
   };
   std::vector<std::vector<Use>> uses(nt);
-  std::vector<std::array<V3, 3>> v(nt);
+  std::vector<Corners> v(nt);
   for (int t = 0; t < nt; t++)
     for (int a = 0; a < 3; a++) v[t][a] = at(m.v, m.t[3 * t + a]);
   for (int i = 0; i < n; i++)
@@ -135,7 +168,7 @@ std::array<Mat, 2> direct(const Mesh& m, cplx k, int order) {
   std::array<Mat, 2> z = {Mat(n, n), Mat(n, n)};
   for (int t = 0; t < nt; t++)
     for (int s = 0; s < nt; s++) {
-      const auto p = direct(v[t][0].data(), v[s][0].data(), k, order);
+      const auto p = by_parts(v[t], v[s], k, order);
       for (const Use& a : uses[t])
         for (const Use& b : uses[s])
           for (int op : {0, 1}) z[op](a.dof, b.dof) += a.sign * b.sign * p[op][a.a + 3 * b.a];
@@ -951,18 +984,6 @@ TEST(memory_computes_each_touching_pair_once) {
   }
 }
 
-// Faces parallel to the axes: PEAKMOM gets turned triangles, and a common vertex keeps its bits.
-TEST(peakmom_gets_a_turned_cube) {
-  const Mesh m = box(2);
-  const RwgKernel a(m, 3, 0.5);
-  const auto memory = a.with_memory();
-  const auto seen = touching_calls([&] { full(*memory); });
-  CHECK(int(seen.size()) == touching_pairs(m));
-  for (const Call& c : seen)
-    for (const auto& v : c.v)
-      for (double x : triangle(v.data()).n) CHECK_LE(std::abs(x), 0.9);
-}
-
 // Triangles in 1 plane, parallel to the axes or not: no operator K, and no call for the MFIE.
 TEST(triangles_in_one_plane_need_no_operator_k) {
   const V3 u = {0.48, 0.6, -0.64};
@@ -1000,7 +1021,7 @@ TEST(small_fold_keeps_the_operator_k) {
   }
 }
 
-// Edges of 2 sizes on 1 line: after the rotation some vertices are not exactly on it, and PEAKMOM refuses the pair.
+// A vertex of a small triangle inside an edge of a large one: not in the contract of PEAKMOM.
 TEST(plates_with_different_cells_and_a_common_line) {
   for (bool fold : {false, true}) {
     const auto place = [&](V3 x) { return fold ? V3{0.5, x[1], x[0]} : V3{0.5 + x[0], x[1], 0}; };
@@ -1008,6 +1029,17 @@ TEST(plates_with_different_cells_and_a_common_line) {
     const Mat z = full(RwgKernel(m, 2, 1)), r = direct(m, 2, 32)[0];
     CHECK(z.rows() == 3 + 7);
     CHECK_LE(max_diff(z, r) / max_abs(r), 1e-6);
+  }
+}
+
+// The same with operator K: closed bodies, 1 edge of a cube is 3 edges of the other cube.
+TEST(cubes_with_different_cells_and_a_common_edge) {
+  const Mesh m = joined(box(1), mapped(box(3), [](V3 x) { return x + V3{1, 1, 0}; }));
+  const auto r = direct(m, 2, 0);
+  for (int op : {0, 1}) {
+    const Mat z = full(RwgKernel(m, 2, 1 - op));
+    CHECK(z.rows() == 18 + 162);
+    CHECK_LE(max_diff(z, r[op]) / max_abs(r[op]), 1e-6);
   }
 }
 
@@ -1073,7 +1105,7 @@ TEST(memory_has_a_limit) {
   CHECK(mem::current() - base == kept * 168);
 }
 
-// Right angles and flat faces: order 32, both operators, no rotation of the triangles.
+// Right angles and flat faces: order 32, both operators.
 TEST(cube_against_direct_calls_of_peakmom) {
   const Mesh m = box(2);
   const double k = 3;  // not a resonance: the first one of the cube is sqrt(2) pi
