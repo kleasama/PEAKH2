@@ -207,9 +207,10 @@ Run measure(Solver& s, const Input& in, double t0, int rank) {
   const double t2 = common_time();
   r.t_build = t1 - t0, r.t_factor = t2 - t1;
   r.rss_after_lu = process_memory("VmRSS");
-  const Mat b = right_hand_sides(r.n, in.nrhs), bl = s.scatter(b);
+  const Mat b = right_hand_sides(r.n, in.nrhs);
+  const Local bl = s.scatter(b);
   const double t3 = common_time();
-  const Mat xl = s.solve(bl);
+  const Local xl = s.solve(bl);
   r.t_solve = common_time() - t3;
   r.residual = s.sampled_residual(xl, bl, 200);
   r.rss = process_memory("VmHWM");

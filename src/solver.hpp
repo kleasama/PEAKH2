@@ -6,6 +6,11 @@
 
 namespace ph2 {
 
+// The part of a vector on this process, 1 column for each right-hand side.  Row i belongs to DoF Solver::dofs()[i].
+struct Local {
+  Mat m;
+};
+
 class Solver {
  public:
   // All processes call each function.  The kernel must live as long as the solver.  Wrong input on 1 process
@@ -20,14 +25,14 @@ class Solver {
   Solver& operator=(const Solver&) = delete;
   void build();    // H2 build and recompression; sets the counters of Stats to 0
   void factor();   // RS-S LU
-  // Distributed form: rows = local_range() in tree order.
-  Mat solve(const Mat& local) const;
-  Mat apply(const Mat& local);  // H2 product; after factor() only with keep_h2
-  // DoF-order helpers for small problems: the full vector on all processes.
-  Mat scatter(const Mat& full) const;
-  Mat gather(const Mat& local) const;
+  Local solve(const Local& b) const;
+  Local apply(const Local& x);        // H2 product; after factor() only with keep_h2
+  std::vector<int> dofs() const;      // DoF number of each local row; no messages
+  // For small problems: the full vector in DoF order on all processes.
+  Local scatter(const Mat& full) const;
+  Mat gather(const Local& x) const;
   // Relative residual on `count` rows of the true matrix (bit-reversed row sample).
-  double sampled_residual(const Mat& x_local, const Mat& b_local, int count) const;
+  double sampled_residual(const Local& x, const Local& b, int count) const;
   Context& context() { return c_; }
   const H2& h2() const { return h_; }
   const Rss& rss() const { return *f_; }
@@ -35,8 +40,8 @@ class Solver {
  private:
   // Throws on all processes if 1 of them has a wrong row number, or if the column numbers differ.
   void check(const Mat& x, std::int64_t rows) const;
-  void scale(Mat& local) const;    // x <- D x
-  void unscale(Mat& local) const;  // x <- D^-1 x
+  void scale(Mat& x) const;    // x <- D x
+  void unscale(Mat& x) const;  // x <- D^-1 x
   int rows() const { return c_.local_range().second - c_.local_range().first; }
   mutable Context c_;
   H2 h_;

@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
     Solver s(a, Options{});
     s.build();
     const auto [lo, hi] = s.context().local_range();
-    const Mat many(hi - lo, what == "apply" || what == "solve" ? 20000 : 0);
+    const Local many{Mat(hi - lo, what == "apply" || what == "solve" ? 20000 : 0)};
     if (what == "factor" || what == "apply") stop_memory(rank);
     if (what == "apply") s.apply(many);
     s.factor();
@@ -54,8 +54,7 @@ int main(int argc, char** argv) {
       stop_memory(rank);
       s.solve(many);
     }
-    const Mat b(hi - lo, 1);
-    const Mat x = s.solve(b);
+    const Local b{Mat(hi - lo, 1)}, x = s.solve(b);
     a.on = rank == 1;
     s.sampled_residual(x, b, 100);
   } catch (const std::exception& e) {

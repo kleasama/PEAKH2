@@ -49,7 +49,7 @@ TEST(each_loop_has_several_tasks) {
   Solver s(*a, o);
   s.build();
   s.factor();
-  const Mat b = s.scatter(rhs(a->size(), 2)), x = s.solve(b);
+  const Local b = s.scatter(rhs(a->size(), 2)), x = s.solve(b);
   s.apply(b);
   s.sampled_residual(x, b, 50);
   const int n = 200;

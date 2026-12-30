@@ -52,8 +52,8 @@ struct Record {
 
 // Least time of 3 solves with 1 right-hand side.
 double solve_time(const Solver& s, int n) {
-  Mat b(n, 1);
-  for (int i = 0; i < n; i++) b(i, 0) = 1;
+  Local b{Mat(n, 1)};
+  for (int i = 0; i < n; i++) b.m(i, 0) = 1;
   double best = 1e300;
   for (int i = 0; i < 3; i++) {
     const double t0 = MPI_Wtime();

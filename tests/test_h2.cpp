@@ -396,12 +396,12 @@ TEST(memory_of_the_sweeps) {
   const auto a = needle(1500);
   Solver s(*a, options(1e-4, 100));  // large leaves: few far blocks
   s.build();
-  const Mat x = s.scatter(rhs(1500, 20));
+  const Local x = s.scatter(rhs(1500, 20));
   const auto peak = [&](const auto& f) {
     const auto base = mem::current();
     mem::reset_peak();
     f();
-    return double(mem::peak() - base) / (16.0 * double(x.size()));
+    return double(mem::peak() - base) / (16.0 * double(x.m.size()));
   };
   CHECK_LE(peak([&] { s.apply(x); }), 4.6);  // 4.3
   s.factor();

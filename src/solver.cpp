@@ -59,60 +59,64 @@ void Solver::factor() {
   mem::release();  // once: a call at each level costs 10 % of the LU time
   c_.st.b_peak = mem::peak();
 }
-Mat Solver::solve(const Mat& local) const {
+Local Solver::solve(const Local& b) const {
   if (!f_) throw std::logic_error("Solver: factor() first");
-  check(local, rows());
-  Mat x;
+  check(b.m, rows());
+  Local x;
   guarded(c_.comm, [&] {
-    x = local;
-    scale(x);
-    f_->solve(x);
-    scale(x);
+    x = b;
+    scale(x.m);
+    f_->solve(x.m);
+    scale(x.m);
   });
   return x;
 }
-Mat Solver::apply(const Mat& local) {
+Local Solver::apply(const Local& x) {
   if (!blocks_) throw std::logic_error("Solver: no H2 blocks (build() first; keep_h2 for products after factor())");
-  check(local, rows());
-  Mat x;
+  check(x.m, rows());
+  Local y;
   guarded(c_.comm, [&] {
-    x = local;
-    unscale(x);
-    x = h2_apply(c_, h_, x);
-    unscale(x);
+    y = x;
+    unscale(y.m);
+    y.m = h2_apply(c_, h_, y.m);
+    unscale(y.m);
   });
-  return x;
+  return y;
 }
-Mat Solver::scatter(const Mat& full) const {
+std::vector<int> Solver::dofs() const {
+  const auto [a, b] = c_.local_range();
+  return {c_.tree.perm.begin() + a, c_.tree.perm.begin() + b};
+}
+Local Solver::scatter(const Mat& full) const {
   check(full, c_.tree.n);
-  Mat x;
+  Local x;
   guarded(c_.comm, [&] {
-    const auto [a, b] = c_.local_range();
-    x = Mat(b - a, full.cols(), false);
+    const auto dof = dofs();
+    x.m = Mat(int(dof.size()), full.cols(), false);
     for (int j = 0; j < full.cols(); j++)
-      for (int i = a; i < b; i++) x(i - a, j) = full(c_.tree.perm[i], j);
+      for (int i = 0; i < x.m.rows(); i++) x.m(i, j) = full(dof[i], j);
   });
   return x;
 }
-Mat Solver::gather(const Mat& local) const {
-  check(local, rows());
-  Mat x;
+Mat Solver::gather(const Local& x) const {
+  check(x.m, rows());
+  Mat full;
   guarded(c_.comm, [&] {
-    const auto [a, b] = c_.local_range();
-    x = Mat(int(c_.tree.n), local.cols());
-    for (int j = 0; j < local.cols(); j++)
-      for (int i = a; i < b; i++) x(c_.tree.perm[i], j) = local(i - a, j);
-    share_sum(c_.comm, x);
+    const auto dof = dofs();
+    full = Mat(int(c_.tree.n), x.m.cols());
+    for (int j = 0; j < x.m.cols(); j++)
+      for (int i = 0; i < x.m.rows(); i++) full(dof[i], j) = x.m(i, j);
+    share_sum(c_.comm, full);
   });
-  return x;
+  return full;
 }
-double Solver::sampled_residual(const Mat& x, const Mat& b, int count) const {
-  check(x, this->rows()), check(b, this->rows());
-  if (x.cols() != b.cols() || count < 1)
+double Solver::sampled_residual(const Local& x, const Local& b, int count) const {
+  check(x.m, rows()), check(b.m, rows());
+  if (x.m.cols() != b.m.cols() || count < 1)
     throw std::invalid_argument("Solver: sampled_residual() needs equal columns and count > 0");
-  const auto rows = bit_reversed(int(c_.tree.n), count);
+  const auto sample = bit_reversed(int(c_.tree.n), count);
   const int lo = c_.local_range().first, hi = c_.local_range().second;
-  const int m = int(rows.size()), nr = x.cols();
+  const int m = int(sample.size()), nr = x.m.cols();
   constexpr int chunk = 64;
   const int nc = (hi - lo + chunk - 1) / chunk;
   double rest = 0, size = 0;  // norms of the residual and of the right-hand side
@@ -122,12 +126,12 @@ double Solver::sampled_residual(const Mat& x, const Mat& b, int count) const {
     pfor(nc, [&](std::int64_t q) {
       std::vector<int> cols;
       for (int j = lo + int(q) * chunk; j < std::min(hi, lo + (int(q) + 1) * chunk); j++) cols.push_back(j);
-      part[q] = mul(c_.raw_entries(rows, cols), x.block(cols[0] - lo, 0, int(cols.size()), nr));
+      part[q] = mul(c_.raw_entries(sample, cols), x.m.block(cols[0] - lo, 0, int(cols.size()), nr));
     });
     for (const Mat& p : part) r.add(0, 0, p);
     for (int i = 0; i < m; i++)
-      if (rows[i] >= lo && rows[i] < hi)
-        for (int j = 0; j < nr; j++) r(i, j) -= b(rows[i] - lo, j), r(m + i, j) = b(rows[i] - lo, j);
+      if (sample[i] >= lo && sample[i] < hi)
+        for (int j = 0; j < nr; j++) r(i, j) -= b.m(sample[i] - lo, j), r(m + i, j) = b.m(sample[i] - lo, j);
     share_sum(c_.comm, r);
     rest = r.block(0, 0, m, nr).norm(), size = r.block(m, 0, m, nr).norm();
   });

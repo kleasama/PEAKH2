@@ -86,7 +86,7 @@ TEST(solution_has_the_same_bits_as_on_one_process) {
     const auto run = [&](MPI_Comm c) {
       Solver s(a, o, c);
       s.build();
-      const Mat bl = s.scatter(b);
+      const Local bl = s.scatter(b);
       Run r{{}, s.gather(s.apply(bl)), 0};
       s.factor();
       r.x = s.gather(s.solve(bl));
@@ -109,12 +109,12 @@ TEST(keep_h2_allows_products_and_a_second_lu) {
   const auto a = body(n2);
   Options o = levels2(1e-4);
   const Mat b = rhs(n2, 1);
-  Mat x[2];
+  Local x[2];
   for (bool keep : {false, true}) {
     o.keep_h2 = keep;
     Solver s(*a, o);
     s.build();
-    const Mat bl = s.scatter(b), y = s.apply(bl);
+    const Local bl = s.scatter(b), y = s.apply(bl);
     s.factor();
     x[keep] = s.solve(bl);
     if (keep) {
@@ -126,7 +126,7 @@ TEST(keep_h2_allows_products_and_a_second_lu) {
       CHECK_THROWS(s.factor(), std::logic_error);
     }
   }
-  CHECK(x[0].rows() == x[1].rows() && (x[0].empty() || rel_diff(x[0], x[1]) == 0));
+  CHECK(abs_diff(x[0].m, x[1].m) == 0);
 }
 
 TEST(second_build_gives_the_same_bits) {
@@ -195,6 +195,21 @@ TEST(solver_has_1_place) {
   CHECK((std::is_constructible_v<Solver, const PointKernel&, Options>));
 }
 
+// A full vector has another order: it is no local part, also on 1 process.
+TEST(local_part_of_a_vector) {
+  CHECK(!(std::is_invocable_v<decltype(&Solver::solve), Solver, Mat>));
+  CHECK(!(std::is_invocable_v<decltype(&Solver::apply), Solver, Mat>));
+  CHECK((std::is_invocable_v<decltype(&Solver::solve), Solver, Local>));
+  const auto a = body(n2);
+  const Solver s(*a, levels2(1e-4));
+  const Mat full = random(n2, 2, 1);
+  const auto dofs = s.dofs();
+  Local x{Mat(int(dofs.size()), 2)};
+  for (int j = 0; j < 2; j++)
+    for (int i = 0; i < x.m.rows(); i++) x.m(i, j) = full(dofs[i], j);
+  CHECK(abs_diff(s.scatter(full).m, x.m) == 0 && abs_diff(s.gather(x), full) == 0);
+}
+
 TEST(right_hand_sides_are_independent) {
   const auto a = body(n2);
   Solver s(*a, levels2(1e-4));
@@ -212,16 +227,17 @@ TEST(sampled_residual_is_the_residual) {
   Solver s(*a, levels2(1e-3));
   s.build();
   s.factor();
-  const Mat m = dense(*a), b = rhs(n2, 2), bl = s.scatter(b), xl = s.solve(bl);
+  const Mat m = dense(*a), b = rhs(n2, 2);
+  const Local bl = s.scatter(b), xl = s.solve(bl);
   const double r = rel_diff(mul(m, s.gather(xl)), b);
   CHECK_LE(std::abs(s.sampled_residual(xl, bl, n2) / r - 1), 1e-9);
   CHECK_LE(std::abs(s.sampled_residual(xl, bl, 5000) / r - 1), 1e-9);  // more than N: all rows
   CHECK_LE(std::abs(std::log2(s.sampled_residual(xl, bl, n2 / 4) / r)), 1);
-  CHECK_LE(std::abs(s.sampled_residual(Mat(xl.rows(), 2), bl, 100) - 1), 1e-14);
-  Mat wrong = s.scatter(mul(m, b));  // residual of bl: only in the second half of the rows
+  CHECK_LE(std::abs(s.sampled_residual({Mat(xl.m.rows(), 2)}, bl, 100) - 1), 1e-14);
+  Local wrong = s.scatter(mul(m, b));  // residual of bl: only in the second half of the rows
   const int lo = s.context().local_range().first;
   for (int j = 0; j < 2; j++)
-    for (int i = std::max(n2 / 2 - lo, 0); i < wrong.rows(); i++) wrong(i, j) = 0;
+    for (int i = std::max(n2 / 2 - lo, 0); i < wrong.m.rows(); i++) wrong.m(i, j) = 0;
   CHECK(s.sampled_residual(bl, wrong, n2 / 8) > 0.5);
 }
 
@@ -230,7 +246,7 @@ TEST(calls_in_a_wrong_order_and_a_singular_matrix) {
   Solver s(*a, options(1e-4, 100), MPI_COMM_SELF);
   CHECK_THROWS(s.factor(), std::logic_error);  // before build
   s.build();
-  CHECK_THROWS(s.solve(rhs(100, 1)), std::logic_error);  // before factor
+  CHECK_THROWS(s.solve({rhs(100, 1)}), std::logic_error);  // before factor
   // The LU reports a singular matrix on each process.
   const Short zero(a, -1);
   Solver z(zero, options(1e-4, 100));
@@ -254,8 +270,9 @@ TEST(wrong_input_on_1_process) {
   s.factor();
   const auto [lo, hi] = s.context().local_range();
   const bool bad = check::rank() == check::procs() - 1;
-  const Mat b(hi - lo, 2), more(hi - lo + bad, 2), less(hi - lo - bad, 2), none(bad ? 0 : hi - lo, 2);
-  const Mat cols(hi - lo, 2 + bad), full(n2 - bad, 1);
+  const Local b{Mat(hi - lo, 2)}, more{Mat(hi - lo + bad, 2)}, less{Mat(hi - lo - bad, 2)};
+  const Local none{Mat(bad ? 0 : hi - lo, 2)}, cols{Mat(hi - lo, 2 + bad)};
+  const Mat full(n2 - bad, 1);
   const auto all = [&](const char* name, const std::function<void()>& f) {
     bool local = false, other = false;
     try {
@@ -268,7 +285,7 @@ TEST(wrong_input_on_1_process) {
     if (!local && !other) check::fail(name, 0, "no error");
     if (bad && !local) check::fail(name, 0, "the process with the fault does not see it");
   };
-  for (const Mat* w : {&more, &less, &none, &cols}) {
+  for (const Local* w : {&more, &less, &none, &cols}) {
     if (w == &cols && check::procs() == 1) continue;  // 3 columns are correct on 1 process
     all("solve", [&] { s.solve(*w); });
     all("apply", [&] { s.apply(*w); });
@@ -277,7 +294,7 @@ TEST(wrong_input_on_1_process) {
     all("residual b", [&] { s.sampled_residual(b, *w, 10); });
   }
   all("scatter", [&] { s.scatter(full); });
-  all("residual columns", [&] { s.sampled_residual(b, Mat(hi - lo, 1), 10); });
+  all("residual columns", [&] { s.sampled_residual(b, {Mat(hi - lo, 1)}, 10); });
   all("residual count", [&] { s.sampled_residual(b, b, 0); });
   Options wrong = o;
   if (bad) wrong.eps = -1;
@@ -375,11 +392,12 @@ TEST(build_that_fails_after_a_good_one) {
   a.bad = true;
   CHECK_THROWS(s.build(), int);
   CHECK_THROWS(s.factor(), std::logic_error);
-  CHECK_THROWS(s.apply(rhs(n2, 1)), std::logic_error);
+  CHECK_THROWS(s.apply({rhs(n2, 1)}), std::logic_error);
   a.bad = false;
   s.build();
   s.factor();
-  CHECK_LE(s.sampled_residual(s.solve(rhs(n2, 1)), rhs(n2, 1), n2), 2e-4);
+  const Local b{rhs(n2, 1)};
+  CHECK_LE(s.sampled_residual(s.solve(b), b, n2), 2e-4);
 }
 
 // An entry that is not finite is an error, not a wrong solution.

@@ -68,16 +68,17 @@ void run(int argc, char** argv) {
   ph2::Solver s(*a, o);
   s.build();
   s.factor();
-  const ph2::Mat b = s.scatter(a->plane_wave({1, 0, 0}, {0, 0, 1}));  // E = x exp(i k z), 1 V/m
-  const ph2::Mat local = s.solve(b), x = s.gather(local);
-  const double residual = s.sampled_residual(local, b, 200);
+  const ph2::Local b = s.scatter(a->plane_wave({1, 0, 0}, {0, 0, 1}));  // E = x exp(i k z), 1 V/m
+  const ph2::Local x = s.solve(b);
+  const ph2::Mat full = s.gather(x);
+  const double residual = s.sampled_residual(x, b, 200);
   if (rank) return;
   std::printf("N %d, eps %g, residual %.1e\n\ntheta (deg)  RCS (dBsm), phi = 0\n", a->size(), o.eps, residual);
   // E(r) = i k zeta / (4 pi) far_moment exp(i k r) / r, so RCS = 4 pi r^2 |E|^2 = (k zeta)^2 / (4 pi) |far_moment|^2.
   const double factor = std::pow(k * 376.730313668, 2) / (4 * std::numbers::pi);
   for (int degree = 0; degree <= 180; degree += 15) {
     const double t = degree * std::numbers::pi / 180, ct = std::cos(t), st = std::sin(t);
-    const ph2::cplx moment = a->far_moment(x, {ct, 0, -st}, {st, 0, ct});  // E_theta in the direction (st, 0, ct)
+    const ph2::cplx moment = a->far_moment(full, {ct, 0, -st}, {st, 0, ct});  // E_theta in the direction (st, 0, ct)
     std::printf("%11d  %10.2f\n", degree, 10 * std::log10(factor * std::norm(moment)));
   }
 }
