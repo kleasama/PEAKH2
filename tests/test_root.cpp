@@ -69,6 +69,16 @@ TEST(tiles_are_shared_evenly) {
   CHECK_LE(double(top), double(sum) / check::procs() + 6 * 100 * 16);
 }
 
+TEST(homes_are_the_owners_of_the_columns) {
+  const RootLu f(MPI_COMM_WORLD, 100, 6);
+  for (const auto& [j, n] : {std::pair(0, 6), {0, 7}, {5, 2}, {6, 6}, {11, 1}, {17, 32}, {90, 10}, {30, 0}, {100, 0}}) {
+    std::vector<int> want;  // 1 value for each tile
+    for (int c = j; c < j + n; c++)
+      if (c == j || c % 6 == 0) want.push_back(c / 6 % check::procs());
+    CHECK(f.homes(j, n) == want);
+  }
+}
+
 TEST(factor_needs_the_memory_of_2_panels) {
   if (check::procs() > 1) return;
   const int n = 300, tile = 60;
