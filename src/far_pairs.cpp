@@ -114,6 +114,7 @@ void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, in
   const Rule& ru = rule(points);
   const Vec d = vec(t.c) - vec(s.c), n = vec(t.n), sp[3] = {vec(s.p[0]), vec(s.p[1]), vec(s.p[2])};
   Vec y[kMaxPoints];
+  Lanes ri[kMaxPoints], ph[kMaxPoints], gr[kMaxPoints], gi[kMaxPoints];  // 1 / R, k R, w g
   for (int j = 0; j < points; j++) y[j] = ru[j][0] * sp[0] + ru[j][1] * sp[1] + ru[j][2] * sp[2];
   // Moments over both triangles of g and of h = (ikR - 1) g / R^2, grad g = h (x - y); [0]: real, [1]: imaginary part.
   const Lanes o(0.0);
@@ -124,14 +125,22 @@ void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, in
     const Vec x = ru[i][0] * vec(t.p[0]) + ru[i][1] * vec(t.p[1]) + ru[i][2] * vec(t.p[2]), z = d + x, nx = cross(n, x);
     Lanes g[2] = {o, o}, h[2] = {o, o};
     Vec gy[2] = {v0, v0}, hy[2] = {v0, v0};
+    // Short loops: only then the square roots, divisions and sines of several points overlap in the processor.
     for (int j = 0; j < points; j++) {
       const Vec e = z - y[j];
-      const Lanes r2 = dot(e, e), ri = 1.0 / sqrt(r2), ph = k * (r2 * ri), w = ru[j][3] * ri, v = ri * ri;
+      const Lanes r2 = dot(e, e);
+      ri[j] = 1.0 / sqrt(r2), ph[j] = k * (r2 * ri[j]);
+    }
+    for (int j = 0; j < points; j++) {
       Lanes sn, cs;
-      sincos(ph, sn, cs);
-      const Lanes gr = w * cs, gi = w * sn, hr = -v * (gr + ph * gi), hi = v * (ph * gr - gi);
-      g[0] += gr, g[1] += gi, h[0] += hr, h[1] += hi;
-      add(gy[0], gr, y[j]), add(gy[1], gi, y[j]), add(hy[0], hr, y[j]), add(hy[1], hi, y[j]);
+      sincos(ph[j], sn, cs);
+      const Lanes w = ru[j][3] * ri[j];
+      gr[j] = w * cs, gi[j] = w * sn;
+    }
+    for (int j = 0; j < points; j++) {
+      const Lanes v = ri[j] * ri[j], hr = -v * (gr[j] + ph[j] * gi[j]), hi = v * (ph[j] * gr[j] - gi[j]);
+      g[0] += gr[j], g[1] += gi[j], h[0] += hr, h[1] += hi;
+      add(gy[0], gr[j], y[j]), add(gy[1], gi[j], y[j]), add(hy[0], hr, y[j]), add(hy[1], hi, y[j]);
     }
     const Lanes w(ru[i][3]);
     for (int q = 0; q < 2; q++) {
