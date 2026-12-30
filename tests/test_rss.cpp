@@ -263,6 +263,7 @@ TEST(singular_leaf_blocks) {
   for (int i = 0; i < t.size(x); i++) std::swap(p[t.perm[t.beg[x] + i]], p[t.perm[t.beg[x + 1] + i]]);
   const Result r = check_solve("swap", Permuted(std::make_shared<Short>(g, 0.15), p), o, 2);
   CHECK(r.st.guarded >= 2);
+  for (int y : {x, x + 1}) CHECK(r.kept[y] < t.size(y));  // the remedy keeps the elimination of the other directions
 }
 
 TEST(screen_drops_updates_and_keeps_the_error) {

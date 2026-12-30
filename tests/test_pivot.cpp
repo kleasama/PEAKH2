@@ -102,16 +102,18 @@ TEST(second_try_has_the_same_reference) {
   CHECK_LE(std::abs(p.ratio / 1e-3 - 1), 1e-12);
 }
 
-// 1 large, 1 zero and 98 small singular values: without the zero the ratio is again below the guard.
-TEST(second_failure_keeps_all_directions) {
+// Singular values 100, 90 x 1, 8 x 5e-4 and 0; the pivots are at most 2, |A| / 10 is 10.  Limit 2 guard x 100: 9 weak
+// directions.  With 2 guard x 10 only the 0 moves, the ratio is again below the guard, and all directions stay.
+TEST(limit_is_relative_to_the_largest_singular_value) {
   const int n = 100;
-  const double small = 5e-4;
-  Mat a(n, n);
-  for (int j = 0; j < n; j++)
-    for (int i = 0; i < n; i++) a(i, j) = 1.0 - small / n - small / n * ((i + j) % 2 ? -1 : 1) + (i == j ? small : 0);
+  std::vector<double> d(n, 1.0);
+  d[0] = 100, d[1] = 0;
+  std::fill_n(d.begin() + 2, 8, 5e-4);
+  const Mat q = orthonormal(n, n, 0.3), a = mul(q, mul(diagonal(d), q, 'N', 'C'));
   Mat s = a;
   const Pivot p = eliminate_box(s, split(Mat(n, 0)), split(Mat(n, 0)), 1e-9, 1e-5);
-  CHECK(p.guarded && p.us.cols() == n && p.ratio == 1);
+  CHECK(p.guarded && p.us.cols() == 9);
+  CHECK_LE(std::abs(p.ratio / 0.01 - 1), 1e-9);
   CHECK_LE(defect(a, s, p), 1e-12);
 }
 

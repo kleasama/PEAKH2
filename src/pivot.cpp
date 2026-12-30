@@ -62,11 +62,13 @@ RedundantLu factor_redundant(const Mat& a, const Split& u, const Split& v, doubl
   return q;
 }
 
-// The singular directions of A_RR below the limit go to the skeleton of both sides.  (sec:guard)
-void move_weak(const Mat& ar, double limit, Split& u, Split& v) {
+// The weak singular directions of A_RR go to the skeleton of both sides.  The next pivots are the singular values, so
+// the limit is relative to the largest of them too.  (sec:guard)
+void move_weak(const Mat& ar, double guard, double largest, Split& u, Split& v) {
   std::vector<double> sigma;  // ascending
   Mat x, y;
   svd(mul(u.r, ar, 'C'), x, sigma, y);
+  const double limit = std::max(2 * guard * std::max(largest, sigma.back()), 1e-300);
   const int weak = int(std::lower_bound(sigma.begin(), sigma.end(), limit) - sigma.begin());
   u.r = mul(u.r, x);
   v.r = mul(v.r, y);
@@ -89,7 +91,7 @@ Pivot eliminate_box(Mat& a, Split u, Split v, double scale, double guard) {
   RedundantLu q = factor_redundant(a, u, v, reference);
   p.guarded = q.ratio < guard;
   if (p.guarded) {
-    move_weak(q.ar, std::max(2 * guard * q.largest, 1e-300), u, v);
+    move_weak(q.ar, guard, q.largest, u, v);
     q = factor_redundant(a, u, v, reference);
   }
   if (q.ratio < guard) {  // the second failure: no redundant part

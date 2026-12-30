@@ -126,7 +126,7 @@
   src: [tests/test_h2.cpp]
   uses: [test.harness, test.reference]
 - id: test.pivot
-  is: "pivot of 1 box: factors, common rank, both tries of the guard, basis extension"
+  is: "pivot of 1 box: factors, common rank, limit of the guard, basis extension"
   doc: [tab:tests]
   src: [tests/test_pivot.cpp]
   uses: [test.harness, test.reference]

@@ -42,7 +42,7 @@
   src: [src/rss_factor.cpp#Elimination::take_block]
   uses: [rss.pad]
 - id: rss.guard
-  is: "pivots below guard x max(A_RR, A_BB, s): weak directions go to the skeleton; 2nd try: all"
+  is: "pivots below guard x max(A_RR, A_BB, s): singular directions below 2 guard x max go to the skeleton"
   doc: [sec:guard, eq:guard, eq:guardbound]
   src: [src/pivot.cpp#factor_redundant, src/pivot.cpp#move_weak, src/context.hpp#guard]
   uses: [rss.extend, dense.svd, h2.scale]
