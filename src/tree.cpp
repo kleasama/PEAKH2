@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <numeric>
 #include <stdexcept>
 
 #include "threads.hpp"
@@ -29,52 +28,77 @@ bool admissible(const Box3& a, const Box3& b, double eta) {
 }
 int level_of(int node) { return std::bit_width(unsigned(node)) - 1; }
 
+namespace {
+// 1 DoF.  The sort moves the points with the numbers, so it reads the memory in order.
+struct Dof {
+  double x[3];
+  int id;
+};
+Box3 bounding_box(const Dof* p, int n) {
+  Box3 b{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}};
+  for (int k = 0; k < n; k++)
+    for (int c = 0; c < 3; c++) {
+      b.lo[c] = std::min(b.lo[c], p[k].x[c]);
+      b.hi[c] = std::max(b.hi[c], p[k].x[c]);
+    }
+  return b;
+}
+int longest_side(const Box3& b) {
+  int ax = 0;
+  for (int c = 1; c < 3; c++)
+    if (b.hi[c] - b.lo[c] > b.hi[ax] - b.lo[ax]) ax = c;
+  return ax;
+}
+// Cut of n sorted DoFs at the largest gap above `least` in the middle 25 %, else at the median.  Each side keeps
+// `need` DoFs, 1 for each leaf below it.  (eq:gap)
+int gap_cut(const Dof* p, int n, int ax, double least, int need) {
+  const int from = int(std::int64_t(3) * n / 8), to = int(std::int64_t(5) * n / 8);
+  int cut = n / 2;
+  for (int k = std::max(need, from); k <= std::min(to, n - need); k++) {
+    const double gap = p[k].x[ax] - p[k - 1].x[ax];
+    if (gap > least) least = gap, cut = k;
+  }
+  return cut;
+}
+}  // namespace
+
 Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
   Tree t;
   t.n = std::int64_t(x.size() / 3);
   if (t.n < 1 || opt.nleaf < 1) throw std::invalid_argument("build_tree: empty input");
   // No leaf is empty: 2^depth <= n.
   while (((t.n - 1) >> t.depth) + 1 > opt.nleaf && (t.n >> (t.depth + 1)) > 0) t.depth++;
+  std::vector<Dof> dofs(t.n);
+  for (std::int64_t i = 0; i < t.n; i++) dofs[i] = {{x[3 * i], x[3 * i + 1], x[3 * i + 2]}, int(i)};
   t.perm.resize(t.n);
-  std::iota(t.perm.begin(), t.perm.end(), 0);
   t.beg.assign(t.nodes(), 0);
   t.end.assign(t.nodes(), 0);
   t.box.assign(t.nodes(), Box3{});
   t.end[1] = int(t.n);
   const auto split = [&](int i, int level) {
-    int* p = t.perm.data() + t.beg[i];
+    Dof* p = dofs.data() + t.beg[i];
     const int n = t.size(i);
-    Box3 b{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}};
-    for (int k = 0; k < n; k++)
-      for (int c = 0; c < 3; c++) {
-        b.lo[c] = std::min(b.lo[c], x[3 * std::size_t(p[k]) + c]);
-        b.hi[c] = std::max(b.hi[c], x[3 * std::size_t(p[k]) + c]);
-      }
+    const Box3 b = bounding_box(p, n);
+    const int ax = longest_side(b);
     t.box[i] = b;
-    int ax = 0;
-    for (int c = 1; c < 3; c++)
-      if (b.hi[c] - b.lo[c] > b.hi[ax] - b.lo[ax]) ax = c;
     // Strict total order (coordinate, DoF number): the tree is unique.
-    const auto less = [&](int u, int v) {
-      const double a = x[3 * std::size_t(u) + ax], c = x[3 * std::size_t(v) + ax];
-      return a < c || (a == c && u < v);
+    const auto less = [ax](const Dof& u, const Dof& v) {
+      return u.x[ax] < v.x[ax] || (u.x[ax] == v.x[ax] && u.id < v.id);
     };
-    const bool leaf = level == t.depth;
-    int m = n / 2;
-    if (leaf || opt.gap > 0) std::sort(p, p + n, less);
-    else std::nth_element(p, p + m, p + n, less);
-    if (leaf) return;
+    if (level == t.depth) {
+      std::sort(p, p + n, less);
+      for (int k = 0; k < n; k++) t.perm[t.beg[i] + k] = p[k].id;
+      return;
+    }
+    int cut = n / 2;
     if (opt.gap > 0) {
-      const int need = 1 << (t.depth - level - 1);  // 1 DoF for each leaf below a child
-      double g = opt.gap * (b.hi[ax] - b.lo[ax]);
-      const int from = int(std::int64_t(3) * n / 8), to = int(std::int64_t(5) * n / 8);
-      for (int k = std::max(need, from); k <= std::min(to, n - need); k++) {
-        const double d = x[3 * std::size_t(p[k]) + ax] - x[3 * std::size_t(p[k - 1]) + ax];
-        if (d > g) g = d, m = k;
-      }
+      std::sort(p, p + n, less);
+      cut = gap_cut(p, n, ax, opt.gap * (b.hi[ax] - b.lo[ax]), 1 << (t.depth - level - 1));
+    } else {
+      std::nth_element(p, p + cut, p + n, less);
     }
     t.beg[2 * i] = t.beg[i];
-    t.end[2 * i] = t.beg[2 * i + 1] = t.beg[i] + m;
+    t.end[2 * i] = t.beg[2 * i + 1] = t.beg[i] + cut;
     t.end[2 * i + 1] = t.end[i];
   };
   for (int l = 0; l <= t.depth; l++) pfor(t.count(l), [&](std::int64_t i) { split(t.first(l) + int(i), l); });

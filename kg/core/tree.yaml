@@ -7,7 +7,7 @@
 - id: tree.gap
   is: optional cut at a coordinate gap in the middle 25 % (multi-sheet bodies)
   doc: [eq:gap]
-  src: [src/tree.cpp#gap, src/tree.hpp#TreeOptions]
+  src: [src/tree.cpp#gap_cut, src/tree.hpp#TreeOptions]
   uses: [tree.cluster]
   tests: [test.tree]
 - id: tree.admissible
