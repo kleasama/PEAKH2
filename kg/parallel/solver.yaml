@@ -6,7 +6,7 @@
   uses: [h2.recompress, h2.near, rss.factor, rss.solve, solver.vector, par.errors]
   tests: [test.accuracy, test.solver]
 - id: solver.vector
-  is: local vector rows = contiguous tree positions, checked; scatter and gather change to DoF order
+  is: "local vector rows = contiguous tree positions, checked; scatter: from DoF order, gather: back"
   doc: [sec:use, tab:errors]
   src: [src/solver.cpp#Solver::check, src/solver.cpp#Solver::scatter, src/solver.cpp#Solver::gather,
         src/context.cpp#Context::local_range]

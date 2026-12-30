@@ -43,7 +43,7 @@ class PointKernel : public Kernel {
 };
 
 struct Mesh {
-  std::vector<double> v;  // 3 x vertices
+  std::vector<double> v;  // 3 x vertices, in m; neighbour triangles share them
   std::vector<int> t;     // 3 x triangles, outward normal by the right-hand rule
 };
 Mesh icosphere(int divisions, std::array<double, 3> semi_axes);  // 20 divisions^2 triangles

@@ -54,7 +54,8 @@
 - id: test.point_kernel
   is: "point kernels: weights, normals, finite differences, potentials of a sphere"
   doc: [tab:tests]
-  src: [tests/test_kernel.cpp#second_kind_entries_against_finite_differences,
+  src: [tests/test_kernel.cpp#point_weights_integrate_polynomials,
+        tests/test_kernel.cpp#second_kind_entries_against_finite_differences,
         tests/test_kernel.cpp#row_sums_against_the_potentials_of_a_sphere,
         tests/test_kernel.cpp#normals_point_out_of_the_body]
   uses: [test.harness]
