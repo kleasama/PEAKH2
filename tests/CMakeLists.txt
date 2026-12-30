@@ -80,7 +80,7 @@ if(PEAKH2_BENCH)
   ph2_bench_error(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
   ph2_bench_error(ph2_run.not_a_number "alpha 0,5: not a number" $<TARGET_FILE:ph2_run> alpha 0,5)
   ph2_bench_error(ph2_run.fault "error on another process" $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
-  foreach(c wrong_values)
+  foreach(c wrong_values every_option same_hash)
     add_test(NAME ph2_run.${c} COMMAND sh ${PROJECT_SOURCE_DIR}/bench/check.sh ${c} $<TARGET_FILE:ph2_run>
              ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG})
     set_tests_properties(ph2_run.${c} PROPERTIES PROCESSORS 4 TIMEOUT 60 ENVIRONMENT

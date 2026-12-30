@@ -36,7 +36,7 @@ mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4     # 2 s
 mpirun -n 4 build/release/ph2_run case rwg n 5 k 3 alpha 0.5 dense 1     # CFIE sphere, N = 750, error against dense LU: 3 s
 ```
 
-`build/release/ph2_run help` prints all options with their defaults.
+`build/release/ph2_run help` prints all options with their defaults and the meaning of each output key.
 
 | option | default | meaning |
 |---|---|---|
@@ -47,25 +47,14 @@ mpirun -n 4 build/release/ph2_run case rwg n 5 k 3 alpha 0.5 dense 1     # CFIE 
 | `nrhs` | 1 | right-hand sides |
 | `dense` | 0 | 1: also the error against dense LU |
 
-The options of the solver (`eps`, `eta`, ...) are those of `ph2::Options` (handbook, section "Options").
-
-Output: 1 JSON line for each run.
+The options of the solver (`eps`, `eta`, ...) are those of `ph2::Options` (handbook, section "Options"). Output: 1 JSON line for each run.
 
 | key | meaning |
 |---|---|
-| `N`, `P`, `t` | unknowns, processes, threads |
 | `t_build`, `t_factor`, `t_solve` | wall time (s) |
 | `residual` | relative residual on 200 rows; about `eps` |
-| `error` | error against dense LU; -1: not computed (`dense 0`) |
-| `n_root`, `kmax` | size of the dense root, largest skeleton |
-| `min_pivot`, `root_pivot`, `guarded` | smallest pivot ratio of the boxes, of the root; boxes with a weak pivot |
-| `resampled` | failed ID tests: rows and columns of a box count apart, each repetition counts |
 | `MB_factor` | factors, sum over the processes |
-| `MB_peak_max` | largest matrix data of 1 process |
-| `MB_rss_max`, `MB_rss_factor` | memory of the largest process: peak, after the LU |
-| `MB_msg_*`, `msgs_factor` | data sent; messages of the LU |
-| `symbolic` ... `recomp` | time of the build phases (s) |
-| `gram` ... `rootlu` | time of the LU phases (s) |
+| `MB_rss_max` | memory of the largest process |
 
 `python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table from these lines.
 `make bench` runs P = 1, 2, 4 and the replay model (`ph2_replay`).

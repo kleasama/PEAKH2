@@ -1,12 +1,16 @@
-// Benchmark driver: build, factor, solve 1 case; process 0 prints 1 JSON line ("ph2_run help": options).
+// Benchmark driver: build, factor, solve 1 case; process 0 prints 1 JSON line ("ph2_run help": options and keys).
 #include <omp.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "args.hpp"
@@ -25,33 +29,6 @@ const std::vector<args::Option> kOptions = {
     {"nrhs", "1", "right-hand sides"},
     {"dense", "0", "1: also the error against dense LU on process 0"},
 };
-
-// Relative error of x (process 0) against dense LU with all threads.
-double dense_error(const Kernel& a, const Mat& b, Mat x) {
-  std::vector<int> all(a.size()), piv;
-  for (int i = 0; i < a.size(); i++) all[i] = i;
-  Mat f(a.size(), a.size()), d = b;
-  a.block(all, all, f);
-  set_blas_threads(omp_get_max_threads());
-  lu(f, piv);
-  lu_solve(f, piv, d);
-  set_blas_threads(1);
-  for (std::int64_t i = 0; i < d.size(); i++) x.data()[i] -= d.data()[i];
-  return x.norm() / d.norm();
-}
-
-// Memory of this process in the view of the system (bytes): VmRSS now, VmHWM largest; 0 if not Linux.
-double process_memory(const std::string& key) {
-  std::ifstream f("/proc/self/status");
-  for (std::string w; f >> w;)
-    if (double kib; w == key + ":" && f >> kib) return kib * 1024;
-  return 0;
-}
-
-double now() {
-  MPI_Barrier(MPI_COMM_WORLD);
-  return MPI_Wtime();
-}
 
 struct Input {
   bench::Problem problem;
@@ -72,110 +49,201 @@ Input read(int argc, char** argv) {
   in.kernel = bench::make_kernel(in.problem);
   return in;
 }
-}  // namespace
 
-int main(int argc, char** argv) {
-  int level, rank, procs;
-  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-  MPI_Comm_size(MPI_COMM_WORLD, &procs);
-  if (argc > 1 && std::string(argv[1]) == "help") {
-    if (rank == 0) args::print_options(kOptions);
-    MPI_Finalize();
-    return 0;
+// Values of 1 run on this process.
+struct Run {
+  int n = 0, procs = 1, kmax = 0;
+  double t_build = 0, t_factor = 0, t_solve = 0;
+  double residual = 0, error = -1;
+  double rss = 0, rss_after_lu = 0;  // bytes
+  Stats st;
+  std::uint64_t x_hash = 0;
+};
+
+// Key of the JSON line.  A number is the largest value or the sum over the processes.
+struct Output {
+  const char* name;
+  std::variant<double, std::string> value;
+  const char* form;
+  const char* text;
+  MPI_Op op = MPI_MAX;
+};
+
+std::vector<Output> outputs(const Input& in, const Run& r) {
+  const Stats& q = r.st;
+  char hash[17];
+  std::snprintf(hash, sizeof hash, "%016llx", static_cast<unsigned long long>(r.x_hash));
+  constexpr double MB = 1e6;
+  return {
+      {"case", in.problem.name, "\"%s\"", "name of the problem"},
+      {"N", double(r.n), "%.0f", "unknowns"},
+      {"k", in.problem.k, "%g", "wave number (1/m)"},
+      {"eps", in.options.eps, "%g", "tolerance"},
+      {"eta", in.options.eta, "%g", "admissibility"},
+      {"P", double(r.procs), "%.0f", "processes"},
+      {"t", double(omp_get_max_threads()), "%.0f", "threads of 1 process"},
+      {"t_build", r.t_build, "%.3f", "time of the build: tree, H2-matrix, recompression (s)"},
+      {"t_factor", r.t_factor, "%.3f", "time of the LU (s)"},
+      {"t_solve", r.t_solve, "%.4f", "time of 1 solve with nrhs columns (s)"},
+      {"residual", r.residual, "%.3e", "relative residual on 200 rows of A"},
+      {"error", r.error, "%.3e", "relative error of x against dense LU; -1: not computed (dense 0)"},
+      {"x_hash", std::string(hash), "\"%s\"", "hash of the bits of x: equal for each P and t on 1 CPU type"},
+      {"n_root", double(q.root_size), "%.0f", "size of the dense root matrix"},
+      {"kmax", double(r.kmax), "%.0f", "largest skeleton of a box"},
+      {"guarded", double(q.guarded), "%.0f", "boxes with weak pivots; these directions go to the skeleton"},
+      {"min_pivot", q.min_pivot, "%.1e", "smallest pivot ratio of the boxes"},
+      {"root_pivot", q.root_pivot, "%.1e", "smallest pivot ratio of the root"},
+      {"resampled", double(q.resampled), "%.0f", "failed tests of an ID; rows and columns count apart"},
+      {"MB_h2", q.b_h2 / MB, "%.1f", "H2-matrix, all processes", MPI_SUM},
+      {"MB_factor", q.b_factor / MB, "%.1f", "factors, all processes", MPI_SUM},
+      {"MB_peak_sum", q.b_peak / MB, "%.1f", "largest matrix data of each process, sum", MPI_SUM},
+      {"MB_peak_max", q.b_peak / MB, "%.1f", "largest matrix data of 1 process"},
+      {"MB_rss_max", r.rss / MB, "%.1f", "largest memory of 1 process in the view of the system"},
+      {"MB_rss_factor", r.rss_after_lu / MB, "%.1f", "the same memory after the LU"},
+      {"entries", double(q.entries), "%.3e", "evaluated matrix entries", MPI_SUM},
+      {"MB_msg_build", q.c_build.bytes / MB, "%.2f", "messages of the build", MPI_SUM},
+      {"MB_msg_factor", q.c_factor.bytes / MB, "%.2f", "messages of the LU", MPI_SUM},
+      {"MB_msg_solve", q.c_solve.bytes / MB, "%.3f", "messages of the solve", MPI_SUM},
+      {"msgs_factor", double(q.c_factor.messages), "%.0f", "number of messages of the LU", MPI_SUM},
+      {"s_comm_factor", q.c_factor.seconds, "%.3f", "time of the LU in messages, with the wait (s)"},
+      {"updates", double(q.updates), "%.0f", "Schur updates", MPI_SUM},
+      {"skipped", double(q.skipped), "%.0f", "Schur updates below the limit of the option screen", MPI_SUM},
+      {"symbolic", q.t_symbolic, "%.3f", "build: tree, lists, owner map (s)"},
+      {"sample", q.t_sample, "%.3f", "build: far-field samples (s)"},
+      {"id", q.t_id, "%.3f", "build: interpolative decompositions (s)"},
+      {"coup", q.t_coup, "%.3f", "build: coupling blocks (s)"},
+      {"near", q.t_near, "%.3f", "build: near blocks (s)"},
+      {"recomp", q.t_recomp, "%.3f", "build: recompression (s)"},
+      {"gram", q.t_gram, "%.3f", "LU: Grams of the fill, step K0 (s)"},
+      {"pivot", q.t_pivot, "%.3f", "LU: basis change and pivot block, step K1 (s)"},
+      {"panel", q.t_panel, "%.3f", "LU: panels, step K2 (s)"},
+      {"update", q.t_update, "%.3f", "LU: Schur updates, step K3 (s)"},
+      {"level", q.t_level, "%.3f", "LU: level changes (s)"},
+      {"rootlu", q.t_root, "%.4f", "LU: dense root (s)"},
+  };
+}
+
+void help() {
+  std::printf("ph2_run: build, factor and solve 1 case; 1 JSON line for each run\n");
+  args::print_options(kOptions);
+  std::printf("keys of the JSON line:\n");
+  for (const Output& o : outputs({}, {})) std::printf("  %-14s %s\n", o.name, o.text);
+}
+
+void print_line(std::vector<Output> out, int rank) {
+  std::string line;
+  for (Output& o : out) {
+    char s[80];
+    if (double* v = std::get_if<double>(&o.value)) {
+      MPI_Allreduce(MPI_IN_PLACE, v, 1, MPI_DOUBLE, o.op, MPI_COMM_WORLD);
+      std::snprintf(s, sizeof s, o.form, *v);
+    } else {
+      std::snprintf(s, sizeof s, o.form, std::get<std::string>(o.value).c_str());
+    }
+    line += (line.empty() ? "{\"" : ",\"") + std::string(o.name) + "\":" + s;
   }
-  Input in;
-  std::unique_ptr<Solver> solver;
-  double t0 = 0;
-  try {
-    together(MPI_COMM_WORLD, [&] { in = read(argc, argv); });
-    t0 = now();
-    solver = std::make_unique<Solver>(*in.kernel, in.options);
-  } catch (const std::exception& e) {  // on all processes
-    if (rank == 0) std::fprintf(stderr, "ph2_run: %s (ph2_run help: options)\n", e.what());
-    MPI_Finalize();
-    return 2;
-  }
-  const Kernel& a = *in.kernel;
-  Solver& s = *solver;
+  if (rank == 0) std::printf("%s}\n", line.c_str());
+}
+
+// Entries exp(0.7 i (j + 1) sqrt(-1)): no smooth function on the surface.
+Mat right_hand_sides(int n, int count) {
+  Mat b(n, count);
+  for (int j = 0; j < count; j++)
+    for (int i = 0; i < n; i++) b(i, j) = std::polar(1.0, 0.7 * i * (j + 1));
+  return b;
+}
+
+// Relative error of x (process 0) against dense LU with all threads.
+double dense_error(const Kernel& a, Mat b, Mat x) {
+  std::vector<int> all(a.size()), piv;
+  for (int i = 0; i < a.size(); i++) all[i] = i;
+  Mat f(a.size(), a.size());
+  a.block(all, all, f);
+  set_blas_threads(omp_get_max_threads());
+  lu(f, piv);
+  lu_solve(f, piv, b);
+  set_blas_threads(1);
+  for (std::int64_t i = 0; i < b.size(); i++) x.data()[i] -= b.data()[i];
+  return x.norm() / b.norm();
+}
+
+// FNV-1a over the bits of x.  0 and -0 count as equal: the sum in Solver::gather can change the sign of a zero.
+std::uint64_t hash(const Mat& x) {
+  std::uint64_t h = 0xcbf29ce484222325;
+  for (std::int64_t i = 0; i < x.size(); i++)
+    for (double v : {x.data()[i].real(), x.data()[i].imag()})
+      for (auto bits = std::bit_cast<std::array<unsigned char, 8>>(v + 0.0); unsigned char c : bits)
+        h = (h ^ c) * 0x100000001b3;
+  return h;
+}
+
+// Memory of this process in the view of the system (bytes): VmRSS now, VmHWM largest; 0 if not Linux.
+double process_memory(const std::string& key) {
+  std::ifstream f("/proc/self/status");
+  for (std::string w; f >> w;)
+    if (double kib; w == key + ":" && f >> kib) return kib * 1024;
+  return 0;
+}
+
+double now() {
+  MPI_Barrier(MPI_COMM_WORLD);
+  return MPI_Wtime();
+}
+
+// t0: time before the constructor of s.
+Run measure(Solver& s, const Input& in, double t0, int rank) {
+  Run r;
+  r.n = in.kernel->size();
+  MPI_Comm_size(MPI_COMM_WORLD, &r.procs);
   s.build();
   const double t1 = now();
   s.factor();
   const double t2 = now();
-  const double rss = process_memory("VmRSS");
-  Mat b(a.size(), in.nrhs);
-  for (int j = 0; j < b.cols(); j++)
-    for (int i = 0; i < b.rows(); i++) b(i, j) = std::polar(1.0, 0.7 * i * (j + 1));
-  const Mat bl = s.scatter(b);
+  r.t_build = t1 - t0, r.t_factor = t2 - t1;
+  r.rss_after_lu = process_memory("VmRSS");
+  const Mat b = right_hand_sides(r.n, in.nrhs), bl = s.scatter(b);
   const double t3 = now();
   const Mat xl = s.solve(bl);
-  const double t4 = now();
-  const double residual = s.sampled_residual(xl, bl, 200), high = process_memory("VmHWM");
-  double error = -1;
-  if (in.dense) {
-    Mat x = s.gather(xl);
-    if (rank == 0) error = dense_error(a, b, std::move(x));
-  }
+  r.t_solve = now() - t3;
+  r.residual = s.sampled_residual(xl, bl, 200);
+  r.rss = process_memory("VmHWM");
+  r.st = s.context().st;
+  r.kmax = *std::max_element(s.rss().kept().begin(), s.rss().kept().end());
+  // The checks below are not in the times, the memory and the counters.
+  const Mat x = s.gather(xl);
+  r.x_hash = hash(x);
+  if (in.dense && rank == 0) r.error = dense_error(*in.kernel, b, x);
+  return r;
+}
 
-  const Stats& q = s.context().st;
-  const Tree& tree = s.context().tree;
-  const auto& kept = s.rss().kept();
-  struct Out { const char* name; double value; MPI_Op op; const char* form; };
-  std::vector<Out> out = {
-      {"N", double(a.size()), MPI_MAX, "%.0f"},
-      {"k", in.problem.k, MPI_MAX, "%g"},
-      {"eps", in.options.eps, MPI_MAX, "%g"},
-      {"eta", in.options.eta, MPI_MAX, "%g"},
-      {"P", double(procs), MPI_MAX, "%.0f"},
-      {"t", double(omp_get_max_threads()), MPI_MAX, "%.0f"},
-      {"t_build", t1 - t0, MPI_MAX, "%.3f"},
-      {"t_factor", t2 - t1, MPI_MAX, "%.3f"},
-      {"t_solve", t4 - t3, MPI_MAX, "%.4f"},
-      {"residual", residual, MPI_MAX, "%.3e"},
-      {"error", error, MPI_MAX, "%.3e"},
-      {"n_root", double(q.root_size), MPI_MAX, "%.0f"},
-      {"kmax", double(*std::max_element(kept.begin(), kept.end())), MPI_MAX, "%.0f"},
-      {"added", double(q.fill_added), MPI_MAX, "%.0f"},
-      {"guarded", double(q.guarded), MPI_MAX, "%.0f"},
-      {"min_pivot", q.min_pivot, MPI_MAX, "%.1e"},
-      {"root_pivot", q.root_pivot, MPI_MAX, "%.1e"},
-      {"resampled", double(q.resampled), MPI_MAX, "%.0f"},
-      {"depth", double(tree.depth), MPI_MAX, "%.0f"},
-      {"top", double(s.context().lists.top), MPI_MAX, "%.0f"},
-      {"MB_h2", q.b_h2 / 1e6, MPI_SUM, "%.1f"},
-      {"MB_factor", q.b_factor / 1e6, MPI_SUM, "%.1f"},
-      {"MB_peak_sum", q.b_peak / 1e6, MPI_SUM, "%.1f"},
-      {"MB_peak_max", q.b_peak / 1e6, MPI_MAX, "%.1f"},
-      {"MB_rss_max", high / 1e6, MPI_MAX, "%.1f"},
-      {"MB_rss_factor", rss / 1e6, MPI_MAX, "%.1f"},
-      {"entries", double(q.entries), MPI_SUM, "%.3e"},
-      {"MB_msg_build", q.c_build.bytes / 1e6, MPI_SUM, "%.2f"},
-      {"MB_msg_factor", q.c_factor.bytes / 1e6, MPI_SUM, "%.2f"},
-      {"MB_msg_solve", q.c_solve.bytes / 1e6, MPI_SUM, "%.3f"},
-      {"msgs_factor", double(q.c_factor.messages), MPI_SUM, "%.0f"},
-      {"s_comm_build", q.c_build.seconds, MPI_MAX, "%.3f"},
-      {"s_comm_factor", q.c_factor.seconds, MPI_MAX, "%.3f"},
-      {"updates", double(q.updates), MPI_SUM, "%.0f"},
-      {"skipped", double(q.skipped), MPI_SUM, "%.0f"},
-      {"symbolic", q.t_symbolic, MPI_MAX, "%.3f"},
-      {"sample", q.t_sample, MPI_MAX, "%.3f"},
-      {"id", q.t_id, MPI_MAX, "%.3f"},
-      {"coup", q.t_coup, MPI_MAX, "%.3f"},
-      {"near", q.t_near, MPI_MAX, "%.3f"},
-      {"recomp", q.t_recomp, MPI_MAX, "%.3f"},
-      {"gram", q.t_gram, MPI_MAX, "%.3f"},
-      {"pivot", q.t_pivot, MPI_MAX, "%.3f"},
-      {"panel", q.t_panel, MPI_MAX, "%.3f"},
-      {"update", q.t_update, MPI_MAX, "%.3f"},
-      {"level", q.t_level, MPI_MAX, "%.3f"},
-      {"rootlu", q.t_root, MPI_MAX, "%.4f"},
-  };
-  for (Out& e : out) MPI_Allreduce(MPI_IN_PLACE, &e.value, 1, MPI_DOUBLE, e.op, MPI_COMM_WORLD);
-  if (rank == 0) {
-    std::printf("{\"case\":\"%s\"", in.problem.name.c_str());
-    for (const Out& e : out) std::printf(",\"%s\":", e.name), std::printf(e.form, e.value);
-    std::printf("}\n");
+// Exit code of the program.
+int run(int argc, char** argv) {
+  int rank;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  if (argc > 1 && std::string(argv[1]) == "help") {
+    if (rank == 0) help();
+    return 0;
   }
-  solver.reset();  // before MPI_Finalize
+  Input in;
+  std::unique_ptr<Solver> s;
+  double t0 = 0;
+  try {
+    together(MPI_COMM_WORLD, [&] { in = read(argc, argv); });
+    t0 = now();
+    s = std::make_unique<Solver>(*in.kernel, in.options);
+  } catch (const std::exception& e) {  // on all processes
+    if (rank == 0) std::fprintf(stderr, "ph2_run: %s (ph2_run help: options and keys)\n", e.what());
+    return 2;
+  }
+  print_line(outputs(in, measure(*s, in, t0, rank)), rank);
+  return 0;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  int level;
+  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
+  const int code = run(argc, argv);  // the solver ends before MPI_Finalize
   MPI_Finalize();
+  return code;
 }
