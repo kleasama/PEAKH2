@@ -18,10 +18,21 @@ namespace {
 void check(int st) {
   if (st != PEAKMOM_OK) throw std::runtime_error("peakmom: status " + std::to_string(st));
 }
-struct Use {  // of a triangle: position in the DoF list, local index, sign
+struct Use {  // of a triangle by a DoF: position in the DoF list, local function, sign
   int pos, loc;
   double sign;
 };
+using Uses = std::vector<std::pair<int, std::vector<Use>>>;  // by triangle number
+// Each triangle 1 time: its integrals serve all its DoFs in the list.
+Uses triangle_uses(const std::vector<int>& half, const std::vector<int>& dofs) {
+  std::map<int, std::vector<Use>> u;
+  for (int pos = 0; pos < int(dofs.size()); pos++)
+    for (int side : {0, 1}) {
+      const int h = half[2 * std::size_t(dofs[pos]) + side];
+      u[h / 3].push_back({pos, h % 3, side ? -1.0 : 1.0});
+    }
+  return Uses(u.begin(), u.end());
+}
 }  // namespace
 
 RwgKernel::RwgKernel(Mesh m, cplx k, double alpha, int order)
@@ -74,9 +85,9 @@ RwgKernel::Pair RwgKernel::pair(int t, int s) const {
   Pair zl = {}, znk = {}, z;
   double i4[9] = {};
   check(peakmom_eval_tested_pair(corners(t).data(), corners(s).data(), k_.real(), k_.imag(), PEAKMOM_RWG,
-                                 PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops, order_,
-                                 l ? zl.data() : nullptr, nullptr, nullptr, nk ? znk.data() : nullptr, nullptr,
-                                 nk ? i4 : nullptr));
+                                 PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops,
+                                 order_, l ? zl.data() : nullptr, nullptr, nullptr, nk ? znk.data() : nullptr,
+                                 nullptr, nk ? i4 : nullptr));
   for (int e = 0; e < 9; e++) z[e] = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
   return z;
 }
@@ -125,53 +136,40 @@ void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols
   fill(rows, cols, out, nullptr);
 }
 
+// A pair that far_lanes leaves.  The memory has only pairs with a common vertex: the others are cheap.  (alg:nearpairs)
+RwgKernel::Pair RwgKernel::near_pair(int t, int s, const Memory* memory) const {
+  if (!common_vertex(t, s)) return pair(t, s);
+  if (alpha_ == 1 && t > s) {  // z^L(t, s) = z^L(s, t)^T: 1 call for both
+    const Pair p = near_pair(s, t, memory);
+    return {p[0], p[3], p[6], p[1], p[4], p[7], p[2], p[5], p[8]};
+  }
+  return memory ? memory->pair(t, s) : pair(t, s);
+}
+
+// kLanes source triangles at a time: far pairs together, 1 PEAKMOM call for each other pair.  (alg:farpairs)
 void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const {
-  using Uses = std::vector<std::pair<int, std::vector<Use>>>;  // by triangle number
-  const auto uses = [&](const std::vector<int>& d) {
-    std::map<int, std::vector<Use>> u;
-    for (std::size_t p = 0; p < d.size(); p++)
-      for (int s = 0; s < 2; s++) {
-        const int h = half_[2 * std::size_t(d[p]) + s];
-        u[h / 3].push_back({int(p), h % 3, s ? -1.0 : 1.0});
-      }
-    return Uses(u.begin(), u.end());
-  };
-  const Uses ur = uses(rows), uc = uses(cols);
+  const Uses ur = triangle_uses(half_, rows), uc = triangle_uses(half_, cols);
   const int nr = int(ur.size()), nc = int(uc.size());
+  const auto geometry = [&](int t) { return test_tri(corners(t).data()); };
+  std::vector<TestTri> test;
+  for (const auto& u : ur) test.push_back(geometry(u.first));
+  const bool simd = order_ == 0 && k_.imag() == 0 && k_.real() > 1e-150;  // 1 / k^2 must be finite
+  std::vector<Pair> z(kLanes * std::size_t(nr));  // [kLanes r + i]: test triangle r, lane i
   for (int j = 0; j < out.cols(); j++) std::fill_n(out.col(j), out.rows(), cplx(0));
-  const auto tri = [&](int t) { return test_tri(corners(t).data()); };
-  const bool use_far = order_ == 0 && k_.imag() == 0 && k_.real() > 1e-150;  // 1 / k^2 must be finite
-  std::vector<TestTri> tr;
-  for (const auto& u : ur) tr.push_back(tri(u.first));
-  std::vector<Pair> z(kLanes * std::size_t(nr));
-  // kLanes source triangles at a time: far pairs together, 1 PEAKMOM call for each other pair.  (alg:farpairs)
-  for (int c0 = 0; c0 < nc; c0 += kLanes) {
-    const int n = std::min(kLanes, nc - c0);
-    SourceTris src;
-    for (int i = 0; i < kLanes; i++) set_lane(src, i, tri(uc[c0 + std::min(i, n - 1)].first));
+  for (int first = 0; first < nc; first += kLanes) {
+    const int n = std::min(kLanes, nc - first);
+    SourceTris src;  // the last triangle fills the free lanes
+    for (int i = 0; i < kLanes; i++) set_lane(src, i, geometry(uc[first + std::min(i, n - 1)].first));
     for (int r = 0; r < nr; r++) {
       Pair* zr = &z[kLanes * std::size_t(r)];
-      const auto points = use_far ? far_rule(tr[r], src, k_.real()) : std::array<int, kLanes>{};
-      for (int q : {7, 12, 16}) {
-        if (std::count(points.begin(), points.begin() + n, q) == 0) continue;
-        FarBlock f;
-        far_pairs(tr[r], src, k_.real(), alpha_, q, f);
-        for (int i = 0; i < n; i++)
-          if (points[i] == q)
-            for (int e = 0; e < 9; e++) zr[i][e] = {f.re[e][i], f.im[e][i]};
-      }
-      for (int i = 0; i < n; i++) {
-        if (points[i]) continue;
-        const int t = ur[r].first, s = uc[c0 + i].first;
-        const bool touch = common_vertex(t, s), swap = touch && alpha_ == 1 && t > s;  // z^L(t, s) = z^L(s, t)^T
-        const Pair p = touch && memory ? memory->pair(swap ? s : t, swap ? t : s) : pair(swap ? s : t, swap ? t : s);
-        for (int e = 0; e < 9; e++) zr[i][swap ? e / 3 + 3 * (e % 3) : e] = p[e];
-      }
+      const auto done = simd ? far_lanes(test[r], src, n, k_.real(), alpha_, zr) : std::array<bool, kLanes>{};
+      for (int i = 0; i < n; i++)
+        if (!done[i]) zr[i] = near_pair(ur[r].first, uc[first + i].first, memory);
     }
     // Signed scatter, source triangle first: the order of the 4 terms of an entry does not depend on the block.
     for (int i = 0; i < n; i++)
       for (int r = 0; r < nr; r++)
-        for (const Use& b : uc[c0 + i].second)
+        for (const Use& b : uc[first + i].second)
           for (const Use& a : ur[r].second)
             out(a.pos, b.pos) += a.sign * b.sign * z[kLanes * std::size_t(r) + i][a.loc + 3 * b.loc];
   }
