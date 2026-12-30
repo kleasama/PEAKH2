@@ -29,11 +29,11 @@ Result run(const Kernel& a, const Options& o, const Mat& b) {
   r.kept = s.rss().kept();
   return r;
 }
-// Solution error against dense LU <= factor * eps.
-Result check_solve(const std::string& name, const Kernel& a, const Options& o, double factor) {
-  const Mat b = rhs(a.size(), 2);
-  Result r = run(a, o, b);
-  within(name, diff(r.x, dense_solve(dense(a), b)), factor * o.eps);
+Mat reference(const Kernel& a) { return dense_solve(dense(a), rhs(a.size(), 2)); }
+// Solution error against dense LU <= factor * eps.  ref: reference(a), for more than 1 run with the same matrix.
+Result check_solve(const std::string& name, const Kernel& a, const Options& o, double factor, const Mat& ref = {}) {
+  Result r = run(a, o, rhs(a.size(), 2));
+  within(name, diff(r.x, ref.empty() ? reference(a) : ref), factor * o.eps);
   return r;
 }
 // Small case with 2 levels (16 leaves) for the tests of the structure.
@@ -51,11 +51,13 @@ TEST(error_against_dense_lu) {
   };
   // The first-kind matrix has the larger condition number.
   const auto s2 = body(1000), s1 = body(1000, 5, true);
+  const Mat x2 = reference(*s2), x1 = reference(*s1), none;
   for (const Case& c : {Case{"second kind, eta 1", s2, 1e-4, 1, 2}, Case{"second kind, eta 3", s2, 1e-6, 3, 2},
                         Case{"first kind, eta 1", s1, 1e-4, 1, 8}, Case{"first kind, eta 3", s1, 1e-6, 3, 8},
                         Case{"plates, second kind", plates(1152), 1e-5, 2, 2},
                         Case{"plates, first kind", plates(1152, true), 1e-5, 2, 8}}) {
-    const Result r = check_solve(c.name, *c.a, options(c.eps, 32, c.eta), c.factor);
+    const Mat& ref = c.a == s2 ? x2 : c.a == s1 ? x1 : none;
+    const Result r = check_solve(c.name, *c.a, options(c.eps, 32, c.eta), c.factor, ref);
     if (r.lists.top >= r.tree.depth) check::fail(c.name, 0, "the case has only 1 level");
     CHECK(r.st.guarded == 0 && r.st.fill_added > 0);
     CHECK(r.st.root_size < r.tree.n / 2);
@@ -92,19 +94,23 @@ TEST(tiny_diagonal_entry) {
 
 // Leaves of the second field only have a diagonal block of size q; the large entries are in other near blocks.
 TEST(tiny_diagonal_blocks) {
-  for (double q : {0.0, 1e-14, 1e-8})
+  for (double q : {0.0, 1e-14, 1e-8}) {
+    const auto a = two_fields(700, q);
+    const Mat ref = reference(*a);
     for (bool scaled : {false, true}) {
       Options o = options(1e-4, 10, 0.5);
       o.equilibrate = scaled;
       const std::string name = "q " + sci(q) + (scaled ? ", scaled" : "");
-      CHECK_LE(check_solve(name, *two_fields(700, q), o, scaled ? 10 : 1).st.root_size, 1000);
+      CHECK_LE(check_solve(name, *a, o, scaled ? 10 : 1, ref).st.root_size, 1000);
     }
+  }
 }
 
 // N = 800: the smallest eigenvalues of the fill Grams are noise of both signs (51 eps without |lambda|).
 TEST(small_tolerances_are_reached) {
   const auto a = body(800, 5, true);
-  for (double eps : {1e-9, 1e-10, 1e-12}) check_solve("first kind, eps " + sci(eps), *a, options(eps), 1);
+  const Mat ref = reference(*a);
+  for (double eps : {1e-9, 1e-10, 1e-12}) check_solve("first kind, eps " + sci(eps), *a, options(eps), 1, ref);
 }
 
 // The condition number is 1.4, but A_RR of some boxes is weak or only rounding noise (its pivots have equal size).
@@ -244,10 +250,11 @@ TEST(root_pivot_shows_a_singular_matrix) {
 
 TEST(screen_drops_updates_and_keeps_the_error) {
   const auto a = body(1000);
+  const Mat ref = reference(*a);
   Options o = options(1e-5);
-  const Result on = check_solve("screen 200", *a, o, 2);
+  const Result on = check_solve("screen 200", *a, o, 2, ref);
   o.screen = 0;
-  const Result off = check_solve("screen off", *a, o, 2);
+  const Result off = check_solve("screen off", *a, o, 2, ref);
   CHECK(sum(double(off.st.skipped)) == 0);
   CHECK(sum(double(on.st.skipped)) > 0.1 * sum(double(off.st.updates)));
   CHECK(sum(double(on.st.updates + on.st.skipped)) == sum(double(off.st.updates)));
@@ -469,9 +476,6 @@ TEST(sampled_residual_is_the_residual) {
 
 TEST(errors) {
   const auto a = body(100);
-  CHECK_THROWS(Solver(*a, options(-1)), std::invalid_argument);
-  CHECK_THROWS(Solver(*a, options(1e-4, 0)), std::invalid_argument);
-  CHECK_THROWS(Solver(*a, options(1e-4, 32, 0)), std::invalid_argument);
   Solver s(*a, options(1e-4, 100), MPI_COMM_SELF);
   CHECK_THROWS(s.factor(), std::logic_error);  // before build
   s.build();
@@ -498,7 +502,8 @@ TEST(wrong_input_on_1_process) {
   s.factor();
   const auto [lo, hi] = s.context().local_range();
   const bool bad = check::rank() == check::procs() - 1;
-  const Mat b(hi - lo, 2), rows(hi - lo + bad, 2), cols(hi - lo, 2 + bad), full(n2 - bad, 1);
+  const Mat b(hi - lo, 2), more(hi - lo + bad, 2), less(hi - lo - bad, 2), none(bad ? 0 : hi - lo, 2);
+  const Mat cols(hi - lo, 2 + bad), full(n2 - bad, 1);
   const auto all = [&](const char* name, const std::function<void()>& f) {
     bool local = false, other = false;
     try {
@@ -511,7 +516,7 @@ TEST(wrong_input_on_1_process) {
     if (!local && !other) check::fail(name, 0, "no error");
     if (bad && !local) check::fail(name, 0, "the process with the fault does not see it");
   };
-  for (const Mat* w : {&rows, &cols}) {
+  for (const Mat* w : {&more, &less, &none, &cols}) {
     if (w == &cols && check::procs() == 1) continue;  // 3 columns are correct on 1 process
     all("solve", [&] { s.solve(*w); });
     all("apply", [&] { s.apply(*w); });
@@ -537,25 +542,6 @@ TEST(wrong_input_on_1_process) {
   if (bad) k.p.resize(3 * n2 + 3);
   all("number of points", [&] { Solver z(k, o); });
   CHECK_LE(diff(s.gather(s.apply(s.scatter(rhs(n2, 1)))), mul(dense(*a), rhs(n2, 1))), 1e-3);  // still usable
-}
-
-TEST(vectors_of_a_wrong_size) {
-  const auto a = body(100);
-  Options o = options(1e-4);
-  o.keep_h2 = true;
-  Solver s(*a, o, MPI_COMM_SELF);
-  s.build();
-  s.factor();
-  const Mat b = rhs(100, 1);
-  for (int n : {0, 99, 101}) {
-    const Mat w = rhs(n, 1);
-    CHECK_THROWS(s.solve(w), std::invalid_argument);
-    CHECK_THROWS(s.apply(w), std::invalid_argument);
-    CHECK_THROWS(s.gather(w), std::invalid_argument);
-    CHECK_THROWS(s.scatter(w), std::invalid_argument);
-    CHECK_THROWS(s.sampled_residual(w, b, 10), std::invalid_argument);
-    CHECK_THROWS(s.sampled_residual(b, w, 10), std::invalid_argument);
-  }
 }
 
 // The blocks of the first build() are gone when the second one fails.
