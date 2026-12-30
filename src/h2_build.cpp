@@ -167,6 +167,7 @@ struct IdSide {
   std::uint64_t tile(int i) const { return key(side == kRow ? Kind::WorkU : Kind::WorkV, x, i); }
 };
 
+std::uint64_t skeleton_key(int x, Side s) { return key(s == kRow ? Kind::SkelU : Kind::SkelV, x); }
 // Message: the skeletons of the children of all boxes of a level, for the group of the parent.
 BlockMap child_skeletons(Context& c, const H2& h, int level) {
   Exchange ex(c.comm);
@@ -174,7 +175,7 @@ BlockMap child_skeletons(Context& c, const H2& h, int level) {
   for (int x : c.groups(level)) {
     const auto [first, last] = c.owner.group(x);
     for (int ch : {2 * x, 2 * x + 1}) {
-      const auto u = key(Kind::SkelU, ch), v = key(Kind::SkelV, ch);
+      const auto u = skeleton_key(ch, kRow), v = skeleton_key(ch, kCol);
       if (c.mine(ch)) own[u] = pack_ints(h.su[ch]), own[v] = pack_ints(h.sv[ch]);
       for (int p = first; p <= last; p++) ex.add(u, c.owner.home(ch), p), ex.add(v, c.owner.home(ch), p);
     }
@@ -187,7 +188,7 @@ std::vector<int> candidates(const Context& c, const BlockMap& skeletons, int x, 
   if (level_of(x) == c.tree.depth) return dofs(c.tree, x);
   std::vector<int> v;
   for (int ch : {2 * x, 2 * x + 1})
-    for (int j : unpack_ints(at(skeletons, key(side == kRow ? Kind::SkelU : Kind::SkelV, ch)))) v.push_back(j);
+    for (int j : unpack_ints(at(skeletons, skeleton_key(ch, side)))) v.push_back(j);
   return v;
 }
 // The sides of all boxes of a level, before the first sample.
@@ -324,31 +325,23 @@ void nested_bases(Context& c, H2& h) {
 // Coupling blocks A(row skeleton of x, column skeleton of y): only skeleton lists travel.  (eq:coupling)
 void couplings(Context& c, H2& h) {
   const Timer timer{c.st.t_coup};
-  const Owner& o = c.owner;
   Exchange ex(c.comm);
   BlockMap own, skel;
   std::vector<BlockTask> tasks;
   for (int l = c.lists.top; l <= c.tree.depth; l++) {
+    add_to_owners(c, l, ex, skeleton_key);
     for (int x : c.homes(l)) {
-      own[key(Kind::SkelU, x)] = pack_ints(h.su[x]);
-      own[key(Kind::SkelV, x)] = pack_ints(h.sv[x]);
-      for (int y : c.lists.far[x]) {
-        ex.add(key(Kind::SkelU, x), c.rank, o.own(x, y));
-        ex.add(key(Kind::SkelV, x), c.rank, o.own(y, x));
-      }
+      own[skeleton_key(x, kRow)] = pack_ints(h.su[x]);
+      own[skeleton_key(x, kCol)] = pack_ints(h.sv[x]);
     }
     for (int x : c.groups(l))
-      for (int y : c.lists.far[x]) {
-        if (o.own(x, y) != c.rank) continue;
-        tasks.push_back({x, y, &h.coup[key(Kind::Coup, x, y)]});
-        ex.add(key(Kind::SkelU, x), o.home(x), c.rank);
-        ex.add(key(Kind::SkelV, y), o.home(y), c.rank);
-      }
+      for (int y : c.lists.far[x])
+        if (c.owner.own(x, y) == c.rank) tasks.push_back({x, y, &h.coup[key(Kind::Coup, x, y)]});
   }
   ex.run(own, skel, c.st.c_build);
   skel.merge(own);
-  const auto rows = [&](int x) { return unpack_ints(at(skel, key(Kind::SkelU, x))); };
-  const auto cols = [&](int y) { return unpack_ints(at(skel, key(Kind::SkelV, y))); };
+  const auto rows = [&](int x) { return unpack_ints(at(skel, skeleton_key(x, kRow))); };
+  const auto cols = [&](int y) { return unpack_ints(at(skel, skeleton_key(y, kCol))); };
   fill_blocks(c, tasks, rows, cols);
 }
 }  // namespace

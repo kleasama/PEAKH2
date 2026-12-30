@@ -32,6 +32,9 @@ void for_sides(const Context& c, int level, const F& f) {
   pfor(2 * std::int64_t(x.size()), [&](std::int64_t i) { f(x[i / 2], Side(i % 2)); });
 }
 
+// Items of a message: the data key(x, side) of the boxes x of a level go to the owners of their coupling blocks.
+void add_to_owners(const Context& c, int level, Exchange& ex, std::uint64_t (*key)(int x, Side side));
+
 H2 build_h2(Context& c);                 // nested bases, couplings, diagonal near blocks
 void recompress(Context& c, H2& h);      // orthonormal nested bases with the ranks of eps, couplings in these bases
 void build_near(Context& c, H2& h);      // the other near blocks: last, they are the largest part
