@@ -1,3 +1,7 @@
+# Environment of all entries, with OMP_NUM_THREADS: 1 BLAS thread; Open MPI as root, on few cores, without binding.
+set(env OPENBLAS_NUM_THREADS=1 OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
+        OMPI_MCA_rmaps_base_oversubscribe=1 OMPI_MCA_hwloc_base_binding_policy=none)
+
 # ph2_test(<file> [PROCS 1 3 ...] [THREADS n] [ARG a]): 1 program, 1 ctest entry per process count.
 function(ph2_test name)
   cmake_parse_arguments(T "" "THREADS;ARG" "PROCS" ${ARGN})
@@ -17,10 +21,11 @@ function(ph2_test name)
     if(T_ARG)
       set(id ${name}.${T_ARG}.p${p}t${T_THREADS})
     endif()
-    add_test(NAME ${id} COMMAND ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG} ${p} $<TARGET_FILE:${name}> ${T_ARG})
+    add_test(NAME ${id} COMMAND ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG} ${p}
+             $<TARGET_FILE:${name}> ${T_ARG})
     math(EXPR cores "${p} * ${T_THREADS}")
-    set_tests_properties(${id} PROPERTIES PROCESSORS ${cores} TIMEOUT 300 ENVIRONMENT
-      "OMP_NUM_THREADS=${T_THREADS};OPENBLAS_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1;OMPI_MCA_rmaps_base_oversubscribe=1;OMPI_MCA_hwloc_base_binding_policy=none")
+    set_tests_properties(${id} PROPERTIES PROCESSORS ${cores} TIMEOUT 300
+                         ENVIRONMENT "OMP_NUM_THREADS=${T_THREADS};${env}")
   endforeach()
 endfunction()
 set(PEAKH2_MPIEXEC_FLAGS "" CACHE STRING "Extra mpiexec options")
@@ -76,7 +81,7 @@ function(ph2_bench_test name result)
     ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG} 1 ${ARGN})
   set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "${result}" TIMEOUT 30
     FAIL_REGULAR_EXPRESSION "exit code [^0]"
-    ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1")
+    ENVIRONMENT "OMP_NUM_THREADS=1;${env}")
 endfunction()
 function(ph2_bench_error name text)  # the program must end with an error
   ph2_bench_test(${name} "${text}" ${ARGN})
@@ -108,13 +113,13 @@ if(PEAKH2_BENCH)
   ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9]" $<TARGET_FILE:ph2_run> n 600 dense 1)
   ph2_bench_error(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
   ph2_bench_error(ph2_run.not_a_number "alpha 0,5: not a number" $<TARGET_FILE:ph2_run> alpha 0,5)
-  ph2_bench_error(ph2_run.fault "error on another process" $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
+  ph2_bench_error(ph2_run.fault "error on another process"
+                  $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
   foreach(id ph2_run.wrong_values ph2_run.every_option ph2_run.same_hash ph2_replay.model)
     string(REGEX REPLACE ".*[.]" "" check ${id})
     add_test(NAME ${id} COMMAND sh ${PROJECT_SOURCE_DIR}/bench/check.sh ${check} $<TARGET_FILE:ph2_run>
              ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG})
-    set_tests_properties(${id} PROPERTIES PROCESSORS 4 TIMEOUT 60 ENVIRONMENT
-      "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1;OMPI_MCA_rmaps_base_oversubscribe=1;OMPI_MCA_hwloc_base_binding_policy=none")
+    set_tests_properties(${id} PROPERTIES PROCESSORS 4 TIMEOUT 60 ENVIRONMENT "OMP_NUM_THREADS=1;${env}")
   endforeach()
 endif()
 if(PEAKH2_BENCH AND PEAKH2_PEAKMOM)

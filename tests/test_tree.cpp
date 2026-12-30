@@ -266,7 +266,10 @@ TEST(columns_that_test_the_id) {
   for (int i = 0; i < t.n; i++) std::copy_n(&pts[3 * t.perm[i]], 3, &x[3 * i]);
   const auto off = [&](int s, int i) {
     double d = 0;
-    for (int a = 0; a < 3; a++) d += std::pow(std::max({0.0, t.box[s].lo[a] - x[3 * i + a], x[3 * i + a] - t.box[s].hi[a]}), 2);
+    for (int a = 0; a < 3; a++) {
+      const double p = x[3 * i + a];
+      d += std::pow(std::max({0.0, t.box[s].lo[a] - p, p - t.box[s].hi[a]}), 2);
+    }
     return d;
   };
   for (int s = t.first(l.top); s < t.nodes(); s++) {
