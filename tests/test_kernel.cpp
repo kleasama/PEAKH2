@@ -173,18 +173,17 @@ struct Rwg {
   int a, b;                 // edge vertices
   std::array<int, 2> t, p;  // triangles (+, -) and their opposite vertices
 };
-std::vector<Rwg> functions(const Mesh& m, const std::vector<double>& mid) {
+std::vector<Rwg> functions(const Mesh& m) {  // in the order in which the second triangle of an edge comes
   std::map<std::pair<int, int>, Rwg> e;
+  std::vector<Rwg> out;
   for (int t = 0; t < int(m.t.size() / 3); t++)
     for (int c = 0; c < 3; c++) {
-      const int u = m.t[3 * t + c], v = m.t[3 * t + (c + 1) % 3], w = m.t[3 * t + (c + 2) % 3];
+      const int w = m.t[3 * t + c], u = m.t[3 * t + (c + 1) % 3], v = m.t[3 * t + (c + 2) % 3];
       const auto [it, fresh] = e.try_emplace(std::minmax(u, v), Rwg{u, v, {t, -1}, {w, -1}});
-      if (!fresh) it->second.t[1] = t, it->second.p[1] = w;
+      if (fresh) continue;
+      it->second.t[1] = t, it->second.p[1] = w;
+      out.push_back(it->second);
     }
-  std::vector<Rwg> out;
-  for (std::size_t i = 0; i < mid.size() / 3; i++)
-    for (const auto& [key, f] : e)
-      if (f.t[1] >= 0 && len(0.5 * (at(m.v, f.a) + at(m.v, f.b)) - at(mid, int(i))) < 1e-12) out.push_back(f);
   return out;
 }
 // Triangle rule, n^2 points: collapsed Gauss-Legendre, clustered at the edges (weak singularities).
@@ -257,7 +256,7 @@ TEST(rwg_entries_against_point_moments) {
   const Rule r = rule(10);
   for (const cplx k : {cplx(2), cplx(2, 0.5)}) {
     const RwgKernel efie(m, k, 1), mfie(m, k, 0), cfie(m, k, 0.3);
-    const auto f = functions(m, efie.points());
+    const auto f = functions(m);
     CHECK(efie.size() == 120 && f.size() == 120);
     Mat z[3] = {Mat(3, 120), Mat(3, 120), Mat(3, 120)}, ref[3] = {z[0], z[0], z[0]};
     efie.block(rows, range(120), z[0]);
@@ -288,11 +287,14 @@ TEST(waves_with_loss_follow_a_shift_of_the_mesh) {
   CHECK_LE(max_diff(b.plane_wave(pol, dir), x) / max_abs(x), 1e-13);
 }
 
-TEST(rwg_functions_of_an_open_plate) {
-  const Mesh m = plate(4, 3, 1, 1);
-  const RwgKernel a(m, 1, 1);
-  CHECK(a.size() == (3 * 24 - 14) / 2);  // interior edges only
-  CHECK(functions(m, a.points()).size() == std::size_t(a.size()));
+TEST(rwg_functions_have_the_order_of_their_second_triangle) {
+  for (const Mesh& m : {plate(4, 3, 1, 1), icosphere(3, {1, 0.6, 0.35})}) {
+    std::vector<double> mid;
+    for (const Rwg& f : functions(m))
+      for (double x : 0.5 * (at(m.v, f.a) + at(m.v, f.b))) mid.push_back(x);
+    CHECK(RwgKernel(m, 1, 1).points() == mid);
+  }
+  CHECK(RwgKernel(plate(4, 3, 1, 1), 1, 1).size() == (3 * 24 - 14) / 2);  // interior edges only
 }
 
 TEST(rwg_rejects_an_edge_with_3_triangles) {
@@ -343,7 +345,7 @@ TEST(loop_currents_have_no_charge) {
   // scalar potential (1 / k) cancels only if all functions have the orientation + to -.
   const Mesh m = icosphere(2, {1, 1, 1});
   const RwgKernel a(m, 1e-3, 1);
-  const auto f = functions(m, a.points());
+  const auto f = functions(m);
   const auto e = directed_edges(m);
   const Mat z = full(a);
   for (int v : {0, 5, 20}) {
