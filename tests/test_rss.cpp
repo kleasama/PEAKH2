@@ -329,9 +329,8 @@ TEST(keep_h2_allows_products_and_a_second_lu) {
   CHECK(x[0].rows() == x[1].rows() && (x[0].empty() || diff(x[0], x[1]) == 0));
 }
 
-// P = 1, plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
+// Plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
 TEST(memory_of_the_factorisation) {
-  if (check::procs() > 1) return;
   const auto a = plates(1152);
   for (bool keep : {false, true}) {
     Options o = options(1e-4);
@@ -345,7 +344,8 @@ TEST(memory_of_the_factorisation) {
       s.factor();
       const auto lu = s.context().st.b_factor;
       CHECK(mem::current() - base == h2 + lu);
-      CHECK_LE(double(mem::peak() - base - h2) / double(lu), 1.26);
+      CHECK(s.context().st.b_peak == mem::peak());
+      if (check::procs() == 1) CHECK_LE(double(mem::peak() - base - h2) / double(lu), 1.26);
     }
   }
 }
