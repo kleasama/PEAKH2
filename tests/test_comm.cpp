@@ -221,6 +221,18 @@ TEST(exchange_in_one_map_packs_all_sources_first) {
   for (int i = 0; i < 8; i++) CHECK(same(at(m, key(Kind::Vec, i)), block((me + 8 * p - i) % p, i)));
 }
 
+// All phase times are sums over many scopes.
+TEST(a_timer_adds_the_time_of_each_scope) {
+  const double begin = MPI_Wtime();
+  double sum = 1;
+  for (int scope = 0; scope < 2; scope++) {
+    const Timer timer{sum};
+    while (MPI_Wtime() - timer.start < 1e-3) {}
+  }
+  CHECK_LE(1 + 1.999e-3, sum);
+  CHECK_LE(sum, 1 + 1e-9 + (MPI_Wtime() - begin));
+}
+
 TEST(exchange_rejects_a_message_above_the_count_limit) {
   if (check::procs() == 1 || check::rank() != 0) return;
   const Mat b(1024, 1024);
