@@ -30,9 +30,9 @@
   uses: [par.bits, bench.run]
   tests: [test.bench]
 - id: bench.replay
-  is: "ph2_replay: 1 run with P = 1, a rate for each phase, model times and messages for P = 1, 2, 4, ..."
-  src: [bench/replay.cpp#record, bench/replay.cpp#fit]
-  doc: [sec:replay, fig:replay, tab:boxspeed]
+  is: "ph2_replay: 1 run with P = 1, a rate for each phase, times and speedups for pairs P x t"
+  src: [bench/replay.cpp#record, bench/replay.cpp#fit, bench/replay.cpp#pairs]
+  doc: [sec:replay, tab:replayoptions, tab:replaypairs, fig:replay, tab:boxspeed]
   uses: [par.model, bench.args, bench.cases]
   tests: [test.bench]
 - id: bench.show
