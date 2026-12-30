@@ -132,7 +132,7 @@ CMake: `add_subdirectory(peakh2)`, `target_link_libraries(app peakh2)`.
 | 512 000 | 1 | 4 | 27.9 | 21.1 | 1.04 | 6e-5 | 5872 |
 | 512 000 | 4 | 1 | 28.2 | 15.7 | 0.90 | 6e-5 | 1524 |
 
-Sphere against the Mie series (RWG, CFIE, N = 12 000, `k` 10): far-field error 0.6 %.
+Sphere against the Mie series (`ph2_run case rwg n 20 k 10`: CFIE, N = 12 000): far-field error 0.6 % (key `mie`).
 
 No run on more than 1 node exists. The replay model shows the limit of the LU with many processes: handbook, section "Scaling".
 

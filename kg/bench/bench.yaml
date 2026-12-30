@@ -3,7 +3,7 @@
   is: "ph2_run: build, factor, solve 1 case; 1 JSON line; ph2_run help prints the options and keys"
   src: [bench/run.cpp]
   doc: [tab:build, tab:accuracy, tab:scaling, fig:cost]
-  uses: [solver.facade, solver.residual, bench.args, bench.cases]
+  uses: [solver.facade, solver.residual, bench.args, bench.cases, bench.mie]
   tests: [test.bench]
 - id: bench.args
   is: "command line of the programs: checked numbers, solver options with the defaults of Options, help"
@@ -17,6 +17,12 @@
   doc: [tab:build]
   uses: [kernel.point, kernel.rwg]
   tests: [test.bench]
+- id: bench.mie
+  is: far field of a PEC sphere as Mie series, and the relative error of an RWG solution
+  src: [bench/mie.hpp#mie, bench/mie.hpp#mie_error]
+  doc: [sec:mie]
+  uses: [int.far_field]
+  tests: [test.mie, test.bench]
 - id: bench.hash
   is: "key x_hash: 1 text for all bits of the solution, to compare P, t and commits"
   src: [bench/run.cpp#hash, bench/run.cpp#x_hash]
@@ -39,5 +45,5 @@
   doc: [fig:blocks]
   uses: [h2.build, tree.lists, bench.cases]
 - id: test.bench
-  is: "ctest entries of the programs: wrong values, each option, equal x_hash, a small error, faults"
+  is: "ctest entries of the programs: wrong values, each option, equal x_hash, small errors, faults"
   src: [tests/CMakeLists.txt#ph2_bench_test, bench/check.sh]
