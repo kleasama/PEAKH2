@@ -296,19 +296,19 @@ std::map<int, FarError> far_errors(double k, double dist, double thin, int q) {
   std::map<int, FarError> out;
   for (int s = 0; s < 12; s++) {
     const auto vt = random_triangle(g, {3, 2, 1}, 1, thin);
-    const TestTri t = test_tri(vt.data());
+    const Triangle t = triangle(vt.data());
     std::array<std::array<double, 9>, kLanes> vs;
-    SourceTris src;
+    Triangles src;
     for (int i = 0; i < kLanes; i++) {
       const V3 d = {std::cos(1.7 * i + s), std::sin(1.7 * i + s), std::cos(2.3 * i)};
       vs[i] = random_triangle(g, V3{3, 2, 1} + dist / len(d) * d, 0.9, thin);
-      set_lane(src, i, test_tri(vs[i].data()));
+      set_lane(src, i, triangle(vs[i].data()));
     }
     auto points = far_rule(t, src, k);
     if (q) points.fill(q);
     for (int p : {7, 12, 16}) {
       FarBlock z[2];
-      for (int op : {0, 1}) far_pairs(t, src, k, 1 - op, p, z[op]);
+      for (int op : {0, 1}) far_block(t, src, k, 1 - op, p, z[op]);
       for (int i = 0; i < kLanes; i++) {
         if (points[i] != p) continue;
         cplx r[2][9];
@@ -356,13 +356,13 @@ TEST(far_pairs_have_the_accuracy_of_peakmom) {
 
 TEST(far_rule_leaves_all_other_pairs_to_peakmom) {
   const double v[9] = {1, 0, 0, 0, 1, 0, 0, 0, 0};  // diameter sqrt(2), radius sqrt(5) / 3 (vertices 0 and 1)
-  const TestTri t = test_tri(v);
+  const Triangle t = triangle(v);
   const double d = std::sqrt(2.0), rad = std::sqrt(5.0) / 3, nan = std::nan("");
   const auto at_gap = [&](double gap, double k) {
     double w[9];
     for (int i = 0; i < 9; i++) w[i] = v[i] + (i % 3 == 2 ? gap * d + 2 * rad : 0);
-    SourceTris s;
-    for (int i = 0; i < kLanes; i++) set_lane(s, i, test_tri(i == 5 ? w : v));
+    Triangles s;
+    for (int i = 0; i < kLanes; i++) set_lane(s, i, triangle(i == 5 ? w : v));
     const auto p = far_rule(t, s, k / d);
     for (int i = 0; i < kLanes; i++) CHECK(i == 5 || p[i] == 0);  // the same triangle
     return p[5];
@@ -380,9 +380,9 @@ TEST(far_rule_leaves_all_other_pairs_to_peakmom) {
         for (int i = 0; i < 9; i++) w[i] = h * v[i] + (i % 3 == 2 ? gap * big + (1 + h) * rad : 0);
         for (int c = 0; c < 2; c++)  // the same centroid in the plane
           for (int i = c; i < 9; i += 3) w[i] += (1 - h) / 3;
-        SourceTris s;
-        for (int i = 0; i < kLanes; i++) set_lane(s, i, test_tri(swap ? v : w));
-        const TestTri u = test_tri(swap ? w : v);
+        Triangles s;
+        for (int i = 0; i < kLanes; i++) set_lane(s, i, triangle(swap ? v : w));
+        const Triangle u = triangle(swap ? w : v);
         const int far = far_rule(u, s, 0.99 / big)[0], coarse = far_rule(u, s, 1.01 / big)[0];
         CHECK(far == (gap < 3 ? q16 : 7) && coarse == (gap < 3 ? q16 : q12));
       }

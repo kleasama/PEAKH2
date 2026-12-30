@@ -9,27 +9,28 @@ namespace ph2 {
 constexpr int kLanes = 8;
 using Lanes = std::experimental::fixed_size_simd<double, kLanes>;
 
-struct TestTri {
+struct Triangle {
   double c[3], n[3], p[3][3], len[3];  // centroid, unit normal, vertices - c, length of the edge opposite each vertex
   double diam, rad;                    // longest edge, largest |p|
 };
-struct SourceTris {
+struct Triangles {  // 1 source triangle for each lane
   Lanes c[3], p[3][3], len[3], diam, rad;
 };
-TestTri test_tri(const double* v);  // 3 x 3 vertices; not finite or without area: c is NaN, so far_rule gives 0
-void set_lane(SourceTris& s, int lane, const TestTri& t);
+Triangle triangle(const double* v);  // 3 x 3 vertices; not finite or without area: c is NaN, so far_rule gives 0
+void set_lane(Triangles& s, int lane, const Triangle& t);
+// The far pairs of the lanes 0 to n - 1, each with its own rule: z[i][a + 3 b] =
+// alpha <f_a, L f_b> + (1 - alpha) <n x f_a, K f_b>, k > 0.  Returns the lanes that are done; PEAKMOM does the others.
+std::array<bool, kLanes> far_pairs(const Triangle& t, const Triangles& s, int n, double k, double alpha,
+                                   std::array<std::complex<double>, 9>* z);
 
+// The parts of far_pairs, for the tests.
 // Points for each triangle and pair (7, 12 or 16); 0: PEAKMOM must do this pair.  (tab:farrule)
-std::array<int, kLanes> far_rule(const TestTri& t, const SourceTris& s, double k);
+std::array<int, kLanes> far_rule(const Triangle& t, const Triangles& s, double k);
 bool wide_lanes();  // 4 or more doubles in 1 register; else the rules 12 and 16 are slower than PEAKMOM and not in use
-
-// Block [a + 3 b] of alpha <f_a, L f_b> + (1 - alpha) <n x f_a, K f_b>, k > 0.  A lane does not change the others.
 struct FarBlock {
   Lanes re[9], im[9];
 };
-void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, int points, FarBlock& z);
-// The far pairs of the lanes 0 to n - 1, each with its rule: z[i] = block of lane i.  Returns the lanes that are done.
-std::array<bool, kLanes> far_lanes(const TestTri& t, const SourceTris& s, int n, double k, double alpha,
-                                   std::array<std::complex<double>, 9>* z);
+// The blocks of all lanes with 1 rule.  A lane does not change the others.
+void far_block(const Triangle& t, const Triangles& s, double k, double alpha, int points, FarBlock& out);
 
 }  // namespace ph2

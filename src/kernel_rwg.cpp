@@ -163,7 +163,7 @@ void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols
   fill(rows, cols, out, nullptr);
 }
 
-// A pair that far_lanes leaves.  The memory has only pairs with a common vertex.  (alg:nearpairs)
+// A pair that far_pairs leaves.  The memory has only pairs with a common vertex.  (alg:nearpairs)
 RwgKernel::Pair RwgKernel::near_pair(int t, int s, const Memory* memory) const {
   if (!common_vertex(t, s)) return pair(t, s);
   if (alpha_ == 1 && t > s) {  // z^L(t, s) = z^L(s, t)^T: 1 call for both
@@ -177,19 +177,21 @@ RwgKernel::Pair RwgKernel::near_pair(int t, int s, const Memory* memory) const {
 void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const {
   const Uses ur = triangle_uses(half_, rows), uc = triangle_uses(half_, cols);
   const int nr = int(ur.size()), nc = int(uc.size());
-  const auto geometry = [&](int t) { return test_tri(corners(t)[0].data()); };
-  std::vector<TestTri> test;
-  for (const auto& u : ur) test.push_back(geometry(u.first));
+  std::vector<Triangle> test;
+  for (const auto& u : ur) test.push_back(triangle(corners(u.first)[0].data()));
   const bool simd = order_ == 0 && k_.imag() == 0 && k_.real() > 1e-150;  // 1 / k^2 must be finite
   std::vector<Pair> z(kLanes * std::size_t(nr));  // [kLanes r + i]: test triangle r, lane i
   for (int j = 0; j < out.cols(); j++) std::fill_n(out.col(j), out.rows(), cplx(0));
   for (int first = 0; first < nc; first += kLanes) {
     const int n = std::min(kLanes, nc - first);
-    SourceTris src;  // the last triangle fills the free lanes
-    for (int i = 0; i < kLanes; i++) set_lane(src, i, geometry(uc[first + std::min(i, n - 1)].first));
+    Triangles src;  // the last triangle fills the free lanes
+    for (int i = 0; i < kLanes; i++) {
+      const int t = uc[first + std::min(i, n - 1)].first;
+      set_lane(src, i, triangle(corners(t)[0].data()));
+    }
     for (int r = 0; r < nr; r++) {
       Pair* zr = &z[kLanes * std::size_t(r)];
-      const auto done = simd ? far_lanes(test[r], src, n, k_.real(), alpha_, zr) : std::array<bool, kLanes>{};
+      const auto done = simd ? far_pairs(test[r], src, n, k_.real(), alpha_, zr) : std::array<bool, kLanes>{};
       for (int i = 0; i < n; i++)
         if (!done[i]) zr[i] = near_pair(ur[r].first, uc[first + i].first, memory);
     }
