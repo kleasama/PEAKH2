@@ -581,9 +581,15 @@ TEST(entries_that_are_not_finite) {
 }
 
 #ifdef PEAKH2_WITH_PEAKMOM
-TEST(rwg_cfie_against_dense_lu) {
-  const Result r = check_solve("cfie", *cfie_sphere(3, 2), options(1e-4, 16), 2);
+TEST(rwg_systems_against_dense_lu) {
+  const Result r = check_solve("cfie", *cfie_sphere(5, 2), options(1e-3, 30), 1);
   CHECK(r.lists.top < r.tree.depth);
+  double rank = 0, size = 0;
+  for (int x = r.tree.first(r.lists.top); x < r.tree.nodes(); x++)
+    if (r.ru[x] > 0) rank += r.ru[x], size += r.tree.size(x);  // boxes with a far field
+  CHECK_LE(rank / size, 0.8);  // 0.7; at 1 the case is only a dense LU
+  if (check::procs() > 1) return;  // the bits do not depend on the processes
+  check_solve("efie", RwgKernel(icosphere(5, {1, 1, 1}), 2, 1), options(1e-4, 30), 3);
 }
 
 namespace {
