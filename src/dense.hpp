@@ -33,8 +33,8 @@ class Mat {
   const cplx* data() const { return p_; }
   cplx* col(int j) { return p_ + std::int64_t(m_) * j; }
   const cplx* col(int j) const { return p_ + std::int64_t(m_) * j; }
-  cplx& operator()(int i, int j) { return col(j)[i]; }
-  const cplx& operator()(int i, int j) const { return col(j)[i]; }
+  cplx& operator()(int i, int j) { check(i, j, 1, 1); return col(j)[i]; }
+  const cplx& operator()(int i, int j) const { check(i, j, 1, 1); return col(j)[i]; }
 
   static Mat identity(int n);
   Mat block(int i, int j, int m, int n) const;            // copy
@@ -44,6 +44,16 @@ class Mat {
   double norm() const;                                    // Frobenius
 
  private:
+  // Sanitizer build: an error if the m x n entries at (i, j) are not all in the matrix.  AddressSanitizer misses many
+  // accesses to std::complex, and each access to a wrong column.
+#ifdef __SANITIZE_ADDRESS__
+  void check(int i, int j, int m, int n) const {
+    if (i < 0 || j < 0 || m < 0 || n < 0 || i > m_ - m || j > n_ - n)
+      throw std::out_of_range("Mat: entry out of range");
+  }
+#else
+  void check(int, int, int, int) const {}
+#endif
   void swap(Mat& o) noexcept;
   int m_ = 0, n_ = 0;
   cplx* p_ = nullptr;

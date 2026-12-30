@@ -2062,7 +2062,7 @@ task & command\\
 dependencies & \code{make deps}\\
 build and test & \code{make build test}\\
 the checks of the CI & \code{make ci}: graph, build without PEAKMOM, suites on 1 or 2 cores\\
-coverage; sanitizers & \code{make coverage}; \code{make asan}\\
+coverage; sanitizers & \code{make coverage}; \code{make asan} (also checks the range of each access to an entry or a block of a \code{Mat})\\
 1 run & \code{mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4}\\
 cases of \code{ph2_run} & \code{sphere}, \code{ellipsoid}, \code{first}, \code{plates} (at \code{distance}): \code{n} points. \code{rwg}: icosphere, $N=30n^2$, weight \code{alpha}. \code{rwg_plate}: EFIE, $n\times n$ cells\\
 reference & \code{dense 1}: error against dense LU on process 0\\

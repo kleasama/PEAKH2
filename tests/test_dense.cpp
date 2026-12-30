@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <utility>
 
 #include "check.hpp"
 #include "data.hpp"
@@ -93,6 +94,24 @@ TEST(block_operations_agree_with_the_block_product) {
   CHECK_LE(abs_diff(mul(cd, ab, 'C', 'C'), s.adjoint()), 1e-13);
   CHECK(abs_diff(hcat(Mat(4, 0), b), b) == 0 && abs_diff(vcat(c, Mat(0, 5)), c) == 0);
 }
+
+#ifdef __SANITIZE_ADDRESS__
+TEST(sanitizer_build_finds_an_entry_out_of_range) {
+  Mat a(3, 4);
+  const Mat b(2, 2);
+  for (const auto& [i, j] : {std::pair(3, 0), {-1, 1}, {0, 4}, {0, -1}}) {
+    CHECK_THROWS(a(i, j) = 1.0, std::out_of_range);
+    CHECK_THROWS(std::as_const(a)(i, j), std::out_of_range);
+  }
+  for (const auto& [i, j] : {std::pair(2, 0), {-1, 1}, {0, 3}, {0, -1}}) {
+    CHECK_THROWS(a.block(i, j, 2, 2), std::out_of_range);
+    CHECK_THROWS(a.set(i, j, b), std::out_of_range);
+    CHECK_THROWS(a.add(i, j, b), std::out_of_range);
+  }
+  a(2, 3) = 1.0, a.set(1, 2, b), a.add(1, 2, a.block(0, 0, 2, 2));
+  CHECK(a.norm() == 0);
+}
+#endif
 
 TEST(matrix_data_start_at_a_cache_line) {
   std::vector<Mat> v;

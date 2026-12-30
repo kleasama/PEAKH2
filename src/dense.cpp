@@ -97,14 +97,17 @@ Mat Mat::identity(int n) {
   return a;
 }
 Mat Mat::block(int i, int j, int m, int n) const {
+  check(i, j, m, n);
   Mat b(m, n, false);
   for (int c = 0; c < n && m > 0; c++) std::copy_n(col(j + c) + i, m, b.col(c));
   return b;
 }
 void Mat::set(int i, int j, const Mat& b) {
+  check(i, j, b.m_, b.n_);
   for (int c = 0; c < b.n_ && b.m_ > 0; c++) std::copy_n(b.col(c), b.m_, col(j + c) + i);
 }
 void Mat::add(int i, int j, const Mat& b) {
+  check(i, j, b.m_, b.n_);
   for (int c = 0; c < b.n_; c++)
     for (int r = 0; r < b.m_; r++) col(j + c)[i + r] += b(r, c);
 }
