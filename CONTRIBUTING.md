@@ -11,7 +11,7 @@ Ask the owner first for a change of the mathematics, a default, the elimination 
 | item | rule | node |
 |---|---|---|
 | blocks | each block has 1 owner and 1 writer | `par.owner`, `par.writer` |
-| bits | equal bits for any process count P and thread count t: sums in ascending node order, no reduction of rounded sums across processes, no order that depends on P or t. Exception: the value of `sampled_residual` | `par.bits` |
+| bits | equal bits for any process count P and thread count t: sums in ascending node order, no reduction of rounded sums across processes, no order that depends on P or t. Exception: the values of `sampled_residual` and `condition_estimate` | `par.bits` |
 | order | the elimination order (level, colour, node) is global and fixed | `rss.order` |
 | messages | blocks travel through `Exchange` or `share_*`; both sides of an exchange add the same items. In a colour round only Grams, records and panels travel, never a product G H; between levels and to the root: skeleton blocks | `par.wires` |
 | threads | `pfor` over tasks; a large box runs as tiles whose sizes do not depend on t; BLAS has 1 thread; no lock over an inner `pfor`; MPI calls from the main thread only | `dense.tiles`, `dense.blas_threads` |
