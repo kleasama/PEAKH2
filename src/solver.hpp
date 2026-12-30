@@ -3,7 +3,6 @@
 #include <memory>
 
 #include "rss.hpp"
-#include "threads.hpp"  // set_blas_threads: the constructor of Solver sets 1 thread
 
 namespace ph2 {
 
@@ -14,7 +13,7 @@ class Solver {
   // Options, points and entries must be equal on all processes.  The solver uses the points of process 0: if those of
   // the others differ by rounding only, the solution is correct.  The constructor finds options that differ and points
   // that differ by more than 1e-9 of the size of the body: std::invalid_argument on all.  There is no check of the
-  // entries.
+  // entries.  The constructor sets OpenBLAS to 1 thread.
   Solver(const Kernel& a, const Options& opt, MPI_Comm comm = MPI_COMM_WORLD);
   Solver(Kernel&&, const Options&, MPI_Comm = MPI_COMM_WORLD) = delete;
   Solver(const Solver&) = delete;

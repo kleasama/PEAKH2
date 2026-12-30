@@ -4,6 +4,8 @@
 #include <cmath>
 #include <string>
 
+#include "threads.hpp"
+
 namespace ph2 {
 
 Solver::Solver(const Kernel& a, const Options& opt, MPI_Comm comm) : c_(a, opt, comm) { set_blas_threads(1); }

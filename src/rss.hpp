@@ -10,7 +10,7 @@
 
 namespace ph2 {
 
-// Result of the elimination: all that the solve needs.
+// Result of the elimination: the factors for the solve.  Only the scaling model reads n and trace.
 struct Factors {
   struct Level {
     int level;
