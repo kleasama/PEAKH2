@@ -107,6 +107,43 @@ std::array<cplx, 2> reference(const Mesh& m, const Rwg& f, const Rwg& g, cplx k,
     }
   return z;
 }
+// 1 call for both operators: z^L and z^nK + i4 / 2 of 2 triangles.
+std::array<std::array<cplx, 9>, 2> direct(const double* vt, const double* vs, cplx k, int order) {
+  std::array<std::array<cplx, 9>, 2> z;
+  double i4[9];
+  CHECK(peakmom_eval_tested_pair(vt, vs, k.real(), k.imag(), PEAKMOM_RWG, PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr,
+                                 nullptr, nullptr, nullptr, nullptr, PEAKMOM_OP_L | PEAKMOM_OP_NK, order, z[0].data(),
+                                 nullptr, nullptr, z[1].data(), nullptr, i4) == PEAKMOM_OK);
+  for (int e = 0; e < 9; e++) z[1][e] += 0.5 * i4[e];
+  return z;
+}
+// Matrices of the EFIE and of the MFIE from the functions of the mesh and 1 direct call for each pair of triangles.
+std::array<Mat, 2> direct(const Mesh& m, cplx k, int order) {
+  const auto f = functions(m);
+  const int n = int(f.size()), nt = int(m.t.size() / 3);
+  struct Use {
+    int dof, a;
+    double sign;
+  };
+  std::vector<std::vector<Use>> uses(nt);
+  std::vector<std::array<V3, 3>> v(nt);
+  for (int t = 0; t < nt; t++)
+    for (int a = 0; a < 3; a++) v[t][a] = at(m.v, m.t[3 * t + a]);
+  for (int i = 0; i < n; i++)
+    for (int h : {0, 1}) {
+      const int *t = &m.t[3 * f[i].t[h]], a = int(std::find(t, t + 3, f[i].p[h]) - t);
+      uses[f[i].t[h]].push_back({i, a, h ? -1.0 : 1.0});
+    }
+  std::array<Mat, 2> z = {Mat(n, n), Mat(n, n)};
+  for (int t = 0; t < nt; t++)
+    for (int s = 0; s < nt; s++) {
+      const auto p = direct(v[t][0].data(), v[s][0].data(), k, order);
+      for (const Use& a : uses[t])
+        for (const Use& b : uses[s])
+          for (int op : {0, 1}) z[op](a.dof, b.dof) += a.sign * b.sign * p[op][a.a + 3 * b.a];
+    }
+  return z;
+}
 Mat solve(Mat a, Mat b) {
   std::vector<int> p;
   CHECK(lu(a, p));
@@ -311,11 +348,8 @@ std::map<int, FarError> far_errors(double k, double dist, double thin, int q) {
       for (int op : {0, 1}) far_block(t, src, k, 1 - op, p, z[op]);
       for (int i = 0; i < kLanes; i++) {
         if (points[i] != p) continue;
-        cplx r[2][9];
-        double i4[9], top[2] = {}, err[2] = {};
-        CHECK(peakmom_eval_tested_pair(vt.data(), vs[i].data(), k, 0, PEAKMOM_RWG, PEAKMOM_RWG, 1, 3, 3, nullptr,
-                                       nullptr, nullptr, nullptr, nullptr, nullptr, PEAKMOM_OP_L | PEAKMOM_OP_NK, 32,
-                                       r[0], nullptr, nullptr, r[1], nullptr, i4) == PEAKMOM_OK);
+        const auto r = direct(vt.data(), vs[i].data(), k, 32);  // i4 = 0
+        double top[2] = {}, err[2] = {};
         for (int op : {0, 1})
           for (int e = 0; e < 9; e++) {
             top[op] = std::max(top[op], std::abs(r[op][e]));
@@ -625,6 +659,18 @@ TEST(memory_computes_each_touching_pair_once) {
   }
 }
 
+// Faces parallel to the axes: PEAKMOM gets turned triangles, and a common vertex keeps its bits.
+TEST(peakmom_gets_a_turned_cube) {
+  const Mesh m = box(2);
+  const RwgKernel a(m, 3, 0.5);
+  const auto memory = a.with_memory();
+  const auto seen = touching_calls([&] { full(*memory); });
+  CHECK(int(seen.size()) == touching_pairs(m));
+  for (const Call& c : seen)
+    for (const auto& v : c)
+      for (double x : triangle(v.data()).n) CHECK_LE(std::abs(x), 0.9);
+}
+
 TEST(memory_does_not_block_other_pairs) {
   const RwgKernel a(fan(12), 1, 0.5);
   const auto memory = a.with_memory();
@@ -660,6 +706,22 @@ TEST(memory_has_a_limit) {
     CHECK(max_diff(y, z) == 0);
   }
   CHECK(mem::current() - base == 32 * n * 168);
+}
+
+// Right angles and flat faces: order 32, both operators, no rotation of the triangles.
+TEST(cube_against_direct_calls_of_peakmom) {
+  const Mesh m = box(2);
+  const double k = 3;  // not a resonance: the first one of the cube is sqrt(2) pi
+  const auto ref = direct(m, k, 32);
+  const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
+  for (double alpha : {1.0, 0.0, 0.5}) {
+    const RwgKernel a(m, k, alpha);
+    Mat r(a.size(), a.size());
+    for (std::int64_t i = 0; i < r.size(); i++) r.data()[i] = alpha * ref[0].data()[i] + (1 - alpha) * ref[1].data()[i];
+    const Mat z = full(a), b = a.plane_wave(pol, dir), x = solve(r, b);
+    CHECK_LE(max_diff(z, r) / max_abs(r), 1e-6);
+    CHECK_LE(max_diff(solve(z, b), x) / max_abs(x), 1e-6);
+  }
 }
 
 TEST(pec_sphere_against_the_mie_series) {

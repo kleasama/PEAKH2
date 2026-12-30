@@ -31,6 +31,12 @@ double length(const V3& a) { return std::hypot(a[0], a[1], a[2]); }
 void check(int st) {
   if (st != PEAKMOM_OK) throw std::runtime_error("peakmom: status " + std::to_string(st));
 }
+// Fixed rotation of both triangles of a PEAKMOM call, which needs 12 times longer for touching triangles at an exact
+// right angle.  fma: the compiler can fuse a b + c d in 2 ways, but a common vertex must keep equal bits.
+V3 turn(const V3& p) {
+  return {std::fma(0.36, p[0], std::fma(0.48, p[1], -0.8 * p[2])), std::fma(0.6, p[1], -0.8 * p[0]),
+          std::fma(0.48, p[0], std::fma(0.64, p[1], 0.6 * p[2]))};
+}
 // f(0) to f(n - 1) on all threads, 256 in each task: 1 call of f needs only about 1 us.
 template <class F>
 void short_tasks(int n, const F& f) {
@@ -111,10 +117,13 @@ RwgKernel::Pair RwgKernel::pair(int t, int s) const {
   const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
   Pair zl = {}, znk = {}, z;
   double i4[9] = {};
-  check(peakmom_eval_tested_pair(corners(t)[0].data(), corners(s)[0].data(), k_.real(), k_.imag(), PEAKMOM_RWG,
-                                 PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops,
-                                 order_, l ? zl.data() : nullptr, nullptr, nullptr, nk ? znk.data() : nullptr,
-                                 nullptr, nk ? i4 : nullptr));
+  std::array<V3, 3> v[2] = {corners(t), corners(s)};
+  for (auto& vertices : v)
+    for (V3& p : vertices) p = turn(p);
+  check(peakmom_eval_tested_pair(v[0][0].data(), v[1][0].data(), k_.real(), k_.imag(), PEAKMOM_RWG, PEAKMOM_RWG, 1, 3,
+                                 3, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops, order_,
+                                 l ? zl.data() : nullptr, nullptr, nullptr, nk ? znk.data() : nullptr, nullptr,
+                                 nk ? i4 : nullptr));
   for (int e = 0; e < 9; e++) z[e] = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
   return z;
 }

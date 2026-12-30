@@ -8,8 +8,14 @@
   is: RWG block; far pairs in SIMD blocks, 1 PEAKMOM call per other triangle pair, then a signed scatter
   doc: [sec:peakmom, eq:entry, alg:farpairs]
   src: [src/kernel_rwg.cpp#RwgKernel::fill]
-  uses: [kernel.interface, int.cfie, kernel.farpairs]
+  uses: [kernel.interface, int.cfie, kernel.farpairs, kernel.pair]
   tests: [test.rwg, test.mie]
+- id: kernel.pair
+  is: "1 PEAKMOM call for 1 triangle pair; a fixed rotation of both avoids slow exact right angles"
+  doc: [sec:peakmom, tab:moments]
+  src: [src/kernel_rwg.cpp#RwgKernel::pair, src/kernel_rwg.cpp#turn]
+  uses: [int.efie, int.mfie]
+  tests: [test.pair]
 - id: kernel.farpairs
   is: "1 test against 8 far source triangles: L and nK with rules of degree 5, 6, 8; else PEAKMOM"
   doc: [sec:farpairs, eq:farinner, eq:farl, eq:farnk, tab:farrule]
