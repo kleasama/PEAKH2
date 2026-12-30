@@ -118,13 +118,17 @@ TEST(box_far_below_the_matrix_scale_keeps_all_directions) {
 
 // The pivots are compared with |A_BB| / sqrt(n), also if the scale of the matrix is small.
 TEST(reference_is_the_mean_size_of_the_block) {
-  std::vector<double> d(100, 1.0);
-  Mat a = diagonal(d);
+  const double guard = 1e-5, mean = std::sqrt(5.0 / 100);
   const Split u = split(last(100, 5));
-  CHECK(!eliminate_box(a, u, u, 1e-9, 0.5).guarded);
-  std::fill_n(d.begin(), 95, 1e-9);  // all of A_RR is rounding noise of A_SS
-  a = diagonal(d);
-  CHECK(eliminate_box(a, u, u, 1e-9, 1e-5).guarded);
+  for (double f : {0.9, 1.1}) {
+    std::vector<double> d(100, 1.0);
+    std::fill_n(d.begin(), 95, f * guard * mean);  // all of A_RR
+    Mat a = diagonal(d);
+    const Pivot p = eliminate_box(a, u, u, 1e-9, guard);
+    const double ratio = f < 1 ? 1 : f * guard;  // 1: no redundant part
+    CHECK(p.guarded == (f < 1));
+    CHECK_LE(std::abs(p.ratio / ratio - 1), 1e-9);
+  }
 }
 
 // Fill energy 1, 1e-4 and 1e-12 in 3 directions of the complement.
