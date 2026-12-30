@@ -67,6 +67,7 @@ std::uint64_t key(Kind k, int x, int y) {
 }
 
 namespace {
+constexpr int kTag = 71;  // of all messages of Exchange
 constexpr const char* kKindName[] = {"Near", "Fill", "Coup", "GramR", "GramC", "Tr", "Us", "Gs", "Tc", "Vs",
                                      "Hs", "G", "H", "SkelU", "SkelV", "Chunk", "WorkU", "WorkV", "Vec", "Aux"};
 static_assert(std::size(kKindName) == std::size_t(Kind::Aux) + 1);
@@ -126,74 +127,86 @@ void Exchange::add(std::uint64_t k, int src, int dst) {
   if (dst == rank_) in_.emplace_back(src, k);
 }
 
-void Exchange::run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap& into, CommStats& st, BlockMap* spent) {
-  if (size_ == 1) return;
-  const double t0 = MPI_Wtime();
-  for (auto* v : {&out_, &in_}) {
-    std::sort(v->begin(), v->end());
-    v->erase(std::unique(v->begin(), v->end()), v->end());
-  }
-  // Message: per block 1 header (rows, cols), then all data, both in key order.
-  // All statements that can throw are before the first MPI_Isend: an active send must keep its buffer.
-  std::vector<Mat> buf;
-  std::vector<int> to;
+// 1 message for each destination: per block 1 header (rows, cols), then all data, both in key order.
+std::vector<Exchange::Message> Exchange::pack(const Get& get) const {
   struct Copy {
     const Mat* from;
     cplx *head, *data;
   };
-  std::vector<Copy> pack;
-  constexpr int tag = 71;
+  std::vector<Copy> copies;
+  std::vector<Message> messages;
   for (std::size_t a = 0, b; a < out_.size(); a = b) {
+    const int to = out_[a].first;
+    const std::size_t first = copies.size();
     std::int64_t len = 0;
-    const std::size_t first = pack.size();
-    for (b = a; b < out_.size() && out_[b].first == out_[a].first; b++) {
-      pack.push_back({&get(out_[b].second), nullptr, nullptr});
-      len += 1 + pack.back().from->size();
+    for (b = a; b < out_.size() && out_[b].first == to; b++) {
+      copies.push_back({&get(out_[b].second), nullptr, nullptr});
+      len += 1 + copies.back().from->size();
     }
     if (len > INT_MAX) throw std::runtime_error("Exchange: message above 2^31 - 1 entries");
-    buf.emplace_back(int(len), 1, false);
-    to.push_back(out_[a].first);
-    cplx *h = buf.back().data(), *d = h + (b - a);
-    for (std::size_t i = first; i < pack.size(); i++) {
-      pack[i].head = h++, pack[i].data = d;
-      d += pack[i].from->size();
+    messages.push_back({to, Mat(int(len), 1, false)});
+    cplx *head = messages.back().data.data(), *data = head + (b - a);
+    for (std::size_t i = first; i < copies.size(); i++) {
+      copies[i].head = head++, copies[i].data = data;
+      data += copies[i].from->size();
     }
   }
-  pfor_each(pack, [](const Copy& c) {
+  pfor_each(copies, [](const Copy& c) {
     *c.head = cplx(c.from->rows(), c.from->cols());
     if (!c.from->empty()) std::copy_n(c.from->data(), c.from->size(), c.data);
   });
+  return messages;
+}
+
+// Receives the message with the items in_[begin .. end - 1], which are all from 1 process.
+void Exchange::receive(std::size_t begin, std::size_t end, BlockMap& into) const {
+  const int from = in_[begin].first;
+  MPI_Status s;
+  int len = 0;
+  MPI_Probe(from, kTag, comm_, &s);
+  MPI_Get_count(&s, MPI_C_DOUBLE_COMPLEX, &len);
+  Mat message(len, 1, false);
+  MPI_Recv(message.data(), len, MPI_C_DOUBLE_COMPLEX, from, kTag, comm_, MPI_STATUS_IGNORE);
+  std::vector<std::pair<Mat*, const cplx*>> part(end - begin);
+  const cplx *head = message.data(), *data = head + part.size();
+  for (std::size_t i = 0; i < part.size(); i++) {
+    part[i] = {&into[in_[begin + i].second], data};
+    data += std::int64_t(head[i].real()) * std::int64_t(head[i].imag());
+  }
+  pfor(std::int64_t(part.size()), [&](std::int64_t i) {
+    Mat m(int(head[i].real()), int(head[i].imag()), false);
+    if (!m.empty()) std::copy_n(part[i].second, m.size(), m.data());
+    *part[i].first = std::move(m);
+  });
+}
+
+void Exchange::run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spent) {
+  if (size_ == 1) return;
+  const Timer timer{st.seconds};
+  for (auto* v : {&out_, &in_}) {
+    std::sort(v->begin(), v->end());
+    v->erase(std::unique(v->begin(), v->end()), v->end());
+  }
+  // The errors of the sender are in pack(), before the first MPI_Isend: an active send must keep its buffer.
+  const std::vector<Message> messages = pack(get);
+  std::vector<MPI_Request> req(messages.size());
   if (spent) spent->clear();
-  std::vector<MPI_Request> req(buf.size());
-  for (std::size_t i = 0; i < buf.size(); i++) {
-    MPI_Isend(buf[i].data(), buf[i].rows(), MPI_C_DOUBLE_COMPLEX, to[i], tag, comm_, &req[i]);
+  for (std::size_t i = 0; i < messages.size(); i++) {
+    const Mat& m = messages[i].data;
+    MPI_Isend(m.data(), m.rows(), MPI_C_DOUBLE_COMPLEX, messages[i].to, kTag, comm_, &req[i]);
     st.messages++;
-    st.bytes += buf[i].size() * std::int64_t(sizeof(cplx));
+    st.bytes += m.size() * std::int64_t(sizeof(cplx));
   }
   for (std::size_t a = 0, b; a < in_.size(); a = b) {
     for (b = a; b < in_.size() && in_[b].first == in_[a].first; b++) {}
-    MPI_Status s;
-    int len = 0;
-    MPI_Probe(in_[a].first, tag, comm_, &s);
-    MPI_Get_count(&s, MPI_C_DOUBLE_COMPLEX, &len);
-    Mat r(len, 1, false);
-    MPI_Recv(r.data(), len, MPI_C_DOUBLE_COMPLEX, in_[a].first, tag, comm_, MPI_STATUS_IGNORE);
-    std::vector<std::pair<Mat*, const cplx*>> part(b - a);
-    const cplx *h = r.data(), *d = h + (b - a);
-    for (std::size_t i = a; i < b; i++) {
-      part[i - a] = {&into[in_[i].second], d};
-      d += std::int64_t(h[i - a].real()) * std::int64_t(h[i - a].imag());
-    }
-    pfor(std::int64_t(part.size()), [&](std::int64_t i) {
-      Mat m(int(h[i].real()), int(h[i].imag()), false);
-      if (!m.empty()) std::copy_n(part[i].second, m.size(), m.data());
-      *part[i].first = std::move(m);
-    });
+    receive(a, b, into);
   }
   MPI_Waitall(int(req.size()), req.data(), MPI_STATUSES_IGNORE);
-  st.seconds += MPI_Wtime() - t0;
   out_.clear();
   in_.clear();
+}
+void Exchange::run(const BlockMap& from, BlockMap& into, CommStats& st, BlockMap* spent) {
+  run([&](std::uint64_t k) -> const Mat& { return at(from, k); }, into, st, spent);
 }
 
 Mat pack_ints(const std::vector<int>& v) {

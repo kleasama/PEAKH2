@@ -55,20 +55,36 @@ struct CommStats {
   std::int64_t bytes = 0, messages = 0;
   double seconds = 0;
 };
+// Adds the time of its scope to a counter.
+struct Timer {
+  double& sum;
+  double start = MPI_Wtime();
+  ~Timer() { sum += MPI_Wtime() - start; }
+};
 
 // A set of block copies.  Each process adds the same items (or at least all items it sends or
 // receives); own copies are dropped.  run() sends 1 packed message per destination and clears the set.  (alg:exchange)
 class Exchange {
  public:
+  using Get = std::function<const Mat&(std::uint64_t)>;
   explicit Exchange(MPI_Comm c);
   void add(std::uint64_t k, int src, int dst);
-  // spent: map of the sources; cleared before the first receive.
-  void run(const std::function<const Mat&(std::uint64_t)>& get, BlockMap& into, CommStats& st, BlockMap* spent = nullptr);
+  // All sources are packed before the first receive.  So `into` can be the map of the sources; `spent`, if given,
+  // is the map of the sources and is cleared at that point.
+  void run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spent = nullptr);
+  void run(const BlockMap& from, BlockMap& into, CommStats& st, BlockMap* spent = nullptr);
 
  private:
+  struct Message {
+    int to;
+    Mat data;
+  };
+  std::vector<Message> pack(const Get& get) const;
+  void receive(std::size_t begin, std::size_t end, BlockMap& into) const;
+
   MPI_Comm comm_;
   int rank_ = 0, size_ = 1;
-  std::vector<std::pair<int, std::uint64_t>> out_, in_;
+  std::vector<std::pair<int, std::uint64_t>> out_, in_;  // {other process, key}
 };
 
 Mat pack_ints(const std::vector<int>& v);

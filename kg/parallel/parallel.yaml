@@ -32,12 +32,12 @@
 - id: par.exchange
   is: "block copies: 1 message per destination, packed and unpacked by pfor; can free the sources"
   doc: [alg:exchange]
-  src: [src/comm.hpp#Exchange, src/comm.cpp#Exchange::run, src/comm.hpp#spent]
+  src: [src/comm.hpp#Exchange, src/comm.cpp#Exchange::run, src/comm.cpp#Exchange::pack, src/comm.hpp#spent]
   uses: [par.key, par.stats, dense.pfor]
   tests: [test.comm]
 - id: par.stats
   is: counters of bytes, messages and wait time
-  src: [src/comm.hpp#CommStats]
+  src: [src/comm.hpp#CommStats, src/comm.hpp#Timer]
 - id: par.share
   is: integers of all boxes by maximum; sum and broadcast of 1 block in chunks of 2^28 entries
   doc: [tab:messages, sec:exchange]

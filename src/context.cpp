@@ -8,12 +8,11 @@
 namespace ph2 {
 
 Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o) {
-  const double t0 = MPI_Wtime();
+  const Timer timer{st.t_symbolic};
   MPI_Comm_size(user, &procs);
   together(user, [&] { set_up(); });
   MPI_Comm_dup(user, &comm);
   MPI_Comm_rank(comm, &rank);
-  st.t_symbolic = MPI_Wtime() - t0;
 }
 void Context::set_up() {
   const Options& o = opt;

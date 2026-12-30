@@ -127,7 +127,7 @@ std::vector<IdSide> id_sides(Context& c, const H2& h2, int level) {
         for (int r = a; r <= b; r++) ex.add(u, c.owner.home(ch), r), ex.add(v, c.owner.home(ch), r);
       }
     }
-    ex.run([&](std::uint64_t k) -> const Mat& { return at(src, k); }, got, c.st.c_build);
+    ex.run(src, got, c.st.c_build);
     got.merge(src);
   }
   std::vector<IdSide> side;
@@ -158,6 +158,7 @@ void add_columns(const Context& c, const std::vector<double>& xyz, IdSide& w) {
 // Evaluates the new columns of the open sides: tile i at group member i mod size.  The home gets all tiles.
 void sample_tiles(Context& c, const std::vector<double>& xyz, std::vector<IdSide>& side, BlockMap& tiles,
                   std::atomic<std::int64_t>& count) {
+  const Timer timer{c.st.t_sample};
   std::vector<std::size_t> old(side.size());  // number of tiles that exist
   pfor(std::int64_t(side.size()), [&](std::int64_t q) {
     old[q] = side[q].cut.size() - 1;
@@ -181,7 +182,7 @@ void sample_tiles(Context& c, const std::vector<double>& xyz, std::vector<IdSide
     *out = w->col ? c.entries(j, w->cand).adjoint() : c.entries(w->cand, j);
     count += out->size();
   });
-  ex.run([&](std::uint64_t k) -> const Mat& { return at(sent, k); }, tiles, c.st.c_build, &sent);
+  ex.run(sent, tiles, c.st.c_build, &sent);
 }
 
 // Test of the ID of f(:, 0..m-1) on the other columns of f.  Each of the first `near` test columns stands for
@@ -225,10 +226,8 @@ void id_level(Context& c, H2& h2, int level, const std::vector<double>& xyz, std
   std::vector<int> fail;  // 1 flag for each side of the level, equal on all processes
   const auto flag = [&](const IdSide& w) -> int& { return fail[2 * (w.s - c.tree.first(level)) + w.col]; };
   for (int fails = 1; fails > 0;) {
-    const double t0 = MPI_Wtime();
     sample_tiles(c, xyz, side, tiles, count);
-    const double t1 = MPI_Wtime();
-    c.st.t_sample += t1 - t0;
+    const Timer timer{c.st.t_id};
     fail.assign(2 * c.tree.count(level), 0);
     pfor_each(side, [&](const IdSide& w) {
       if (w.open && c.mine(w.s)) flag(w) = !find_basis(c, h2, w, tiles);
@@ -245,7 +244,6 @@ void id_level(Context& c, H2& h2, int level, const std::vector<double>& xyz, std
       for (std::size_t i = 0; i + 1 < w.cut.size(); i++) tiles.erase(w.tile(i));
       w.cut = {0};
     }
-    c.st.t_id += MPI_Wtime() - t1;
   }
 }
 
@@ -335,7 +333,7 @@ H2 build_h2(Context& c) {
           ex.add(key(Kind::SkelV, y), c.owner.home(y), c.rank);
         }
   }
-  ex.run([&](std::uint64_t k) -> const Mat& { return at(sk, k); }, got, c.st.c_build);
+  ex.run(sk, got, c.st.c_build);
   got.merge(sk);
   fill_blocks(
       c, tasks, [&](int x) { return unpack_ints(at(got, key(Kind::SkelU, x))); },
@@ -347,7 +345,7 @@ H2 build_h2(Context& c) {
 
 void build_near(Context& c, H2& h) {
   const Tree& t = c.tree;
-  const double t0 = MPI_Wtime();
+  const Timer timer{c.st.t_near};
   std::atomic<std::int64_t> count{0};
   std::vector<BlockTask> tasks;
   for (int x : c.homes(t.depth))
@@ -355,7 +353,6 @@ void build_near(Context& c, H2& h) {
       if (y != x) tasks.push_back({x, y, &h.near[key(Kind::Near, x, y)]});
   const auto dofs = [&](int x) { return range(t.beg[x], t.end[x]); };
   fill_blocks(c, tasks, dofs, dofs, count);
-  c.st.t_near += MPI_Wtime() - t0;
   c.st.entries += count;
 }
 
@@ -472,7 +469,7 @@ BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap
     const auto [x, y, s, m] = task;
     *m = pack_herm(weight_term(c, h, gram, got, x, y, s));
   });
-  ex.run([&](std::uint64_t k) -> const Mat& { return at(out, k); }, in, c.st.c_build, &out);
+  ex.run(out, in, c.st.c_build, &out);
   unpack(in);
   return in;
 }
@@ -495,7 +492,7 @@ BlockMap parent_terms(Context& c, const H2& h, const Sides& weight, int level) {
     const Mat e = transfer(h, x, b, s);
     *m = mul(mul(e, weight[s][x]), e, 'N', 'C');
   });
-  ex.run([&](std::uint64_t k) -> const Mat& { return at(term, k); }, term, c.st.c_build);
+  ex.run(term, term, c.st.c_build);
   return term;
 }
 // Weights Z, top-down: terms in ascending order of the partner, then the parent term.  Frees the Grams.  (eq:weight)
@@ -572,7 +569,7 @@ void project_couplings(Context& c, H2& h, const Sides& change) {
 // (alg:recompress)
 void recompress(Context& c, H2& h) {
   if (c.lists.top > c.tree.depth) return;
-  const double t0 = MPI_Wtime();
+  const Timer timer{c.st.t_recomp};
   Sides gram = basis_grams(c, h);
   Sides weight = weights(c, h, std::move(gram));
   const Sides change = truncate(c, h, std::move(weight));
@@ -580,7 +577,6 @@ void recompress(Context& c, H2& h) {
   for (int x = 1; x < c.tree.nodes(); x++) h.ru[x] = h.u[x].cols(), h.rv[x] = h.v[x].cols();
   share_max(c.comm, h.ru);
   share_max(c.comm, h.rv);
-  c.st.t_recomp += MPI_Wtime() - t0;
 }
 
 // 3 sweeps: up (V^* x), couplings, down (U y) and near blocks.  (sec:apply)
@@ -632,7 +628,7 @@ Mat h2_apply(Context& c, const H2& h, const Mat& x) {
     const auto [p, y, m] = task;
     *m = mul(at(h.coup, key(Kind::Coup, p, y)), c.mine(y) ? up[y] : at(src, key(Kind::Vec, y)));
   });
-  back.run([&](std::uint64_t k) -> const Mat& { return at(part, k); }, part, cs);
+  back.run(part, part, cs);
   Mat out(x.rows(), nr);
   for (int l = top; l <= t.depth; l++) {
     BlockMap got;
