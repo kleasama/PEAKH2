@@ -141,6 +141,8 @@ if(PEAKH2_BENCH AND PEAKH2_PEAKMOM)
   ph2_bench_test(ph2_run.mie "\"mie\":3\\.[67][0-9]*e-02" $<TARGET_FILE:ph2_run> case rwg n 4 k 2)
   ph2_bench_test(ph2_run.alpha "\"mie\":3\\.[12][0-9]*e-02" $<TARGET_FILE:ph2_run> case rwg n 4 k 2 alpha 1)
   ph2_bench_test(ph2_run.negative_k "\"mie\":-1" $<TARGET_FILE:ph2_run> case rwg n 2 k -1)  # no Mie series
+  ph2_bench_test(ph2_run.cube "\"N\":648,.*\"error\":[1-9].[0-9]*e-0[5-9]"
+                 $<TARGET_FILE:ph2_run> case rwg_cube n 6 k 3 dense 1)
   # Unit sphere, 180 triangles.  Back scatter of the Mie series: 10.58 dBsm for k 1, 2.14 dBsm for k 3.
   set(sphere ${PROJECT_SOURCE_DIR}/examples/sphere.off)
   ph2_bench_test(ph2_scatter.mie "edge 0\\.066 .* 180 +10\\.[3-8]" $<TARGET_FILE:ph2_scatter> ${sphere} 1)

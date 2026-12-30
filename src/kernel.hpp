@@ -48,6 +48,7 @@ struct Mesh {
 };
 Mesh icosphere(int divisions, std::array<double, 3> semi_axes);  // 20 divisions^2 triangles
 Mesh plate(int nx, int ny, double lx, double ly);                // z = 0, normal +z
+Mesh box(int divisions);                                         // unit cube, 12 divisions^2 triangles
 
 #ifdef PEAKH2_WITH_PEAKMOM
 // PEC surface integral equation on RWG functions, entries from PEAKMOM.  zeta: wave impedance.

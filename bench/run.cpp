@@ -23,10 +23,13 @@ using namespace ph2;
 
 namespace {
 const std::vector<args::Option> kOptions = {
-    {"case", "ellipsoid", "point kernels: sphere, ellipsoid, first (first kind), plates; with PEAKMOM: rwg, rwg_plate"},
-    {"n", "8000", "points; rwg: edge divisions of the icosahedron (N = 30 n^2); rwg_plate: divisions of a side"},
-    {"k", "1", "wave number (1/m); largest semi-axis 1 m, side of a plate 1 m"},
-    {"alpha", "0.5", "rwg: 1 EFIE, 0 MFIE, between: CFIE"},
+    {"case", "ellipsoid",
+     "point kernels: sphere, ellipsoid, first (first kind), plates; with PEAKMOM: rwg (sphere), rwg_plate, rwg_cube"},
+    {"n", "8000",
+     "points; rwg: edge divisions of the icosahedron (N = 30 n^2); rwg_plate: divisions of a side; "
+     "rwg_cube: divisions of an edge (N = 18 n^2)"},
+    {"k", "1", "wave number (1/m); largest semi-axis 1 m, side of a plate, edge of the cube 1 m"},
+    {"alpha", "0.5", "rwg, rwg_cube: 1 EFIE, 0 MFIE, between: CFIE"},
     {"distance", "0.1", "plates: distance of the 2 plates (m)"},
     {"nrhs", "1", "right-hand sides"},
     {"dense", "0", "1: also the error against dense LU on process 0"},

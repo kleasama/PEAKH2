@@ -112,4 +112,26 @@ Mesh plate(int nx, int ny, double lx, double ly) {
   return m;
 }
 
+Mesh box(int q) {
+  Mesh m;
+  std::map<std::array<int, 3>, int> id;  // a vertex of 2 or 3 faces gets 1 number
+  for (int axis : {0, 1, 2})
+    for (int side : {0, q}) {
+      const auto vert = [&](int a, int b) {
+        std::array<int, 3> p;
+        p[axis] = side, p[(axis + 1) % 3] = side ? a : b, p[(axis + 2) % 3] = side ? b : a;  // normal outwards
+        const auto [it, fresh] = id.try_emplace(p, int(m.v.size() / 3));
+        if (fresh)
+          for (int c : p) m.v.push_back(double(c) / q);
+        return it->second;
+      };
+      for (int b = 0; b < q; b++)
+        for (int a = 0; a < q; a++) {
+          const int v0 = vert(a, b), v1 = vert(a + 1, b), v2 = vert(a + 1, b + 1), v3 = vert(a, b + 1);
+          m.t.insert(m.t.end(), {v0, v1, v2, v0, v2, v3});
+        }
+    }
+  return m;
+}
+
 }  // namespace ph2

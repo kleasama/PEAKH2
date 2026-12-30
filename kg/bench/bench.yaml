@@ -12,7 +12,7 @@
   uses: [h2.options]
   tests: [test.bench]
 - id: bench.cases
-  is: "problems of the benchmark programs: point kernels on ellipsoids and plates, RWG sphere and plate"
+  is: "problems of the benchmark programs: point kernels on ellipsoids and plates, RWG sphere, plate, cube"
   src: [bench/cases.hpp#make_kernel]
   doc: [sec:pointkernel, sec:accuracy]
   uses: [kernel.point, kernel.rwg]

@@ -35,7 +35,7 @@
   src: [src/kernel_synth.cpp#ellipsoid, src/kernel_synth.cpp#two_plates]
   tests: [test.point_kernel]
 - id: kernel.mesh
-  is: "triangle meshes: icosphere (20 q^2 triangles) on an ellipsoid; flat plate"
+  is: "triangle meshes: icosphere (20 q^2 triangles) on an ellipsoid; flat plate; unit cube"
   doc: [sec:use, sec:accuracy]
-  src: [src/kernel_synth.cpp#icosphere, src/kernel_synth.cpp#plate]
+  src: [src/kernel_synth.cpp#icosphere, src/kernel_synth.cpp#plate, src/kernel_synth.cpp#box]
   tests: [test.mesh]

@@ -114,3 +114,21 @@ TEST(plate_has_the_correct_area_and_boundary) {
   CHECK(int(e.size()) == 3 * nt && rim == 2 * (4 + 3));
   CHECK_LE(std::abs(area - 1), 1e-14);
 }
+
+TEST(box_is_closed_and_oriented) {
+  for (int q : {1, 2, 5}) {
+    const Mesh m = box(q);
+    const int nv = int(m.v.size() / 3), nt = int(m.t.size() / 3);
+    const auto e = directed_edges(m);
+    CHECK(nt == 12 * q * q && int(e.size()) == 3 * nt && nv - int(e.size()) / 2 + nt == 2);
+    for (const auto& [a, b] : e) CHECK(e.count({b, a}));
+    double area = 0;
+    for (int t = 0; t < nt; t++) {
+      const V3 a = at(m.v, m.t[3 * t]), n = cross(at(m.v, m.t[3 * t + 1]) - a, at(m.v, m.t[3 * t + 2]) - a);
+      CHECK_LE(std::abs(len(n) - 1.0 / (q * q)), 1e-15);
+      area += len(n) / 2;
+    }
+    CHECK_LE(std::abs(area - 6), 1e-13);
+    CHECK_LE(std::abs(volume(m) - 1), 1e-13);  // outward normals
+  }
+}

@@ -60,10 +60,11 @@
         tests/test_kernel.cpp#normals_point_out_of_the_body]
   uses: [test.harness]
 - id: test.mesh
-  is: "meshes: closed and oriented icosphere; plate area and boundary"
+  is: "meshes: closed and oriented icosphere and cube; plate area and boundary"
   doc: [tab:tests]
   src: [tests/test_kernel.cpp#icosphere_is_closed_and_oriented,
-        tests/test_kernel.cpp#plate_has_the_correct_area_and_boundary, tests/geometry.hpp]
+        tests/test_kernel.cpp#plate_has_the_correct_area_and_boundary,
+        tests/test_kernel.cpp#box_is_closed_and_oriented, tests/geometry.hpp]
   uses: [test.harness]
 - id: test.rwg
   is: RWG entries against point moments; symmetry, loops, DoF order, sign, waves, any block, bad meshes
