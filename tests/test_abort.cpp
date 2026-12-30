@@ -1,4 +1,4 @@
-// A fault on process 1 only (kernel error, or no memory): the job must end.  ctest needs the message of the solver (solver.cmake).
+// A fault on process 1 only (kernel error, or no memory): the job must end.  ctest needs the message of the solver.
 #include <sys/resource.h>
 #include <unistd.h>
 

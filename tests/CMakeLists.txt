@@ -25,11 +25,32 @@ function(ph2_test name)
 endfunction()
 set(PEAKH2_MPIEXEC_FLAGS "" CACHE STRING "Extra mpiexec options")
 
-# The solver suite is the contract; the unit suites are in the files below.
+# All suites.  test_solver is the contract, the others follow the modules of src/.
 ph2_test(test_solver PROCS 1 2 3 5)
 ph2_test(test_solver PROCS 1 2 THREADS 2)
-include(unit.cmake)
-include(solver.cmake)
+ph2_test(test_dense)
+ph2_test(test_dense THREADS 3)
+ph2_test(test_tree)
+ph2_test(test_comm PROCS 1 2 3 5 9)
+ph2_test(test_root PROCS 1 2 3 4)
+ph2_test(test_kernel)
+ph2_test(test_h2 PROCS 1 3 6)
+ph2_test(test_h2 THREADS 3)  # all cases with 3 threads, but not the 2 spheres
+ph2_test(test_rss PROCS 1 3 6)
+# Passes only if the job ends with the message of the failed process.  TIMEOUT is below the alarm of test_abort:
+# ctest ignores the exit code, so a job that hangs and ends by the alarm would pass.
+set(faults "build:bad entry" "residual:bad entry" "plain:unknown error")
+if(NOT PEAKH2_SANITIZE)  # the address sanitizer ends the process if there is no memory
+  list(APPEND faults "memory:std..bad_alloc")
+endif()
+foreach(c ${faults})
+  string(REPLACE ":" ";" c "${c}")
+  list(GET c 0 what)
+  list(GET c 1 text)
+  ph2_test(test_abort PROCS 3 ARG ${what})
+  set_tests_properties(test_abort.${what}.p3t1 PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "peakh2: process 1: ${text}")
+endforeach()
 
 # Benchmark programs: no far field, a small error, a wrong option, a fault on 1 of 2 processes.
 function(ph2_bench_test name result)
