@@ -1720,7 +1720,7 @@ option & default & meaning\\
 \begin{table}[H]
 \centering
 \caption{Cost of the tasks in the replay model.}\label{tab:replaycost}
-\begin{tabular}{@{}llL{78mm}@{}}
+\begin{tabular}{@{}lL{58mm}L{62mm}@{}}
 \toprule
 phase & work of a task & rate\\
 \midrule
@@ -2522,17 +2522,17 @@ Table~\ref{tab:boxspeed} gives the LU time with the split of Section~\ref{sec:bo
 \toprule
 quantity & $N$ & $\kappa$ & $P\times t$ & time (s)\\
 \midrule
-median (range) of 2 runs & 32\,000 & 44 & $1\times1$ & 13.2 (12.8 to 13.5)\\
-median (range) of 3 runs & 32\,000 & 44 & $1\times2$ & 7.9 (6.9 to 8.3)\\
-median (range) of 4 runs & 32\,000 & 44 & $1\times4$ & 5.2 (4.8 to 5.4)\\
-chain of all loops & 128\,000 & 44 & & 0.90\\
+median (range) of 3 runs & 32\,000 & 44 & $1\times1$ & 9.9 (9.9 to 10.6)\\
+median (range) of 3 runs & 32\,000 & 44 & $1\times2$ & 5.6 (5.5 to 5.7)\\
+median (range) of 3 runs & 32\,000 & 44 & $1\times4$ & 3.1 (3.1 to 3.2)\\
+chain of all loops (another session) & 128\,000 & 44 & & 0.90\\
 \midrule
-model & 64\,000 & 44 & $1\times32$ & 1.53\\
-model & 64\,000 & 44 & $4\times32$ & 1.12\\
-model & 64\,000 & 44 & $64\times32$ & 1.06\\
-model & 128\,000 & 10 & $1\times32$ & 0.75\\
-model & 128\,000 & 10 & $4\times32$ & 0.37\\
-model & 128\,000 & 10 & $64\times32$ & 0.27\\
+model & 64\,000 & 44 & $1\times32$ & 0.86\\
+model & 64\,000 & 44 & $4\times32$ & 0.64\\
+model & 64\,000 & 44 & $64\times32$ & 0.65\\
+model & 128\,000 & 10 & $1\times32$ & 0.39\\
+model & 128\,000 & 10 & $4\times32$ & 0.20\\
+model & 128\,000 & 10 & $64\times32$ & 0.16\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2541,16 +2541,16 @@ model & 128\,000 & 10 & $64\times32$ & 0.27\\
 \centering
 \begin{tikzpicture}
 \begin{axis}[name=a,title={build},width=80mm,height=60mm,xlabel={$P$},xmode=log,ymode=log,log basis x=4,xtick={4,16,64,256,1024},xticklabels={4,16,64,256,1024},xmin=3.4,xmax=1200,ymin=0.008,ymax=1.3,ytick={0.01,0.1,0.5,1},yticklabels={0.01,0.1,0.5,1},grid=major,grid style={gray!25},tick label style={font=\footnotesize},title style={font=\small},legend pos=south west,legend style={font=\footnotesize,draw=none,fill=none},legend cell align=left]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.981)(16,0.92)(64,0.783)(256,0.458)(1024,0.263)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.986)(16,0.934)(64,0.825)(256,0.633)(1024,0.41)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.992)(16,0.946)(64,0.846)(256,0.661)(1024,0.564)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.974)(16,0.887)(64,0.682)(256,0.339)(1024,0.141)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.977)(16,0.894)(64,0.691)(256,0.399)(1024,0.164)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.978)(16,0.89)(64,0.665)(256,0.37)(1024,0.154)};
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$}
 \end{axis}
 \begin{axis}[at={(a.outer south east)},anchor=outer south west,title={LU},width=80mm,height=60mm,xlabel={$P$},xmode=log,ymode=log,log basis x=4,xtick={4,16,64,256,1024},xticklabels={4,16,64,256,1024},xmin=3.4,xmax=1200,ymin=0.008,ymax=1.3,ytick={0.01,0.1,0.5,1},yticklabels={0.01,0.1,0.5,1},grid=major,grid style={gray!25},tick label style={font=\footnotesize},title style={font=\small},legend pos=south west,legend style={font=\footnotesize,draw=none,fill=none},legend cell align=left]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.788)(16,0.439)(64,0.184)(256,0.0673)(1024,0.0195)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.866)(16,0.571)(64,0.288)(256,0.121)(1024,0.0393)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.921)(16,0.703)(64,0.426)(256,0.219)(1024,0.0852)};
-\addplot[black,dashed,mark=o,mark options={solid},thick] coordinates {(4,0.709)(16,0.328)(64,0.121)(256,0.0438)(1024,0.0126)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.78)(16,0.423)(64,0.172)(256,0.0615)(1024,0.0175)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.861)(16,0.561)(64,0.277)(256,0.115)(1024,0.0362)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.918)(16,0.696)(64,0.418)(256,0.211)(1024,0.0813)};
+\addplot[black,dashed,mark=o,mark options={solid},thick] coordinates {(4,0.702)(16,0.32)(64,0.118)(256,0.0426)(1024,0.0123)};
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$,{$N=128\,000$, $\kappa=44$}}
 \end{axis}
 \end{tikzpicture}
@@ -2558,11 +2558,11 @@ model & 128\,000 & 10 & $64\times32$ & 0.27\\
 \label{fig:replay}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item Model against measurement, $N=512\,000$, $P=4$: build 20.3 against 28.2\,s, LU 13.4 against 15.7\,s. The model does not contain the memory bandwidth that 4 processes share.
-\item The build scales: its tasks are independent on each level, and a sample moves between the processes of 1 group only.
-\item With RWG entries (mean 1.0\,$\mu$s, Table~\ref{tab:scalingrwg}) the build efficiency for $N=32\,000$ is 0.94, 0.86, 0.66 for $P=16$, 64, 256. The model gives each entry the same time.
-\item The LU does not scale in the strong sense. A coarse level has fewer boxes than $P\,n_\text{col}$. For $N=128\,000$ the LU time does not go below 0.27\,s, also with $t=32$ (Table~\ref{tab:boxspeed}). The chain of 1 box is the QR and the eigenvalue solver of K1.
-\item Weak scaling of the LU with $n$ unknowns for each process: $\frac{P\,T_1(n)}{T_1(Pn)}\,E_P(Pn)$, with the efficiency $E_P$ of Figure~\ref{fig:replay} and the measured time $T_1$ of 1 thread: 0.82, 2.88, 10.6, 43.9\,s for $N=8000$, $32\,000$, $128\,000$, $512\,000$ (best of 2 to 6 runs). $n=32\,000$: 0.94, 0.74 for $P=4$, 16. $n=8000$: 0.90, 0.71, 0.51 for $P=4$, 16, 64.
+\item Model against measurement, $N=512\,000$, $P=4$, same session (2 runs): build 13.1 against 13.6 to 16.3\,s, LU 9.1 against 9.1 to 9.4\,s, solve 0.49 against 0.55 to 0.60\,s. The model does not contain the memory bandwidth that 4 processes share.
+\item The build scales to about $P=64$: its tasks are independent on each level, and a sample moves between the processes of 1 group only. Tree, lists and owner map need 0.03 to 0.05\,s on each process ($N=128\,000$), a third of the build time for $P=256$.
+\item With RWG entries (mean 1.0\,$\mu$s, Table~\ref{tab:scalingrwg}) the build efficiency for $N=32\,000$ is 0.94, 0.85, 0.64 for $P=16$, 64, 256. The model gives each entry the same time.
+\item The LU does not scale in the strong sense. A coarse level has fewer boxes than $P\,n_\text{col}$. For $N=128\,000$ the speedup does not go above 65, also with $t=64$ (Table~\ref{tab:replaypairs}). The chain of 1 box is the QR and the eigenvalue solver of K1.
+\item Weak scaling of the LU with $n$ unknowns for each process: $\frac{P\,T_1(n)}{T_1(Pn)}\,E_P(Pn)$, with the efficiency $E_P$ of Figure~\ref{fig:replay} and the measured time $T_1$ of 1 thread: 0.82, 2.88, 10.6, 43.9\,s for $N=8000$, $32\,000$, $128\,000$, $512\,000$ (best of 2 to 6 runs). $n=32\,000$: 0.94, 0.73 for $P=4$, 16. $n=8000$: 0.89, 0.69, 0.50 for $P=4$, 16, 64.
 \end{itemize}
 
 %======================================================================================
