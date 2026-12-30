@@ -67,8 +67,9 @@ struct Context {
   bool mine(int x) const { return owner.home(x) == rank; }
   std::vector<int> homes(int level) const;          // boxes of a level with home on this process
   std::vector<int> groups(int level) const;         // boxes of a level with this process in the group
-  // Entries at tree positions: of D A D, or of A.
-  Mat entries(const std::vector<int>& rows, const std::vector<int>& cols, bool scaled = true) const;
+  // Entries at tree positions: of D A D, and of A.  An entry that is not finite is an error.
+  Mat entries(const std::vector<int>& rows, const std::vector<int>& cols) const;
+  Mat raw_entries(const std::vector<int>& rows, const std::vector<int>& cols) const;
   std::pair<int, int> local_range() const;          // tree positions of the local vector part
   // Absolute cut of the ID and of the truncation at the relative tolerance tol: the result does not need a far
   // field that is weaker.  (eq:rank, eq:trunc)

@@ -36,7 +36,8 @@ class Solver {
  private:
   // Throws on all processes if 1 of them has a wrong row number, or if the column numbers differ.
   void check(const Mat& x, std::int64_t rows) const;
-  void rescale(Mat& local, bool inverse) const;
+  void scale(Mat& local) const;    // x <- D x
+  void unscale(Mat& local) const;  // x <- D^-1 x
   int rows() const { return c_.local_range().second - c_.local_range().first; }
   mutable Context c_;
   H2 h_;

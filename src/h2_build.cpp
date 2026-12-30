@@ -75,8 +75,8 @@ NearView view_near(const Context& c, int x, bool all) {
     const int count = y == x ? 0 : all ? t.size(y) : 1;
     for (int j = 0; j < count; j++) v.at.push_back(t.beg[y] + (x + j) % t.size(y));
   }
-  v.row = c.entries(dofs(t, x), v.at, false);
-  v.col = c.entries(v.at, dofs(t, x), false);
+  v.row = c.raw_entries(dofs(t, x), v.at);
+  v.col = c.raw_entries(v.at, dofs(t, x));
   return v;
 }
 

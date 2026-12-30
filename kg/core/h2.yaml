@@ -12,7 +12,7 @@
 - id: h2.entries
   is: "entries at tree positions: maps to DoF numbers, scales, rejects entries that are not finite"
   doc: [tab:equilibrate-use, tab:errors]
-  src: [src/context.cpp#Context::entries]
+  src: [src/context.cpp#Context::entries, src/context.cpp#Context::raw_entries]
   uses: [h2.context, kernel.interface]
   tests: [test.input]
 - id: h2.equilibrate

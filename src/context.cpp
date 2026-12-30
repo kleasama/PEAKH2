@@ -107,7 +107,13 @@ std::pair<int, int> Context::local_range() const {
   if (h.empty()) return {0, 0};
   return {tree.beg[h.front()], tree.end[h.back()]};
 }
-Mat Context::entries(const std::vector<int>& rows, const std::vector<int>& cols, bool scaled) const {
+Mat Context::entries(const std::vector<int>& rows, const std::vector<int>& cols) const {
+  Mat m = raw_entries(rows, cols);
+  for (int j = 0; j < m.cols(); j++)
+    for (int i = 0; i < m.rows(); i++) m(i, j) *= d[rows[i]] * d[cols[j]];
+  return m;
+}
+Mat Context::raw_entries(const std::vector<int>& rows, const std::vector<int>& cols) const {
   std::vector<int> r(rows.size()), q(cols.size());
   for (std::size_t i = 0; i < r.size(); i++) r[i] = tree.perm[rows[i]];
   for (std::size_t i = 0; i < q.size(); i++) q[i] = tree.perm[cols[i]];
@@ -115,11 +121,9 @@ Mat Context::entries(const std::vector<int>& rows, const std::vector<int>& cols,
   if (m.empty()) return m;
   (memory ? *memory : a).block(r, q, m);
   for (int j = 0; j < m.cols(); j++)
-    for (int i = 0; i < m.rows(); i++) {
+    for (int i = 0; i < m.rows(); i++)
       if (!std::isfinite(m(i, j).real()) || !std::isfinite(m(i, j).imag()))
         throw std::runtime_error("entry (" + std::to_string(r[i]) + ", " + std::to_string(q[j]) + ") is not finite");
-      if (scaled) m(i, j) *= d[rows[i]] * d[cols[j]];
-    }
   return m;
 }
 
