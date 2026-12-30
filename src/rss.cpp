@@ -41,7 +41,7 @@ std::vector<Product> form_products(Context& c, Kind kind, const BlockMap& panel,
   if (c.procs == 1) return v;
   for (Product& p : v)
     if (p.here && !c.mine(p.d)) sent[key(Kind::Aux, p.d, p.s)] = std::move(p.m);
-  products.run(sent, received, c.st.c_solve, &sent);
+  products.run(std::move(sent), received, c.st.c_solve);
   std::erase_if(v, [&](const Product& p) { return !c.mine(p.d); });
   for (Product& p : v)
     if (!p.here) p.m = std::move(at(received, key(Kind::Aux, p.d, p.s)));

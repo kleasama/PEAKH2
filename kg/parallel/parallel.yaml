@@ -33,7 +33,7 @@
 - id: par.exchange
   is: "block copies: 1 message per destination, packed and unpacked by pfor; can free the sources"
   doc: [alg:exchange]
-  src: [src/comm.hpp#Exchange, src/comm.cpp#Exchange::run, src/comm.cpp#Exchange::pack, src/comm.hpp#spent]
+  src: [src/comm.hpp#Exchange, src/comm.cpp#Exchange::run, src/comm.cpp#Exchange::pack]
   uses: [par.key, par.stats, dense.pfor]
   tests: [test.comm]
 - id: par.stats

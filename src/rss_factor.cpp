@@ -241,7 +241,7 @@ std::vector<Mat> Elimination::send_grams(const Round& r, std::vector<Mat> gram) 
     ex.add(s.gram_key(), s.own, c_.owner.home(s.b));
     if (s.own == c_.rank && !c_.mine(s.b)) sent[s.gram_key()] = std::move(gram[i]);
   }
-  ex.run(sent, received, c_.st.c_factor, &sent);
+  ex.run(std::move(sent), received, c_.st.c_factor);
   for (std::size_t i = 0; i < gram.size(); i++) {
     const Slot& s = r.ring[i];
     if (s.own != c_.rank && c_.mine(s.b)) gram[i] = std::move(at(received, s.gram_key()));
@@ -431,7 +431,7 @@ BlockMap Elimination::send_child_blocks(int l) {
     for (int y : c_.lists.ring[x]) add(x, y);
   }
   pfor_each(tasks, [&](const BlockTask& t) { *t.out = child_block(t.x, t.y); });
-  ex.run(sent, received, c_.st.c_factor, &sent);
+  ex.run(std::move(sent), received, c_.st.c_factor);
   return received;
 }
 
