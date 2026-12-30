@@ -1,6 +1,5 @@
 // Build of the H2-matrix: scaling, nested ID, coupling and near blocks.
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <numeric>
 #include <utility>
@@ -32,11 +31,10 @@ std::vector<int> dofs(const Tree& t, int x) {
   return v;
 }
 
-// Blocks of D A D: tree positions rows(x) and cols(y) for the task (x, y).  count: entries evaluated.  Up to 6
-// neighbour tasks with the same x are 1 kernel call: an RWG kernel then computes each triangle pair 1 time.
+// Blocks of D A D: tree positions rows(x) and cols(y) for the task (x, y).  Up to 6 neighbour tasks with the same x
+// are 1 kernel call: an RWG kernel then computes each triangle pair once.
 template <class Rows, class Cols>
-void fill_blocks(const Context& c, const std::vector<BlockTask>& tasks, const Rows& rows, const Cols& cols,
-                 std::atomic<std::int64_t>& count) {
+void fill_blocks(Context& c, const std::vector<BlockTask>& tasks, const Rows& rows, const Cols& cols) {
   constexpr std::size_t most = 6;
   std::vector<std::size_t> cut{0};
   for (std::size_t i = 1; i <= tasks.size(); i++)
@@ -48,7 +46,6 @@ void fill_blocks(const Context& c, const std::vector<BlockTask>& tasks, const Ro
       all.insert(all.end(), v.begin(), v.end());
     }
     const Mat m = c.entries(rows(tasks[cut[g]].x), all);
-    count += m.size();
     int j = 0;
     for (std::size_t i = cut[g]; i < cut[g + 1]; i++) {
       const int n = int(cols(tasks[i].y).size());
@@ -56,11 +53,12 @@ void fill_blocks(const Context& c, const std::vector<BlockTask>& tasks, const Ro
       j += n;
     }
   });
+  for (const BlockTask& task : tasks) c.st.entries += task.out->size();
 }
 // Near blocks: all entries of 2 leaves.
-void fill_near(const Context& c, const std::vector<BlockTask>& tasks, std::atomic<std::int64_t>& count) {
+void fill_near(Context& c, const std::vector<BlockTask>& tasks) {
   const auto of = [&](int x) { return dofs(c.tree, x); };
-  fill_blocks(c, tasks, of, of, count);
+  fill_blocks(c, tasks, of, of);
 }
 
 // What the scaling reads from the row and the column of a leaf x, apart from A_xx.
@@ -118,15 +116,15 @@ void scaling_step(Context& c, const std::vector<int>& leaves, const BlockMap& ne
 // D: the largest near entry of each row and column of D A D is about 1.  The rule sees the leaf diagonal blocks
 // (`near`) and, for each other near leaf, 1 row and 1 column.  If these show a larger entry than the diagonal
 // block (blocks of field pairs can be 0 or tiny), the leaf reads its near blocks in full.  (eq:maxscaling, eq:weakleaf)
-void equilibrate(Context& c, BlockMap& near, std::atomic<std::int64_t>& count) {
+void equilibrate(Context& c, BlockMap& near) {
   const auto leaves = c.homes(c.tree.depth);
   std::vector<NearView> view(leaves.size());
   for (bool all : {false, true}) {
     pfor(std::int64_t(leaves.size()), [&](std::int64_t i) {
-      if (!view[i].weak) return;
-      view[i] = view_near(c, leaves[i], all);
-      count += view[i].row.size() + view[i].col.size();
+      if (view[i].weak) view[i] = view_near(c, leaves[i], all);
     });
+    for (const NearView& v : view)
+      if (v.weak) c.st.entries += v.row.size() + v.col.size();
     c.d.assign(c.tree.n, 1.0);
     for (int step = 0; step < 6; step++) scaling_step(c, leaves, near, view);
     int weak = std::any_of(view.begin(), view.end(), [](const NearView& v) { return v.weak; });
@@ -142,13 +140,13 @@ void equilibrate(Context& c, BlockMap& near, std::atomic<std::int64_t>& count) {
 }
 
 // Leaf blocks A_xx, then D, then s: the absolute thresholds of the next steps need s.
-void diagonal_blocks(Context& c, H2& h, std::atomic<std::int64_t>& count) {
+void diagonal_blocks(Context& c, H2& h) {
   const Timer timer{c.st.t_near};
   std::vector<BlockTask> tasks;
   for (int x : c.homes(c.tree.depth)) tasks.push_back({x, x, &h.near[key(Kind::Near, x, x)]});
   c.d.assign(c.tree.n, 1.0);  // blocks of A; equilibrate() sets D and scales them
-  fill_near(c, tasks, count);
-  if (c.opt.equilibrate) equilibrate(c, h.near, count);
+  fill_near(c, tasks);
+  if (c.opt.equilibrate) equilibrate(c, h.near);
   std::vector<double> norm(tasks.size());
   pfor(std::int64_t(tasks.size()), [&](std::int64_t i) { norm[i] = norm2(*tasks[i].out); });
   c.norm = 0;
@@ -217,8 +215,7 @@ void add_columns(const Context& c, const std::vector<double>& xyz, IdSide& w) {
 }
 
 // Evaluates the new columns of the open sides: tile i at group member i mod size.  The home gets all tiles.
-void sample_tiles(Context& c, const std::vector<double>& xyz, std::vector<IdSide>& sides, BlockMap& tiles,
-                  std::atomic<std::int64_t>& count) {
+void sample_tiles(Context& c, const std::vector<double>& xyz, std::vector<IdSide>& sides, BlockMap& tiles) {
   const Timer timer{c.st.t_sample};
   std::vector<std::size_t> old(sides.size());  // number of tiles that exist
   pfor(std::int64_t(sides.size()), [&](std::int64_t q) {
@@ -241,8 +238,8 @@ void sample_tiles(Context& c, const std::vector<double>& xyz, std::vector<IdSide
     const auto [w, i, out] = task;
     const std::vector<int> j(w->smp.begin() + w->cut[i], w->smp.begin() + w->cut[i + 1]);
     *out = w->side == kRow ? c.entries(w->cand, j) : c.entries(j, w->cand).adjoint();
-    count += out->size();
   });
+  for (const Task& task : tasks) c.st.entries += task.out->size();
   ex.run(std::move(sent), tiles, c.st.c_build);
 }
 
@@ -281,13 +278,13 @@ bool find_basis(const Context& c, H2& h, const IdSide& w, const BlockMap& tiles)
 }
 
 // Nested ID of 1 level.  A side that fails the test keeps all its columns and gets 1.5 x the sample.  (alg:id)
-void id_level(Context& c, H2& h, int level, const std::vector<double>& xyz, std::atomic<std::int64_t>& count) {
+void id_level(Context& c, H2& h, int level, const std::vector<double>& xyz) {
   std::vector<IdSide> sides = id_sides(c, h, level);
   BlockMap tiles;         // at home: A(cand, smp) of the open sides
   std::vector<int> fail;  // 1 flag for each side of the level, equal on all processes
   const auto flag = [&](const IdSide& w) -> int& { return fail[2 * (w.x - c.tree.first(level)) + w.side]; };
   for (int fails = 1; fails > 0;) {
-    sample_tiles(c, xyz, sides, tiles, count);
+    sample_tiles(c, xyz, sides, tiles);
     const Timer timer{c.st.t_id};
     fail.assign(2 * c.tree.count(level), 0);
     pfor_each(sides, [&](const IdSide& w) {
@@ -319,16 +316,16 @@ std::vector<double> tree_points(const Context& c) {
 }
 
 // Bases and skeletons, leaves first.
-void nested_bases(Context& c, H2& h, std::atomic<std::int64_t>& count) {
+void nested_bases(Context& c, H2& h) {
   for (auto* v : {&h.u, &h.v}) v->resize(c.tree.nodes());
   for (auto* v : {&h.su, &h.sv}) v->resize(c.tree.nodes());
   const auto xyz = tree_points(c);  // 24 N bytes: during the ID only
-  for (int l = c.tree.depth; l >= c.lists.top; l--) id_level(c, h, l, xyz, count);
+  for (int l = c.tree.depth; l >= c.lists.top; l--) id_level(c, h, l, xyz);
   h.share_ranks(c.comm);
 }
 
 // Coupling blocks A(row skeleton of x, column skeleton of y): only skeleton lists travel.  (eq:coupling)
-void couplings(Context& c, H2& h, std::atomic<std::int64_t>& count) {
+void couplings(Context& c, H2& h) {
   const Timer timer{c.st.t_coup};
   const Owner& o = c.owner;
   Exchange ex(c.comm);
@@ -355,30 +352,26 @@ void couplings(Context& c, H2& h, std::atomic<std::int64_t>& count) {
   skel.merge(own);
   const auto rows = [&](int x) { return unpack_ints(at(skel, key(Kind::SkelU, x))); };
   const auto cols = [&](int y) { return unpack_ints(at(skel, key(Kind::SkelV, y))); };
-  fill_blocks(c, tasks, rows, cols, count);
+  fill_blocks(c, tasks, rows, cols);
 }
 }  // namespace
 
 // (sec:buildorder)
 H2 build_h2(Context& c) {
   H2 h;
-  std::atomic<std::int64_t> count{0};
-  diagonal_blocks(c, h, count);
-  nested_bases(c, h, count);
-  couplings(c, h, count);
-  c.st.entries += count;
+  diagonal_blocks(c, h);
+  nested_bases(c, h);
+  couplings(c, h);
   return h;
 }
 
 void build_near(Context& c, H2& h) {
   const Timer timer{c.st.t_near};
-  std::atomic<std::int64_t> count{0};
   std::vector<BlockTask> tasks;
   for (int x : c.homes(c.tree.depth))
     for (int y : c.lists.near[x])
       if (y != x) tasks.push_back({x, y, &h.near[key(Kind::Near, x, y)]});
-  fill_near(c, tasks, count);
-  c.st.entries += count;
+  fill_near(c, tasks);
 }
 
 }  // namespace ph2
