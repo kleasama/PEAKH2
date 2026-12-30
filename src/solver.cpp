@@ -152,8 +152,9 @@ double Solver::sampled_residual(const Local& x, const Local& b, int count) const
     for (int j = 0; j < nr; j++) r(m, j) = std::pow(b.m.block(0, j, hi - lo, 1).norm(), 2);
     share_sum(c_.comm, r);
     for (int j = 0; j < nr; j++) {
-      const double rest = r.block(0, j, m, 1).norm();
-      worst = larger(worst, rest == 0 ? 0 : rest / std::sqrt(r(m, j).real() * m / double(c_.tree.n)));
+      const Mat rest = r.block(0, j, m, 1);
+      const bool zero = std::all_of(rest.data(), rest.data() + m, [](cplx v) { return v == 0.0; });
+      worst = larger(worst, zero ? 0 : rest.norm() / std::sqrt(r(m, j).real() * m / double(c_.tree.n)));
     }
   });
   return worst;

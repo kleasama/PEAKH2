@@ -240,6 +240,9 @@ TEST(sampled_residual_is_the_residual) {
   CHECK_LE(std::abs(s.sampled_residual(zero, bl, 100) - 1), 1e-14);
   CHECK(s.sampled_residual(zero, zero, 100) == 0);
   CHECK(s.sampled_residual(xl, zero, 100) == HUGE_VAL);
+  Local tiny = bl;  // its squares are 0
+  for (std::int64_t i = 0; i < tiny.m.size(); i++) tiny.m.data()[i] *= 1e-170;
+  CHECK(!(s.sampled_residual(zero, tiny, 100) < 1));
   // Column 1 of b is small and its x is 0.
   Local small = bl, wrong = xl;
   for (int i = 0; i < small.m.rows(); i++) small.m(i, 1) *= 1e-6, wrong.m(i, 1) = 0;
