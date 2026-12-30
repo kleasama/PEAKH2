@@ -16,9 +16,11 @@
 namespace {
 ph2::Mesh read_off(const std::string& name) {
   std::ifstream f(name);
+  if (!f) throw std::runtime_error(name + ": cannot open");
   std::string head;
   int nv = 0, nt = 0, ne = 0, sides = 0;
-  if (!(f >> head >> nv >> nt >> ne) || head != "OFF") throw std::runtime_error(name + ": not an OFF file");
+  if (!(f >> head >> nv >> nt >> ne) || head != "OFF")
+    throw std::runtime_error(name + ": not an OFF file (line 1: OFF, line 2: 3 counts; no comments)");
   ph2::Mesh m{std::vector<double>(3 * std::size_t(nv)), std::vector<int>(3 * std::size_t(nt))};
   for (double& x : m.v) f >> x;
   if (!f) throw std::runtime_error(name + ": a vertex has not 3 numbers");
@@ -57,6 +59,7 @@ void run(int argc, char** argv) {
   ph2::together(MPI_COMM_WORLD, [&] {
     if (argc < 3) throw std::invalid_argument("usage: ph2_scatter <mesh.off> <k> [weight of the EFIE] [eps]");
     k = args::number("k", argv[2]);
+    if (k <= 0) throw std::invalid_argument(std::string("k ") + argv[2] + ": not above 0");
     if (argc > 4) o.eps = args::number("eps", argv[4]);
     const ph2::Mesh m = read_off(argv[1]);
     if (rank == 0) print_geometry(m, k);
@@ -69,7 +72,7 @@ void run(int argc, char** argv) {
   const ph2::Mat local = s.solve(b), x = s.gather(local);
   const double residual = s.sampled_residual(local, b, 200);
   if (rank) return;
-  std::printf("N %d, residual %.1e\n\ntheta (deg)  RCS (dBsm), phi = 0\n", a->size(), residual);
+  std::printf("N %d, eps %g, residual %.1e\n\ntheta (deg)  RCS (dBsm), phi = 0\n", a->size(), o.eps, residual);
   // E(r) = i k zeta / (4 pi) far_moment exp(i k r) / r, so RCS = 4 pi r^2 |E|^2 = (k zeta)^2 / (4 pi) |far_moment|^2.
   const double factor = std::pow(k * 376.730313668, 2) / (4 * std::numbers::pi);
   for (int degree = 0; degree <= 180; degree += 15) {
