@@ -46,6 +46,8 @@ class Tree(unittest.TestCase):
     def test_missing_file(self):
         self.assertEqual(self.faults(NODE.replace("m.cpp", "z.cpp")),
                          ["a: src -> missing file src/z.cpp", "src/m.cpp: no node names this file"])
+        new = ("src/x.cpp", "tests/x.cpp", "bench/x.cpp")
+        self.assertEqual(self.faults(NODE, dict.fromkeys(new, "")), [f"{p}: no node names this file" for p in new])
 
     def test_missing_label(self):
         self.assertEqual(self.faults(NODE.replace("sec:a", "sec:b")), ["a: doc -> missing label sec:b"])
@@ -91,6 +93,12 @@ class Tree(unittest.TestCase):
         self.assertEqual(faults(AGENT.replace("core", "x")), [f"{a}: name is not the file name"])
         for bad in ("no front matter", AGENT.replace(": x", ": a: b"), AGENT.replace("name", "nom")):
             self.assertEqual(faults(bad), [f"{a}: front matter needs ['description', 'name', 'skills']"])
+
+    def test_front_matter_of_each_file(self):
+        agent, skill = ".claude/agents/x.md", ".claude/skills/kg/SKILL.md"
+        extra = {".claude/agents/core.md": AGENT, agent: AGENT, skill: SKILL.replace("description", "text")}
+        self.assertEqual(self.faults(NODE, extra), [f"{agent}: name is not the file name",
+                                                    f"{skill}: front matter needs ['description', 'name']"])
 
     def test_show(self):
         r = self.tree(NODE + "- id: b\n  is: y\n  doc: [sec:a]\n  uses: [a]\n")
