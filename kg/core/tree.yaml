@@ -16,15 +16,15 @@
   src: [src/tree.cpp#admissible]
   tests: [test.tree]
 - id: tree.lists
-  is: dual traversal gives near and far lists of each node; pairs join boxes of 1 level
+  is: dual traversal, level by level, gives sorted near and far lists; pairs join boxes of 1 level
   doc: [alg:traverse, prop:cover, fig:lists]
-  src: [src/tree.cpp#traverse, src/tree.cpp#build_lists, src/tree.hpp#Lists]
-  uses: [tree.cluster, tree.admissible]
+  src: [src/tree.cpp#near_and_far, src/tree.cpp#build_lists, src/tree.hpp#Lists]
+  uses: [tree.cluster, tree.admissible, dense.pfor]
   tests: [test.tree]
 - id: tree.ring
   is: "distance-2 ring D2: not near, but with a common neighbour"
   doc: [eq:ring]
-  src: [src/tree.hpp#ring]
+  src: [src/tree.cpp#rings, src/tree.hpp#ring]
   uses: [tree.lists]
   tests: [test.tree]
 - id: tree.top
