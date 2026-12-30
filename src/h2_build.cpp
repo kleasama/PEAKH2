@@ -308,9 +308,10 @@ void id_level(Context& c, H2& h, int level, const std::vector<double>& xyz, std:
   }
 }
 
-// Coordinates in tree order.
+// Coordinates of process 0 in tree order: the columns of the ID test must be equal on all processes.
 std::vector<double> tree_points(const Context& c) {
-  const auto p = c.a.points();
+  auto p = c.a.points();
+  share_from(c.comm, 0, p);
   std::vector<double> x(p.size());
   for (std::size_t i = 0; i < c.tree.perm.size(); i++)
     std::copy_n(&p[3 * std::size_t(c.tree.perm[i])], 3, &x[3 * i]);

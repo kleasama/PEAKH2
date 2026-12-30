@@ -1,7 +1,6 @@
 #include "context.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -11,45 +10,10 @@
 namespace ph2 {
 
 namespace {
-// Hash of the data that each process makes from its own options and points, and that must be equal.  Not of the
-// coordinates: their last bits can depend on the type of the CPU.  far_nearest reads them, so an equal hash does not
-// prove that all messages match.
-std::uint64_t input_hash(const Options& o, const Tree& t, const Lists& l) {
-  std::uint64_t h = 0;
-  const auto add = [&](std::uint64_t v) {
-    h = (h ^ v) * 0x9e3779b97f4a7c15u;
-    h ^= h >> 32;
-  };
-  // All fields: a new option does not compile without a name here.
-  const auto& [eps, eta, nleaf, id_factor, sample, check, gap, equilibrate, guard, screen, root_tile, keep_h2,
-               trace] = o;
-  for (double v : {eps, eta, double(nleaf), id_factor, sample, double(check), gap, double(equilibrate), guard, screen,
-                   double(root_tile), double(keep_h2), double(trace)})
-    add(std::bit_cast<std::uint64_t>(v));
-  for (const auto* v : {&t.perm, &t.end})
-    for (int i : *v) add(std::uint64_t(i));
-  for (const auto& near : l.near) {
-    add(near.size());
-    for (int y : near) add(std::uint64_t(y));
-  }
-  return h;
+void need(bool ok, const char* what) {
+  if (!ok) throw std::invalid_argument(what);
 }
-}  // namespace
-
-Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o) {
-  const Timer timer{st.t_symbolic};
-  MPI_Comm_size(user, &procs);
-  together(user, [&] { set_up(); });
-  if (!equal_on_all(user, input_hash(opt, tree, lists)))
-    throw std::invalid_argument("Solver: the options or the points of the processes differ");
-  MPI_Comm_dup(user, &comm);
-  MPI_Comm_rank(comm, &rank);
-}
-void Context::set_up() {
-  const Options& o = opt;
-  const auto need = [](bool ok, const char* what) {
-    if (!ok) throw std::invalid_argument(what);
-  };
+void check(const Options& o) {
   need(o.eps > 0 && o.eps < 1, "Options: eps");
   need(o.eta > 0, "Options: eta");
   need(o.nleaf >= 1, "Options: nleaf");
@@ -60,14 +24,66 @@ void Context::set_up() {
   need(o.guard >= 1e-12 && o.guard <= 1, "Options: guard");
   need(o.screen >= 0, "Options: screen");
   need(o.root_tile >= 1, "Options: root_tile");
-  const auto p = a.points();
-  need(std::int64_t(p.size()) == 3 * std::int64_t(a.size()), "Kernel: points() needs 3 x size() numbers");
-  need(std::all_of(p.begin(), p.end(), [](double v) { return std::isfinite(v); }), "Kernel: a point is not finite");
-  tree = build_tree(p, {o.nleaf, o.gap});
-  need(tree.nodes() < 1 << 29, "Context: too many boxes");
-  lists = build_lists(tree, o.eta);
-  owner = build_owner(tree, lists, procs);
-  d.assign(tree.n, 1.0);
+}
+void check(const std::vector<double>& points, int n) {
+  need(std::int64_t(points.size()) == 3 * std::int64_t(n), "Kernel: points() needs 3 x size() numbers");
+  need(std::all_of(points.begin(), points.end(), [](double v) { return std::isfinite(v); }),
+       "Kernel: a point is not finite");
+}
+// All options and the number of points.
+std::vector<double> numbers(const Options& o, int n) {
+  // A new option does not compile without a name here.
+  const auto& [eps, eta, nleaf, id_factor, sample, check, gap, equilibrate, guard, screen, root_tile, keep_h2,
+               trace] = o;
+  return {eps, eta, double(nleaf), id_factor, sample, double(check), gap, double(equilibrate), guard, screen,
+          double(root_tile), double(keep_h2), double(trace), double(n)};
+}
+// True if x and y differ by rounding only: at most 1e-9 of the size of the body x.  3 x n coordinates.
+bool same_points(const std::vector<double>& x, const std::vector<double>& y) {
+  double size = 0, most = 0;
+  for (std::size_t i = 0; i < x.size(); i++) {
+    size = std::max(size, std::abs(x[i] - x[i % 3]));
+    most = std::max(most, std::abs(x[i] - y[i]));
+  }
+  return most <= 1e-9 * size;
+}
+// Checks the input of all processes.  Gives the points of process 0.
+std::vector<double> common_points(const Kernel& a, const Options& o, MPI_Comm c) {
+  std::vector<double> own;
+  together(c, [&] {
+    check(o);
+    own = a.points();
+    check(own, a.size());
+  });
+  // The flag of process 0 is true, so equal flags are all true.
+  const auto agree = [&](bool same) {
+    if (!equal_on_all(c, same))
+      throw std::invalid_argument("Solver: the options or the points of the processes differ");
+  };
+  const auto mine = numbers(o, a.size());
+  auto first = mine;
+  share_from(c, 0, first);
+  agree(first == mine);
+  auto points = own;
+  share_from(c, 0, points);
+  agree(same_points(points, own));
+  return points;
+}
+}  // namespace
+
+Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o) {
+  const Timer timer{st.t_symbolic};
+  MPI_Comm_size(user, &procs);
+  const auto points = common_points(a, opt, user);
+  together(user, [&] {
+    tree = build_tree(points, {opt.nleaf, opt.gap});
+    need(tree.nodes() < 1 << 29, "Context: too many boxes");
+    lists = build_lists(tree, opt.eta);
+    owner = build_owner(tree, lists, procs);
+    d.assign(tree.n, 1.0);
+  });
+  MPI_Comm_dup(user, &comm);
+  MPI_Comm_rank(comm, &rank);
 }
 Context::~Context() {
   int over = 0;

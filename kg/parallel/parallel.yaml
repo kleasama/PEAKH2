@@ -41,7 +41,7 @@
   src: [src/comm.hpp#CommStats, src/comm.hpp#Timer]
   tests: [test.comm]
 - id: par.share
-  is: integers of all boxes by maximum; sum and broadcast of 1 block in chunks of 2^28 entries
+  is: integers of all boxes by maximum; sum and broadcast in chunks of 2^28 entries
   doc: [tab:messages, sec:exchange]
   src: [src/comm.cpp#share_max, src/comm.cpp#share_sum, src/comm.cpp#share_from]
   tests: [test.comm]
@@ -52,10 +52,15 @@
 - id: par.errors
   is: "together: wrong input on 1 process throws on all; guarded: a later fault on 1 ends the job"
   doc: [sec:errors, tab:errors]
-  src: [src/comm.cpp#guarded, src/comm.cpp#together, src/solver.cpp#Solver::check, src/context.cpp#Context::set_up,
-        src/context.cpp#input_hash, src/comm.cpp#equal_on_all, src/comm.hpp#CollectiveError,
-        src/root.cpp#CollectiveError]
+  src: [src/comm.cpp#guarded, src/comm.cpp#together, src/solver.cpp#Solver::check, src/comm.cpp#equal_on_all,
+        src/comm.hpp#CollectiveError, src/root.cpp#CollectiveError]
   tests: [test.abort, test.root, test.input]
+- id: par.input
+  is: all processes use the points of process 0; options or points that differ are an error on all
+  doc: [sec:errors, tab:errors]
+  src: [src/context.cpp#common_points, src/h2_build.cpp#tree_points]
+  uses: [par.errors, par.share]
+  tests: [test.input]
 - id: par.wires
   is: "colour round: packed Grams, records, panels, never a product G H; level and root: skeleton blocks"
   doc: [tab:messages, tab:buildmessages]
