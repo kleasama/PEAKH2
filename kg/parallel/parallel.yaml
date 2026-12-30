@@ -8,7 +8,8 @@
 - id: par.writer
   is: in each compute step a block has at most 1 writer task, at its owner; no locks
   doc: [prop:writer]
-  src: [src/rss.cpp#Rss::extend_and_pivot, src/rss.cpp#Rss::panels, src/rss.cpp#Rss::updates]
+  src: [src/rss_factor.cpp#Elimination::extend_and_pivot, src/rss_factor.cpp#Elimination::panels,
+        src/rss_factor.cpp#Elimination::updates]
   uses: [par.owner, tree.colour]
   tests: [test.bits]
 - id: par.cut
@@ -57,19 +58,20 @@
 - id: par.wires
   is: "colour round: packed Grams, records, panels, never a product G H; level and root: skeleton blocks"
   doc: [tab:messages, tab:buildmessages]
-  src: [src/rss.cpp#Rss::fill_grams, src/rss.cpp#Rss::panels, src/rss.cpp#Rss::send_panels,
-        src/rss.cpp#Rss::assemble_parent, src/rss.cpp#Rss::assemble_root]
+  src: [src/rss_factor.cpp#Elimination::fill_grams, src/rss_factor.cpp#Elimination::panels,
+        src/rss_factor.cpp#Elimination::send_panels, src/rss_factor.cpp#Elimination::assemble_parent,
+        src/rss_factor.cpp#Elimination::assemble_root]
   uses: [par.exchange, dense.pack, rss.generators]
 - id: par.round
   is: "colour round: K0 Grams, K1 pivot, K2 panels, K3 updates; W1 to W3: the messages between them"
   doc: [sec:round, fig:round]
-  src: [src/rss.cpp#Rss::eliminate]
+  src: [src/rss_factor.cpp#Elimination::eliminate]
   uses: [par.owner, par.wires, rss.pivot, rss.panel, rss.update, rss.screen, dense.pfor]
   tests: [test.bits, test.rss]
 - id: par.bits
   is: "equal bits for any P and t: 1 writer, fixed order, no sum of rounded parts across processes"
   doc: [prop:bits, tab:bits]
-  src: [src/rss.cpp#Rss::eliminate, src/root.cpp#RootLu::factor]
+  src: [src/rss_factor.cpp#Elimination::eliminate, src/root.cpp#RootLu::factor]
   uses: [par.writer, par.partition, rss.order, dense.blas_threads, dense.tiles]
   tests: [test.bits]
 - id: par.hybrid
@@ -94,6 +96,6 @@
 - id: par.model
   is: "replay model of build, LU, solve: 1 measured rate per phase, then tasks and items on P clocks"
   doc: [sec:replay, tab:replaycost, eq:wave, fig:replay]
-  src: [bench/replay.cpp#Replay, bench/clock.hpp#Clock, bench/clock.hpp#Phase, src/rss.hpp#trace_, src/context.hpp#trace]
+  src: [bench/replay.cpp#Replay, bench/clock.hpp#Clock, bench/clock.hpp#Phase, src/rss.hpp#trace, src/context.hpp#trace]
   uses: [par.round, par.root_lu, par.cost, dense.tiles]
   tests: [test.rss, test.bench]
