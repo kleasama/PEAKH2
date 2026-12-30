@@ -27,7 +27,7 @@
   doc: [sec:round]
   src: [src/dense.cpp#pack_herm, src/dense.cpp#unpack_herm, src/dense.cpp#hermitise]
   uses: [dense.mat]
-  tests: [test.h2, test.rss]
+  tests: [test.dense]
 - id: dense.row_id
   is: row interpolative decomposition by column-pivoted QR of the adjoint; relative and absolute cut
   doc: [tab:lapack, eq:rank, eq:id]
@@ -45,7 +45,7 @@
   doc: [tab:lapack, sec:guard]
   src: [src/dense.cpp#svd]
   uses: [dense.mat]
-  tests: [test.rss]
+  tests: [test.dense, test.pivot]
 - id: dense.qr
   is: thin QR and orthonormal complement from Householder factors (complement in the compact WY form)
   doc: [tab:lapack, eq:wy]

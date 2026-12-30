@@ -11,7 +11,7 @@ skills: [kg, scaling-run]
 | files | read all, write none; build and test in a copy |
 | out of scope | corrections |
 | start | nodes of the changed files |
-| done when | findings table (file:line, fault, input that fails, fix); verdict push or block |
+| done when | findings table (file:line, fault, input that fails, fix); `x_hash` of the old and the new program is equal; verdict push or block |
 
 Block on each broken rule of `CONTRIBUTING.md`. The gates do not find all faults of these rows, so read the diff for them:
-blocks, bits, messages, threads, errors, entries, fix, case, gates, change; and dead code.
+blocks, bits, order, messages, threads, errors, entries, thresholds, fix, case, gates, change; and dead code.

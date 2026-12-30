@@ -11,7 +11,7 @@ Ask the owner first for a change of the mathematics, a default, the elimination 
 | item | rule | node |
 |---|---|---|
 | blocks | each block has 1 owner and 1 writer | `par.owner`, `par.writer` |
-| bits | equal bits for any process count P and thread count t: sums in ascending node order, no reduction of rounded sums across processes, no order that depends on P or t | `par.bits` |
+| bits | equal bits for any process count P and thread count t: sums in ascending node order, no reduction of rounded sums across processes, no order that depends on P or t. Exception: the value of `sampled_residual` | `par.bits` |
 | order | the elimination order (level, colour, node) is global and fixed | `rss.order` |
 | messages | blocks travel through `Exchange` or `share_*`; both sides of an exchange add the same items. In a colour round only Grams, records and panels travel, never a product G H; between levels and to the root: skeleton blocks | `par.wires` |
 | threads | `pfor` over tasks; a large box runs as tiles whose sizes do not depend on t; BLAS has 1 thread; no lock over an inner `pfor`; MPI calls from the main thread only | `dense.tiles`, `dense.blas_threads` |
@@ -27,7 +27,7 @@ Ask the owner first for a change of the mathematics, a default, the elimination 
 |---|---|
 | fix | adds a case that fails on the old code |
 | case | fails on a planted fault in its target; compares with a dense or closed-form reference; its tolerance comes from the contract |
-| accuracy | error against dense LU at most 10 `eps` |
+| accuracy | error against dense LU at most 10 `eps` in each case of the suites; an EFIE on a fine mesh can be above it (`limit.conditioning`) |
 | coverage | at least 95 % of the lines of `src/` |
 | gates | never skip, disable or loosen a test or a gate |
 
@@ -59,7 +59,7 @@ P x t at most the number of cores, no other load. 3 runs or more: give the least
 | memory or index code | also `make asan` |
 | handbook | also `make docs` |
 
-5. Push to `main` as a fast-forward. The CI runs `make ci` only: no RWG kernel, at most 2 processes, no lint, coverage or PDF. Correct a red CI at once.
+5. Push to `main` as a fast-forward. The CI runs `make ci` only: no RWG kernel, the suites on 1 or 2 cores only, no lint, coverage or PDF. Correct a red CI at once.
 
 Tools of the gates: those of `README.md`, and
 `apt install pipx latexmk lmodern poppler-utils texlive-latex-extra texlive-pictures texlive-science`, `pipx install ruff`.

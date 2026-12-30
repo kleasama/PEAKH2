@@ -1,6 +1,6 @@
 # deps       PEAKMOM at the pinned commit -> deps/peakmom (PEAKMOM=<url or local clone>)
 # build test configure, build, all suites (PRESET release | coverage | asan)
-# ci         all that the CI does: graph, build without PEAKMOM, the suites that fit on 2 cores
+# ci         all that the CI does: graph, build without PEAKMOM, suites on 1 or 2 cores, checks of the programs
 # coverage   line coverage of src/ >= 95 % -> reports/coverage.md
 # asan       all suites with address and undefined-behaviour checks
 # bench      strong scaling and replay model -> reports/ (CASE, N, K, EPS; RUNS: pairs P x t; REPEAT)

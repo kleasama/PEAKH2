@@ -125,6 +125,7 @@ CMake: `add_subdirectory(peakh2)`, `target_link_libraries(app peakh2)`.
 
 | item | rule |
 |---|---|
+| mesh | vertices in m, each vertex once: neighbour triangles share it; normals outward; closed for MFIE and CFIE; edges at most 0.1 wavelengths |
 | kernel | threads call `block` at the same time: it writes to `out` only, no work arrays in the class; an entry has the same bits in each call; entries finite; relative noise below `eps` / 20, else the build is slow |
 | wrong input on 1 of several processes; options or points that differ between the processes | exception on all; the points can differ by rounding; the entries must be equal, without a check |
 | later error on 1 of several processes | 1 line on `stderr`, then the MPI job ends; on 1 process: exception |
@@ -132,7 +133,8 @@ CMake: `add_subdirectory(peakh2)`, `target_link_libraries(app peakh2)`.
 
 ## Results
 
-4 cores of 1 virtual machine, ellipsoid, `k` 10, `eps` 1e-4; P processes, t threads:
+4 cores of a virtual Xeon, 2.6 GHz; best of 2 runs or more (handbook, section "Scaling"). Ellipsoid, `k` 10, `eps` 1e-4;
+P processes, t threads:
 
 | N | P | t | build (s) | LU (s) | solve (s) | residual | largest memory of 1 process (MB) |
 |---:|---:|---:|---:|---:|---:|---:|---:|

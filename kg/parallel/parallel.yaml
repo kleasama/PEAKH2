@@ -75,7 +75,7 @@
   uses: [par.owner, par.wires, rss.pivot, rss.panel, rss.update, rss.screen, dense.pfor]
   tests: [test.bits, test.rss]
 - id: par.bits
-  is: "equal bits for any P and t: 1 writer, fixed order, no sum of rounded parts across processes"
+  is: "equal bits for any P, t (not sampled_residual): 1 writer, fixed order, no rounded sum over processes"
   doc: [prop:bits, tab:bits]
   src: [src/rss_factor.cpp#Elimination::eliminate, src/root.cpp#RootLu::factor]
   uses: [par.writer, par.partition, rss.order, dense.blas_threads, dense.tiles]

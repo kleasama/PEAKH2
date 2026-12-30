@@ -19,4 +19,4 @@ description: Measure or model the parallel scaling of PEAKH2. Use after a change
 | messages | `MB_msg_factor` and `msgs_factor` do not rise against the old code |
 | model | `t_build`, `t_factor` of the lines with `model` 1 against those of the run at the same P x t: note the ratio |
 
-Strong scaling: N fixed. Weak scaling: N / P fixed. Next to a model number: the values of `alpha`, `beta`, `entry`.
+As root: the exports of `CLAUDE.md`. Strong scaling: N fixed. Weak scaling: N / P fixed. Next to a model number: the values of `alpha`, `beta`, `entry`.
