@@ -23,7 +23,7 @@ struct Bad : PointKernel {
 }  // namespace
 
 int main(int argc, char** argv) {
-  alarm(20);  // ends the processes of a job that hangs
+  alarm(20);  // ends the processes that stay after the time limit of ctest
   int level, rank;
   MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
