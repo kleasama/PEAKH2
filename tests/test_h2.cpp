@@ -121,7 +121,7 @@ TEST(first_sample_of_any_size) {
   for (double s : {1e-3, 0.1, 1.0, 1e12}) {
     Options o = options(1e-4);
     o.sample = s;
-    const Stats st = check_product("sample " + std::to_string(s), *a, o, 3);
+    const Stats st = check_product("sample " + sci(s), *a, o, 3);
     entries[i++] = sum(double(st.entries));
     CHECK((s > 1) == (st.resampled == 0));
   }
@@ -433,7 +433,7 @@ TEST(options_are_checked) {
       } catch (const std::invalid_argument& e) {
         what = e.what();
       }
-      if (what != std::string("Options: ") + name) check::fail(name, 0, std::to_string(v) + " gives: " + what);
+      if (what != std::string("Options: ") + name) check::fail(name, 0, sci(v) + " gives: " + what);
     }
   };
   bad("eps", &Options::eps, 0, -1, 1, nan);

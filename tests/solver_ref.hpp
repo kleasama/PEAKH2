@@ -15,13 +15,12 @@
 
 namespace ref {
 using namespace ph2;
+using check::sci;
 using KernelPtr = std::shared_ptr<const Kernel>;
 
-// Failure message with the case name and the value in scientific notation.
+// Failure message with the case name.
 inline void within(const std::string& name, double v, double limit) {
-  char s[80];
-  std::snprintf(s, sizeof s, "%.3e > %.3e", v, limit);
-  if (!(v <= limit)) check::fail(name.c_str(), 0, s);
+  if (!(v <= limit)) check::fail(name.c_str(), 0, sci(v) + " > " + sci(limit));
 }
 inline std::vector<int> range(int a, int b) {
   std::vector<int> v(b - a);
