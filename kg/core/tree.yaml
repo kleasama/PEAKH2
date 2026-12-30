@@ -52,7 +52,7 @@
   uses: [tree.lists, tree.spread]
   tests: [test.tree, test.h2]
 - id: tree.testcolumns
-  is: "test columns of the ID: nearest new point of each near far box; pseudo-random far points"
+  is: "test columns of the ID, not in its QR: nearest new point of each near far box; pseudo-random points"
   doc: [tab:testcolumns]
   src: [src/tree.cpp#far_nearest, src/tree.cpp#far_random]
   uses: [tree.lists]

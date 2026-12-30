@@ -58,6 +58,16 @@ Error error(Context& c, const H2& h, const Mat& a) {
     }
   return {std::sqrt(d[1] / s[1]), s[0] > 0 ? std::sqrt(d[0] / s[0]) : std::sqrt(d[0])};
 }
+// |A - H| / |A| of the whole matrix A = D A D, 2-norms.
+double whole_error(const Kernel& a, const Options& o) {
+  Context c(a, o, MPI_COMM_WORLD);
+  H2 h = build_blocks(c);
+  recompress(c, h);
+  const Mat d = tree_order(c, dense(a));
+  Mat e = as_dense(c, h);
+  for (std::int64_t i = 0; i < e.size(); i++) e.data()[i] -= d.data()[i];
+  return norm2(e) / norm2(d);
+}
 int total(const std::vector<int>& v) { return std::accumulate(v.begin(), v.end(), 0); }
 double bytes(const H2& h) { return sum(double(h.bytes())); }
 
@@ -116,6 +126,16 @@ TEST(product_of_the_rwg_cfie) {
 TEST(product_of_2_spheres_of_different_size) {
   if (check::procs() > 1 || omp_get_max_threads() > 1) return;
   check_product("cfie", *cfie_2_spheres(4, 3), options(1e-4, 32), 3);
+}
+// EFIE plate with x -> x^3, y -> 0.8 y^2.5: long thin triangles.  If the spread points take the columns nearest to a
+// box into its sample, the test does not see the fault: 166 eps.
+// Only with 3 processes: 20 s on 1 core, and the bits do not depend on P.
+TEST(product_on_a_plate_with_thin_triangles) {
+  if (check::procs() != 3) return;
+  Mesh m = plate(16, 19, 1, 1);
+  for (std::size_t i = 0; i < m.v.size(); i += 3)
+    m.v[i] = std::pow(m.v[i], 3), m.v[i + 1] = 0.8 * std::pow(m.v[i + 1], 2.5);
+  within("efie", whole_error(RwgKernel(m, 3, 1), options(1e-5, 50, 3)), 1e-5);
 }
 #endif
 
@@ -270,16 +290,8 @@ TEST(product_on_a_graded_mesh) {
 
 // The sample must find the few large cells of a far box: 9.6 and 13 eps without the spread points.
 TEST(product_of_a_box_with_small_and_large_cells) {
-  for (const auto& [levels, eps, eta] : {std::tuple(9, 1e-6, 2.0), {6, 1e-4, 3.0}}) {
-    const KernelPtr a = graded(levels).a;
-    Context c(*a, options(eps, 50, eta), MPI_COMM_WORLD);
-    H2 h = build_blocks(c);
-    recompress(c, h);
-    const Mat d = tree_order(c, dense(*a));
-    Mat e = as_dense(c, h);
-    for (std::int64_t i = 0; i < e.size(); i++) e.data()[i] -= d.data()[i];
-    within("levels " + std::to_string(levels), norm2(e) / norm2(d), 3 * eps);
-  }
+  for (const auto& [levels, eps, eta] : {std::tuple(9, 1e-6, 2.0), {6, 1e-4, 3.0}})
+    within("levels " + std::to_string(levels), whole_error(*graded(levels).a, options(eps, 50, eta)), 3 * eps);
 }
 
 TEST(recompression_lowers_ranks_and_keeps_the_error) {

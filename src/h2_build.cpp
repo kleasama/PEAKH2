@@ -210,12 +210,16 @@ struct Points {
   std::vector<double> x;  // coordinates in tree order
   Spread spread;
 };
-// Adds the columns of the next sample (alg:sample) and of its test (tab:testcolumns).
+// Adds the columns of the next sample (alg:sample) and of its test (tab:testcolumns).  The nearest columns are for the
+// test only: in the sample they hide its faults.
 void add_columns(const Context& c, const Points& p, IdSide& w) {
   constexpr int tile = 64;  // columns of a tile
-  add_new(w.smp, far_sample(c.tree, c.lists, p.spread, w.x, w.want));
+  const auto near = far_nearest(c.tree, c.lists, p.x, w.x, c.opt.check, w.smp);
+  auto sample = far_sample(c.tree, c.lists, p.spread, w.x, w.want);
+  std::erase_if(sample, [&](int j) { return std::find(near.begin(), near.end(), j) != near.end(); });
+  add_new(w.smp, sample);
   w.fit = int(w.smp.size());
-  add_new(w.smp, far_nearest(c.tree, c.lists, p.x, w.x, c.opt.check, w.smp));
+  add_new(w.smp, near);
   w.near = int(w.smp.size()) - w.fit;
   add_new(w.smp, far_random(c.tree, c.lists, w.x, c.opt.check, 2 * w.want + w.side));
   while (w.tile_begin.back() < int(w.smp.size()))
