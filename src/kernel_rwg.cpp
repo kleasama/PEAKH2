@@ -33,29 +33,34 @@ Uses triangle_uses(const std::vector<int>& half, const std::vector<int>& dofs) {
     }
   return Uses(u.begin(), u.end());
 }
+// The half functions + and - of each interior edge.  h = 3 t + a: triangle t, edge opposite its vertex a.
+// The triangle with the lower number has the +.  DoF order: ascending h of the -.
+std::vector<int> half_functions(const std::vector<int>& triangles) {
+  const int n = int(triangles.size() / 3) * 3;
+  std::vector<std::array<int, 3>> edges(n);  // 2 vertices in ascending order, h
+  for (int h = 0; h < n; h++) {
+    const int* v = &triangles[h - h % 3];
+    const auto [a, b] = std::minmax(v[(h + 1) % 3], v[(h + 2) % 3]);
+    edges[h] = {a, b, h};
+  }
+  std::sort(edges.begin(), edges.end());
+  const auto equal = [&](int i, int j) { return edges[i][0] == edges[j][0] && edges[i][1] == edges[j][1]; };
+  std::vector<int> plus(n, -1);  // [h]: the + of the edge with the - h
+  for (int i = 1; i < n; i++) {
+    if (!equal(i - 1, i)) continue;
+    if (i > 1 && equal(i - 2, i)) throw std::invalid_argument("RwgKernel: edge with more than 2 triangles");
+    plus[edges[i][2]] = edges[i - 1][2];
+  }
+  std::vector<int> half;
+  half.reserve(n);
+  for (int h = 0; h < n; h++)
+    if (plus[h] >= 0) half.insert(half.end(), {plus[h], h});
+  return half;
+}
 }  // namespace
 
 RwgKernel::RwgKernel(Mesh m, cplx k, double alpha, int order)
-    : m_(std::move(m)), k_(k), alpha_(alpha), order_(order) {
-  const int nt = int(m_.t.size() / 3);
-  // The DoF of an interior edge: + on the first triangle, - on the second.
-  constexpr int closed = -1;
-  std::map<std::pair<int, int>, int> open;
-  for (int t = 0; t < nt; t++)
-    for (int a = 0; a < 3; a++) {
-      const int u = m_.t[3 * std::size_t(t) + (a + 1) % 3], v = m_.t[3 * std::size_t(t) + (a + 2) % 3];
-      const auto e = std::minmax(u, v);
-      const auto it = open.find(e);
-      if (it == open.end()) {
-        open.emplace(e, 3 * t + a);
-      } else {
-        if (it->second == closed) throw std::invalid_argument("RwgKernel: edge with more than 2 triangles");
-        half_.push_back(it->second);
-        half_.push_back(3 * t + a);
-        it->second = closed;
-      }
-    }
-}
+    : m_(std::move(m)), k_(k), alpha_(alpha), order_(order), half_(half_functions(m_.t)) {}
 
 std::array<double, 9> RwgKernel::corners(int t) const {
   std::array<double, 9> v;
