@@ -97,7 +97,8 @@ int main(int argc, char** argv) {
 }
 ```
 
-RWG functions with a plane wave: handbook, section "Use". Your own matrix (`entry` is your function):
+RWG functions on your own mesh: `examples/scatter.cpp` reads an OFF file and prints the radar cross section
+(`build/release/ph2_scatter examples/sphere.off 1`). Your own matrix (`entry` is your function):
 
 ```cpp
 struct MyKernel : ph2::Kernel {

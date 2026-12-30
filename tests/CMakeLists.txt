@@ -89,4 +89,6 @@ if(PEAKH2_BENCH)
 endif()
 if(PEAKH2_BENCH AND PEAKH2_PEAKMOM)
   ph2_bench_test(ph2_run.mie "\"mie\":[34]\\.[0-9]*e-02" $<TARGET_FILE:ph2_run> case rwg n 4 k 2)
+  # Unit sphere, 180 triangles, k 1.  Back scatter of the Mie series: 10.58 dBsm.
+  ph2_bench_test(ph2_scatter.mie " 180 +10\\.[3-8]" $<TARGET_FILE:ph2_scatter> ${PROJECT_SOURCE_DIR}/examples/sphere.off 1)
 endif()
