@@ -12,13 +12,15 @@
 #include <string>
 
 #include "args.hpp"
+#include "cases.hpp"
 #include "solver.hpp"
 
 using namespace ph2;
 
 namespace {
 const std::vector<args::Option> kOptions = {
-    {"n", "64000", "unknowns"},
+    {"case", "ellipsoid", "a case of ph2_run with the default weight and distance"},
+    {"n", "64000", "size of the case, as in ph2_run"},
     {"k", "1", "wave number (1/m)"},
     {"pmax", "256", "largest number of processes; the model takes 1, 2, 4, ..."},
     {"threads", "1", "threads of 1 process"},
@@ -272,11 +274,11 @@ int run(int argc, char** argv) {
   const auto count = [&](const char* name) { return args::number<int>(name, v.at(name), 1); };
   const double k = real("k"), entry = real("entry"), alpha = real("alpha"), beta = real("beta");
   const int pmax = count("pmax"), threads = count("threads");
-  const PointKernel kernel(ellipsoid(count("n"), {1, 0.6, 0.35}), k);
+  const std::unique_ptr<Kernel> kernel = bench::make_kernel({v.at("case"), count("n"), k});
   Options o = args::solver_options(v);
   o.trace = true;
   omp_set_num_threads(1);  // the rates are for 1 thread
-  Solver s(kernel, o, MPI_COMM_SELF);  // the model needs the full trace on 1 process
+  Solver s(*kernel, o, MPI_COMM_SELF);  // the model needs the full trace on 1 process
   const double t0 = MPI_Wtime();
   s.build();
   const double tb = MPI_Wtime() - t0;
@@ -297,8 +299,8 @@ int run(int argc, char** argv) {
   m.rate[kPivot] = rate(lu[kPivot], q.t_pivot);
   m.rate[kLevel] = rate(lu[kLevel], q.t_level);
   m.root = 8.0 / 3 * std::pow(double(q.root_size), 3) / q.t_root;
-  std::printf("{\"N\":%d,\"k\":%g,\"eps\":%g,\"t_build\":%.3f,\"t_factor\":%.3f,", kernel.size(), k, o.eps, tb,
-              q.t_factor);
+  std::printf("{\"case\":\"%s\",\"N\":%d,\"k\":%g,\"eps\":%g,\"t_build\":%.3f,\"t_factor\":%.3f,", v.at("case").c_str(),
+              kernel->size(), k, o.eps, tb, q.t_factor);
   std::printf("\"f_sample\":%.2f,\"gflops\":%.2f,\"c1\":%.0f,\"root\":%d,\"MB_factor\":%.0f,\"rows\":[", f,
               m.rate[kProduct] / 1e9, m.rate[kProduct] / m.rate[kPivot], q.root_size, q.b_factor / 1e6);
   m.alpha = alpha, m.beta = beta, m.threads = threads;

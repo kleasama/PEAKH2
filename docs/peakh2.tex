@@ -1692,7 +1692,7 @@ $N$ & $\kappa$ & $P\times t$ & factors & \code{Mat} peak & before & after & befo
 
 \section{Replay model}
 \label{sec:replay}
-\code{ph2_replay} builds and factors 1 time with $P=1$, $t=1$ and \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen. The program then gives each task and each message of the build and of the LU a cost and follows the clock of each process for $P=1,2,4,\dots$ (a refined form of \eqref{eq:time}, with the owner map of $P$ processes).
+\code{ph2_replay} builds and factors a \code{case} of \code{ph2_run} 1 time with $P=1$, $t=1$ and \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen. The program then gives each task and each message of the build and of the LU a cost and follows the clock of each process for $P=1,2,4,\dots$ (a refined form of \eqref{eq:time}, with the owner map of $P$ processes).
 \begin{table}[H]
 \centering
 \caption{Cost of the tasks in the replay model.}\label{tab:replaycost}
@@ -1811,7 +1811,7 @@ file (\code{src/}) & content & chapter\\
 \code{solver} & facade, scaling and size check of vectors, scatter, gather, sampled residual & \ref{ch:notes}\\
 \midrule
 \code{bench/run.cpp} & driver \code{ph2_run}; 1 JSON line for each run & \ref{ch:verification}\\
-\code{bench/args.hpp} & command line of the programs & \ref{ch:verification}\\
+\code{bench/args.hpp}, \code{cases.hpp} & command line and problems of the programs & \ref{ch:verification}\\
 \code{bench/replay.cpp} & scaling model \code{ph2_replay} & \ref{ch:parallel}\\
 \code{bench/blocks.cpp} & \code{ph2_blocks}: data of Figure~\ref{fig:blocks} & \ref{ch:h2}\\
 \bottomrule
@@ -1970,7 +1970,7 @@ build and test & \code{make build test}\\
 the checks of the CI & \code{make ci}: graph, build without PEAKMOM, suites on 1 or 2 cores\\
 coverage; sanitizers & \code{make coverage}; \code{make asan}\\
 1 run & \code{mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4}\\
-cases of \code{ph2_run} & \code{sphere}, \code{ellipsoid}, \code{first}, \code{plates}: \code{n} points. \code{rwg}: icosphere, $N=30n^2$, weight \code{alpha}. \code{rwg_plate}: EFIE, $n\times n$ cells\\
+cases of \code{ph2_run} & \code{sphere}, \code{ellipsoid}, \code{first}, \code{plates} (at \code{distance}): \code{n} points. \code{rwg}: icosphere, $N=30n^2$, weight \code{alpha}. \code{rwg_plate}: EFIE, $n\times n$ cells\\
 reference & \code{dense 1}: error against dense LU on process 0\\
 \bottomrule
 \end{tabular}
