@@ -74,6 +74,12 @@ Uses triangle_uses(const std::vector<std::array<int, 2>>& half, const std::vecto
     }
   return Uses(u.begin(), u.end());
 }
+std::vector<int> all(int n) {  // 0 to n - 1
+  std::vector<int> v(n);
+  std::iota(v.begin(), v.end(), 0);
+  return v;
+}
+constexpr double kUnit = 1e-10;  // error of a unit vector and of a right angle; PEAKMOM: 1e-9
 // Error with numbers: stop("triangle ", 5, " has no area").
 template <class... T>
 [[noreturn]] void stop(const T&... part) {
@@ -152,8 +158,7 @@ std::vector<std::array<int, 2>> half_functions(const std::vector<int>& triangles
 }
 // The first triangle of a body with inward normals (negative volume); -1: none.  Closed bodies only.
 int inward_triangle(const Mesh& m, const std::vector<std::array<int, 2>>& half) {
-  std::vector<int> body(m.t.size() / 3);  // [t]: t, or a triangle of the same body with a lower number
-  std::iota(body.begin(), body.end(), 0);
+  std::vector<int> body = all(int(m.t.size() / 3));  // [t]: t, or a triangle of the same body with a lower number
   const auto first = [&](int t) {
     while (body[t] != t) t = body[t] = body[body[t]];
     return t;
@@ -306,21 +311,34 @@ void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols,
   }
 }
 
-// [t][j] = int_t b_j exp(i k d.r) dS, b_j: barycentric coordinate of the vertex j.
-// 0 for a triangle without a DoF.
-RwgKernel::Moments RwgKernel::moments(const V3& d) const {
-  Moments mom(m_.t.size() / 3);
-  std::vector<char> used(mom.size());
-  for (const auto& [plus, minus] : half_) used[plus / 3] = used[minus / 3] = 1;
-  short_tasks(int(mom.size()), [&](int t) {
-    if (!used[t]) return;
-    check(peakmom_eval_pw_moments(corners(m_, t)[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, mom[t].data()));
+// Triangle t: mom[at[t]][j] = int_t b_j exp(i k d.r) dS, b_j: barycentric coordinate of the vertex j.
+struct RwgKernel::Moments {
+  std::vector<int> at;  // -1: not a triangle of the DoFs
+  std::vector<std::array<cplx, 3>> mom;
+};
+
+RwgKernel::Moments RwgKernel::moments(const V3& d, const std::vector<int>& dofs) const {
+  if (!(std::abs(length(d) - 1) <= kUnit)) stop("the direction is not a unit vector: |dir| - 1 = ", length(d) - 1);
+  Moments m{std::vector<int>(m_.t.size() / 3, -1), {}};
+  std::vector<int> triangles;
+  for (int i : dofs) {
+    if (i < 0 || i >= size()) stop("DoF ", i, " of ", size());
+    for (int h : half_[i])
+      if (int& at = m.at[h / 3]; at < 0) {
+        at = int(triangles.size());
+        triangles.push_back(h / 3);
+      }
+  }
+  m.mom.resize(triangles.size());
+  short_tasks(int(triangles.size()), [&](int i) {
+    const auto v = corners(m_, triangles[i]);
+    check(peakmom_eval_pw_moments(v[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, m.mom[i].data()));
   });
-  return mom;
+  return m;
 }
 
 // int_S f_i . u exp(i k d.r) dS with the moments for d, or with n x f_i in place of f_i (rot).
-cplx RwgKernel::tested(int i, const Moments& mom, const V3& u, bool rot) const {
+cplx RwgKernel::tested(int i, const Moments& m, const V3& u, bool rot) const {
   cplx sum = 0;
   for (int side : {0, 1}) {
     const int t = half_[i][side] / 3, a = half_[i][side] % 3;
@@ -334,34 +352,45 @@ cplx RwgKernel::tested(int i, const Moments& mom, const V3& u, bool rot) const {
         f = cross(n, f);
         for (double& x : f) x /= a2;
       }
-      sum += (side ? -1.0 : 1.0) * dot(f, u) * mom[t][j];
+      sum += (side ? -1.0 : 1.0) * dot(f, u) * m.mom[m.at[t]][j];
     }
   }
   return sum;
 }
 
-Mat RwgKernel::plane_wave(const V3& pol, const V3& dir) const {
+Mat RwgKernel::plane_wave(const V3& pol, const V3& dir) const { return plane_wave(pol, dir, all(size())); }
+
+Mat RwgKernel::plane_wave(const V3& pol, const V3& dir, const std::vector<int>& dofs) const {
   if (inward_ >= 0)
     stop("the body of triangle ", inward_, " has inward normals, but the source of a plane wave is outside");
+  if (!(std::abs(dot(pol, dir)) <= kUnit * length(pol))) stop("the polarisation is not normal to the direction");
   // EFIE: <f, E> / zeta.  MFIE: <f, n x H> = -<n x f, zeta H> / zeta, zeta H = dir x E.  (eq:planewave)
-  constexpr double zeta = 376.730313668;
-  const Moments mom = moments(dir);
+  const Moments mom = moments(dir, dofs);
   const V3 zeta_h = cross(dir, pol);
-  Mat b(size(), 1);
-  short_tasks(size(), [&](int i) {
-    const cplx e = tested(i, mom, pol, false), m = tested(i, mom, zeta_h, true);
-    b(i, 0) = (alpha_ * e - (1 - alpha_) * m) / zeta;
+  Mat b(int(dofs.size()), 1);
+  short_tasks(b.rows(), [&](int i) {
+    const cplx e = tested(dofs[i], mom, pol, false), m = tested(dofs[i], mom, zeta_h, true);
+    b(i, 0) = (alpha_ * e - (1 - alpha_) * m) / kZeta0;
   });
   return b;
 }
 
-cplx RwgKernel::far_moment(const Mat& x, const V3& pol, const V3& dir) const {
-  const Moments mom = moments({-dir[0], -dir[1], -dir[2]});
-  std::vector<cplx> f(size());
-  short_tasks(size(), [&](int i) { f[i] = tested(i, mom, pol, false); });
-  cplx s = 0;
-  for (int i = 0; i < size(); i++) s += x(i, 0) * f[i];
-  return s;
+cplx RwgKernel::far_field(const Mat& x, const V3& pol, const V3& dir) const {
+  return far_field(x, pol, dir, all(size()));
+}
+
+// F.pol = i k zeta / (4 pi) sum_n x_n int f_n . u exp(-i k dir.r) dS, u: part of pol normal to dir.
+cplx RwgKernel::far_field(const Mat& x, const V3& pol, const V3& dir, const std::vector<int>& dofs) const {
+  if (std::size_t(x.rows()) != dofs.size() || x.cols() != 1)
+    stop("far_field: x has ", x.rows(), " rows and ", x.cols(), " columns, not ", dofs.size(), " and 1");
+  const Moments mom = moments({-dir[0], -dir[1], -dir[2]}, dofs);
+  V3 u = pol;
+  for (int c = 0; c < 3; c++) u[c] -= dot(pol, dir) * dir[c];
+  std::vector<cplx> f(dofs.size());
+  short_tasks(x.rows(), [&](int i) { f[i] = tested(dofs[i], mom, u, false); });
+  cplx sum = 0;
+  for (int i = 0; i < x.rows(); i++) sum += x(i, 0) * f[i];
+  return cplx(0, kZeta0 / (4 * std::numbers::pi)) * k_ * sum;
 }
 
 }  // namespace ph2

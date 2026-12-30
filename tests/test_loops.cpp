@@ -74,8 +74,8 @@ TEST(each_loop_has_several_tasks) {
       {"sampled_residual", 1}};
 #ifdef PEAKH2_WITH_PEAKMOM
   const RwgKernel r(icosphere(5, {1, 1, 1}), 2, 0.5);
-  r.far_moment(r.plane_wave({1, 0, 0}, {0, 0, 1}), {1, 0, 0}, {0, 0, 1});
-  loops.insert(loops.end(), {{"moments", 1}, {"plane_wave", 1}, {"far_moment", 1}});
+  r.far_field(r.plane_wave({1, 0, 0}, {0, 0, 1}), {1, 0, 0}, {0, 0, 1});
+  loops.insert(loops.end(), {{"moments", 1}, {"plane_wave", 1}, {"far_field", 1}});
 #endif
   for (const auto& [function, count] : loops)
     if (const int n = noted(function); n < count)

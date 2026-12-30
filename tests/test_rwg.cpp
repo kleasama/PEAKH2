@@ -12,6 +12,7 @@
 #include <numbers>
 #include <numeric>
 #include <random>
+#include <set>
 
 #include "check.hpp"
 #include "far_pairs.hpp"
@@ -170,7 +171,7 @@ TEST(rwg_entries_against_point_moments) {
   }
 }
 
-// A shift c of the mesh multiplies the plane wave by exp(i k d.c) and the far moment by exp(-i k d.c).
+// A shift c of the mesh multiplies the plane wave by exp(i k d.c) and the far field by exp(-i k d.c).
 TEST(waves_with_loss_follow_a_shift_of_the_mesh) {
   const cplx k(2, 0.5);
   const V3 pol = {0, 1, 0}, dir = {0.6, 0, 0.8}, c = {0.7, -0.4, 0.5};
@@ -180,8 +181,8 @@ TEST(waves_with_loss_follow_a_shift_of_the_mesh) {
   const cplx phase = std::exp(cplx(0, dot(dir, c)) * k);
   const RwgKernel a(m, k, 0.3), b(moved, k, 0.3);
   Mat x = a.plane_wave(pol, dir);
-  const cplx far = a.far_moment(x, pol, dir);
-  CHECK_LE(std::abs(b.far_moment(x, pol, dir) * phase - far) / std::abs(far), 1e-13);
+  const cplx far = a.far_field(x, pol, dir);
+  CHECK_LE(std::abs(b.far_field(x, pol, dir) * phase - far) / std::abs(far), 1e-13);
   for (int i = 0; i < x.rows(); i++) x(i, 0) *= phase;
   CHECK_LE(max_diff(b.plane_wave(pol, dir), x) / max_abs(x), 1e-13);
 }
@@ -678,7 +679,7 @@ TEST(waves_call_peakmom_once_for_each_triangle) {
     omp_set_num_threads(run ? 3 : 1);
     check(run, [&] { b = a.plane_wave(pol, dir); });
     if (run == 0) first_b = b;
-    check(run, [&] { far = a.far_moment(first_b, pol, dir); });
+    check(run, [&] { far = a.far_field(first_b, pol, dir); });
     if (run == 0) first_far = far;
     CHECK(max_diff(b, first_b) == 0 && far == first_far);
   }
@@ -711,7 +712,7 @@ TEST(rwg_reports_a_peakmom_error) {
   const RwgKernel a(box(1), 1, 0.5);
   wave_status = PEAKMOM_DEGENERATE;
   CHECK_THROWS(a.plane_wave({1, 0, 0}, {0, 0, 1}), std::runtime_error);
-  CHECK_THROWS(a.far_moment(z, {1, 0, 0}, {0, 0, 1}), std::runtime_error);
+  CHECK_THROWS(a.far_field(Mat(18, 1), {1, 0, 0}, {0, 0, 1}), std::runtime_error);
   wave_status = PEAKMOM_OK;
 }
 
@@ -725,7 +726,53 @@ TEST(waves_skip_a_triangle_without_a_function) {
   const Mat b = a.plane_wave(pol, dir);
   wave_calls = 0;
   CHECK(max_diff(c.plane_wave(pol, dir), b) == 0 && wave_calls == 18);
-  CHECK(c.far_moment(b, pol, dir) == a.far_moment(b, pol, dir) && wave_calls == 2 * 18 + 18);
+  CHECK(c.far_field(b, pol, dir) == a.far_field(b, pol, dir) && wave_calls == 2 * 18 + 18);
+}
+
+// Rows of 4 processes, 1 of them without a row.
+TEST(waves_of_some_rows) {
+  const RwgKernel a(icosphere(6, {1, 0.6, 0.35}), cplx(2, 0.5), 0.3);
+  const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
+  const Mat b = a.plane_wave(pol, dir);
+  const cplx far = a.far_field(b, pol, dir);
+  std::vector<int> all = ref::range(0, a.size());
+  std::shuffle(all.begin(), all.end(), std::mt19937(5));
+  cplx sum = 0;
+  for (const auto& [first, last] : {std::pair(0, 1), {1, 1}, {1, 400}, {400, a.size()}}) {
+    const std::vector<int> dofs(all.begin() + first, all.begin() + last);
+    std::set<int> triangles;
+    for (int i : dofs) triangles.insert({a.edge(i).plus, a.edge(i).minus});
+    wave_calls = 0;
+    const Mat y = a.plane_wave(pol, dir, dofs);
+    CHECK(wave_calls == int(triangles.size()) && y.rows() == last - first && y.cols() == 1);
+    for (int i = 0; i < y.rows(); i++) CHECK(y(i, 0) == b(dofs[i], 0));
+    sum += a.far_field(y, pol, dir, dofs);
+    CHECK(wave_calls == 2 * int(triangles.size()));
+  }
+  CHECK_LE(std::abs(sum - far), 1e-13 * std::abs(far));
+}
+
+TEST(waves_reject_wrong_input) {
+  const RwgKernel a(box(1), 1, 0.5);
+  const V3 pol = {1, 0, 0}, dir = {0, 0, 1};
+  const Mat x = a.plane_wave(pol, dir);
+  stops("x has 17 rows and 1 columns, not 18 and 1", [&] { a.far_field(Mat(17, 1), pol, dir); });
+  stops("x has 18 rows and 2 columns, not 18 and 1", [&] { a.far_field(Mat(18, 2), pol, dir); });
+  stops("x has 18 rows and 1 columns, not 2 and 1", [&] { a.far_field(x, pol, dir, {3, 4}); });
+  for (const V3& d : {V3{0, 0, 1.001}, {0, 0, 0}, {0, 0, std::nan("")}}) {
+    stops("not a unit vector", [&] { a.far_field(x, pol, d); });
+    stops(std::isnan(d[2]) ? "not normal" : "not a unit vector", [&] { a.plane_wave(pol, d); });
+  }
+  for (const V3& p : {V3{0, 0, 1}, {1, 0, 1e-9}, {std::nan(""), 0, 0}})
+    stops("polarisation is not normal", [&] { a.plane_wave(p, dir); });
+  for (int i : {-1, 18}) {
+    stops("DoF " + std::to_string(i) + " of 18", [&] { a.plane_wave(pol, dir, {0, i}); });
+    stops("DoF " + std::to_string(i) + " of 18", [&] { a.far_field(Mat(2, 1), pol, dir, {0, i}); });
+  }
+  // The far field has no component in the direction dir.
+  const cplx far = a.far_field(x, pol, dir);
+  CHECK_LE(std::abs(a.far_field(x, {1, 0, 5}, dir) - far), 1e-13 * std::abs(far));
+  CHECK_LE(std::abs(a.far_field(x, dir, dir)), 1e-15);
 }
 
 TEST(memory_computes_each_touching_pair_once) {
@@ -874,9 +921,7 @@ TEST(pec_sphere_against_the_mie_series) {
   for (double alpha : {1.0, 0.0, 0.5}) {
     const RwgKernel a(icosphere(3, {1, 1, 1}), k, alpha);
     const Mat x = solve(full(a), a.plane_wave(pol, dir));
-    // Far field F: E = F exp(i k r) / r.
-    const cplx c = cplx(0, k * 376.730313668 / (4 * pi));
-    const cplx f = c * a.far_moment(x, pol, dir), g = c * a.far_moment(x, pol, back);
+    const cplx f = a.far_field(x, pol, dir), g = a.far_field(x, pol, back);
     CHECK_LE(std::abs(4 * pi / k * f.imag() / ext - 1), 0.06);  // optical theorem
     CHECK_LE(std::abs(4 * pi * std::norm(g) / radar - 1), 0.06);
   }

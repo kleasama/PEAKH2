@@ -71,12 +71,10 @@ void run(int argc, char** argv) {
   const double residual = s.sampled_residual(x, b, 200);
   if (rank) return;
   std::printf("N %d, eps %g, residual %.1e\n\ntheta (deg)  RCS (dBsm), phi = 0\n", a->size(), o.eps, residual);
-  // E(r) = i k zeta / (4 pi) far_moment exp(i k r) / r, so RCS = 4 pi r^2 |E|^2 = (k zeta)^2 / (4 pi) |far_moment|^2.
-  const double factor = std::pow(k * 376.730313668, 2) / (4 * std::numbers::pi);
   for (int degree = 0; degree <= 180; degree += 15) {
     const double t = degree * std::numbers::pi / 180, ct = std::cos(t), st = std::sin(t);
-    const ph2::cplx moment = a->far_moment(full, {ct, 0, -st}, {st, 0, ct});  // E_theta in the direction (st, 0, ct)
-    std::printf("%11d  %10.2f\n", degree, 10 * std::log10(factor * std::norm(moment)));
+    const ph2::cplx f = a->far_field(full, {ct, 0, -st}, {st, 0, ct});  // E_theta in the direction (st, 0, ct)
+    std::printf("%11d  %10.2f\n", degree, 10 * std::log10(4 * std::numbers::pi * std::norm(f)));
   }
 }
 }  // namespace

@@ -33,16 +33,16 @@
   uses: [int.efie, int.mfie]
   tests: [test.mie]
 - id: int.excitation
-  is: tested plane wave with the same EFIE and MFIE combination as the matrix
+  is: tested plane wave with the same EFIE and MFIE combination as the matrix; all rows or some rows
   doc: [eq:planewave]
   src: [src/kernel_rwg.cpp#RwgKernel::plane_wave, src/kernel_rwg.cpp#RwgKernel::moments,
         src/kernel_rwg.cpp#RwgKernel::tested]
   uses: [int.cfie]
   tests: [test.mie, test.rwg]
 - id: int.far_field
-  is: far-field moment of the RWG solution for a polarisation and a direction; radar cross section
+  is: "far field F.pol, E = F exp(i k r) / r; radar cross section 4 pi |F|^2; all or some rows"
   doc: [sec:scattered, eq:farmoment, eq:rcs]
-  src: [src/kernel_rwg.cpp#RwgKernel::far_moment]
+  src: [src/kernel_rwg.cpp#RwgKernel::far_field, src/kernel_rwg.hpp#kZeta0]
   uses: [int.rwg]
   tests: [test.mie, test.rwg]
 - id: int.nystrom

@@ -15,6 +15,8 @@ struct Edge {
   int plus, minus;  // triangles, plus has the lower number.  A current > 0 flows from plus to minus.
 };
 
+constexpr double kZeta0 = 376.730313668;  // wave impedance of vacuum (ohm)
+
 // PEC surface integral equation on RWG functions, entries from PEAKMOM.  zeta: wave impedance.
 // alpha 1: EFIE / zeta; 0: MFIE; between: CFIE / zeta = alpha EFIE / zeta + (1 - alpha) MFIE.  (eq:system, eq:entry)
 // order 0: PEAKMOM default orders, for real k > 0 with far pairs in blocks (alg:farpairs).
@@ -32,21 +34,27 @@ class RwgKernel final : public Kernel {
   Edge edge(int dof) const;
   void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override;
   std::unique_ptr<Kernel> with_memory() const override;  // keeps the pairs with a common vertex (alg:nearpairs)
-  // Tested plane wave E = pol exp(i k dir.r) with the same combination (n x 1).  Its source is outside: an error for
-  // alpha < 1 and a body with inward normals.
+  // Tested plane wave E = pol exp(i k dir.r) with the same combination; unit vector dir, pol normal to it.  The source
+  // is outside: an error for alpha < 1 and a body with inward normals.  dofs: only these rows.  (eq:planewave)
   Mat plane_wave(const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
-  // Far-field moment sum_n x_n int f_n . pol exp(-i k dir.r) dS.  (eq:farmoment)
-  cplx far_moment(const Mat& x, const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
+  Mat plane_wave(const std::array<double, 3>& pol, const std::array<double, 3>& dir,
+                 const std::vector<int>& dofs) const;
+  // Component F.pol of the field E = F exp(i k r) / r of the current x (1 column) far away in the direction dir.
+  // Radar cross section: 4 pi |F|^2 for a plane wave of 1 V/m.  dofs: x has only these rows, and the sum over the
+  // processes is the field.  (eq:farmoment, eq:rcs)
+  cplx far_field(const Mat& x, const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
+  cplx far_field(const Mat& x, const std::array<double, 3>& pol, const std::array<double, 3>& dir,
+                 const std::vector<int>& dofs) const;
 
  private:
   using Pair = std::array<cplx, 9>;  // [a + 3 b]: local functions a, b of a test and a source triangle
-  using Moments = std::vector<std::array<cplx, 3>>;
   struct Memory;
+  struct Moments;
   bool common_vertex(int t, int s) const;
   Pair pair(int t, int s) const;  // 1 PEAKMOM call; MFIE, 2 triangles in 1 plane: 0, no call
   Pair near_pair(int t, int s, const Memory* memory) const;
   void fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const;
-  Moments moments(const std::array<double, 3>& d) const;  // 1 PEAKMOM call for each triangle of a DoF
+  Moments moments(const std::array<double, 3>& d, const std::vector<int>& dofs) const;
   cplx tested(int i, const Moments& mom, const std::array<double, 3>& u, bool rot) const;
   Mesh m_;
   cplx k_;
