@@ -243,8 +243,10 @@ void add_new(std::vector<int>& v, const std::vector<int>& w) {
   auto have = v;
   std::sort(have.begin(), have.end());
   const std::size_t n = v.size();
-  for (int j : w)
-    if (!std::binary_search(have.begin(), have.end(), j) && std::find(v.begin() + n, v.end(), j) == v.end()) v.push_back(j);
+  for (int j : w) {
+    if (std::binary_search(have.begin(), have.end(), j)) continue;
+    if (std::find(v.begin() + n, v.end(), j) == v.end()) v.push_back(j);
+  }
 }
 
 }  // namespace ph2
