@@ -177,7 +177,7 @@ TEST(far_entry_that_is_not_finite) {
         Spoiled::block(r, c, m);
         if (std::count(r.begin(), r.end(), i) && std::count(c.begin(), c.end(), j)) hit = true;
       }
-    } a(g, 13 * q, (13 * q + 300) % 600, std::nan(""));
+    } a(g, 13 * q, (13 * q + 300) % 600, q % 2 ? cplx(0, std::nan("")) : cplx(std::nan("")));
     a.i = 13 * q, a.j = (13 * q + 300) % 600;
     Context c(a, o, MPI_COMM_SELF);
     try {
@@ -190,28 +190,53 @@ TEST(far_entry_that_is_not_finite) {
   CHECK(read > 3 && read == thrown);
 }
 
-// The largest entry of each row and column of a leaf block of D A D is about 1, with a zero or tiny diagonal entry too.
+// The largest entry of each row and column of a leaf block of D A D is about 1, with a zero or tiny diagonal entry too,
+// and with small rows.  If all leaf blocks are small: the largest entry of all near blocks.
 TEST(scale_makes_each_row_and_column_about_1) {
+  const auto check_size = [](const Context& c, bool all) {
+    const Tree& t = c.tree;
+    double lo = 1e300, hi = 0;
+    for (int x = t.first(t.depth); x < t.nodes(); x++) {
+      std::vector<double> top(std::size_t(t.size(x)), 0.0);
+      for (int y : c.lists.near[x]) {
+        if (y != x && !all) continue;
+        const auto r = range(t.beg[x], t.end[x]), q = range(t.beg[y], t.end[y]);
+        const Mat row = c.entries(r, q), col = c.entries(q, r);
+        for (int j = 0; j < row.cols(); j++)
+          for (int i = 0; i < row.rows(); i++) top[i] = std::max({top[i], std::abs(row(i, j)), std::abs(col(j, i))});
+      }
+      for (double v : top) lo = std::min(lo, v), hi = std::max(hi, v);
+    }
+    CHECK_LE(hi, 1.1);
+    CHECK_LE(0.9, lo);
+  };
   const KernelPtr g = graded(3).a;
   for (double v : {0.0, 1e-20}) {
     const Spoiled a(g, 5, 5, v);
     Context c(a, options(1e-4), MPI_COMM_WORLD);
     build_h2(c);
-    const Tree& t = c.tree;
-    double lo = 1e300, hi = 0;
-    for (int x = t.first(t.depth); x < t.nodes(); x++) {
-      const auto q = range(t.beg[x], t.end[x]);
-      const Mat m = c.entries(q, q);
-      for (int i = 0; i < m.rows(); i++) {
-        double e = 0;
-        for (int j = 0; j < m.rows(); j++) e = std::max({e, std::abs(m(i, j)), std::abs(m(j, i))});
-        lo = std::min(lo, e), hi = std::max(hi, e);
-      }
-    }
-    CHECK_LE(hi, 1.1);
-    CHECK_LE(0.9, lo);
+    check_size(c, false);
     const auto& d = c.d;
     CHECK_LE(*std::max_element(d.begin(), d.end()) / *std::min_element(d.begin(), d.end()), 40);  // cells 1 : 4
+  }
+  struct Uneven : Derived {
+    using Derived::Derived;
+    double inside = 1;  // factor of the leaf blocks
+    std::vector<int> leaf;
+    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
+      g_->block(r, c, m);
+      for (int j = 0; j < m.cols(); j++)
+        for (int i = 0; i < m.rows(); i++) m(i, j) *= (leaf[r[i]] == leaf[c[j]] ? inside : 1) * (r[i] % 2 ? 1 : 1e-2);
+    }
+  } u(g);
+  for (double inside : {2.0, 1e-6}) {
+    Context c(u, options(1e-4), MPI_COMM_WORLD);
+    const auto leaf = leaf_of(c.tree);
+    u.leaf.resize(leaf.size());
+    for (std::size_t i = 0; i < leaf.size(); i++) u.leaf[c.tree.perm[i]] = leaf[i];
+    u.inside = inside;
+    build_h2(c);
+    check_size(c, inside < 1);
   }
   // A DoF without entries gets the factor of the largest entry.
   std::vector<double> z(g->size(), 1.0);
@@ -330,15 +355,20 @@ TEST(recompression_sends_triangles) {
 TEST(memory_of_the_recompression) {
   if (check::procs() > 1) return;
   const auto a = body(1500);
-  Context c(*a, options(1e-6, 32), MPI_COMM_WORLD);
-  H2 h = build_h2(c);
-  const double b = double(h.bytes()), base = double(mem::current());
-  mem::reset_peak();
-  recompress(c, h);
-  CHECK_LE((double(mem::peak()) - base) / b, 0.36);
+  // 1e-9: the ranks stay large, so each weight must be free after its box (else 0.43).
+  for (const auto& [eps, limit] : {std::pair(1e-6, 0.36), {1e-9, 0.39}}) {
+    if (eps < 1e-8 && omp_get_max_threads() > 1) return;  // each thread has its own work arrays
+    Context c(*a, options(eps, 32), MPI_COMM_WORLD);
+    H2 h = build_h2(c);
+    const double b = double(h.bytes()), base = double(mem::current());
+    mem::reset_peak();
+    recompress(c, h);
+    CHECK_LE((double(mem::peak()) - base) / b, limit);
+  }
 }
 
-// The near blocks are the largest part: they are built after the work arrays are free.
+// The near blocks are the largest part: they are built after the work arrays are free.  In the ID, the tiles of a level
+// are free before the next level.
 TEST(memory_of_the_build) {
   if (check::procs() > 1) return;
   const auto a = body(1000);
@@ -351,6 +381,13 @@ TEST(memory_of_the_build) {
     CHECK(mem::current() - base == s.context().st.b_h2);
     CHECK_LE(double(mem::peak() - base) / b, 1.1);
   }
+  if (omp_get_max_threads() > 1) return;  // each thread has its own work arrays
+  const auto n = needle(2000);            // large ranks on each level
+  Context c(*n, options(1e-8, 16), MPI_COMM_WORLD);
+  const auto before = mem::current();
+  mem::reset_peak();
+  const H2 h = build_h2(c);
+  CHECK_LE(double(mem::peak() - before) / double(h.bytes()), 1.43);  // 1.37; 1.75 with the tiles of all levels
 }
 
 // Work arrays of a product and of a solve, in units of the vector: a sweep down frees the segments that it has read.

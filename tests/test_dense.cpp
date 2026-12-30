@@ -137,10 +137,10 @@ TEST(byte_account_follows_the_live_matrices) {
     b = Mat(1, 1);
     CHECK(mem::current() - base == 201 * 16);
     CHECK(mem::peak() - base == 401 * 16);
+    mem::reset_peak();
+    CHECK(mem::peak() - base == 201 * 16);
   }
   CHECK(mem::current() == base);
-  mem::reset_peak();
-  CHECK(mem::peak() == base);
 }
 
 TEST(row_id_error_follows_the_tolerance) {

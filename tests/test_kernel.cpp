@@ -32,15 +32,16 @@ TEST(normals_point_out_of_the_body) {
 
 TEST(point_weights_integrate_polynomials) {
   const PointCloud s = ellipsoid(2000, {1, 1, 1}), p = two_plates(800, 0.3);
-  double x2 = 0, xy = 0, z2 = 0, q = 0;
+  double x2 = 0, xy = 0, z = 0, z2 = 0, q = 0;
   for (int i = 0; i < 2000; i++) {
     const V3 x = at(s.x, i);
-    x2 += s.w * x[0] * x[0], z2 += s.w * x[2] * x[2], xy += s.w * x[0] * x[1];
+    x2 += s.w * x[0] * x[0], z2 += s.w * x[2] * x[2], xy += s.w * x[0] * x[1], z += s.w * x[2];
   }
   for (std::size_t i = 0; i < p.x.size(); i += 3) q += p.w * p.x[i] * p.x[i + 1] * p.x[i + 2];
   CHECK_LE(std::abs(x2 - 4 * pi / 3), 1e-3);
   CHECK_LE(std::abs(z2 - 4 * pi / 3), 1e-3);
   CHECK_LE(std::abs(xy), 1e-3);
+  CHECK_LE(std::abs(z), 1e-12);  // the heights are symmetric
   CHECK_LE(std::abs(q - 0.3 / 4), 1e-14);  // plate at z = 0.3 only
 }
 

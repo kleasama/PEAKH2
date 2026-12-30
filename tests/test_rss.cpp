@@ -369,6 +369,26 @@ TEST(memory_of_the_factorisation) {
       if (check::procs() == 1) CHECK_LE(double(mem::peak() - base - h2) / double(lu), 1.26);
     }
   }
+  if (check::procs() > 1) return;
+  const auto n = needle(2000);  // large fill: the terms of the Grams are free before the pivots
+  Solver s(*n, options(1e-8, 16));
+  s.build();
+  const auto base = mem::current() - s.context().st.b_h2;
+  mem::reset_peak();
+  s.factor();
+  CHECK_LE(double(mem::peak() - base) / double(s.context().st.b_factor), 1.1);  // 1.09
+}
+
+// A process handles only the boxes with a near or ring partner here.
+TEST(rounds_have_only_the_boxes_that_touch_the_process) {
+  const auto a = needle(1000);
+  Context c(*a, options(1e-4), MPI_COMM_WORLD);
+  H2 h = build_h2(c);
+  build_near(c, h);
+  const Factors f = factorise(c, h);
+  std::size_t boxes = 0;
+  for (const auto& colour : f.levels.front().colours) boxes += colour.size();
+  CHECK_LE(double(boxes) / c.tree.count(c.tree.depth), check::procs() > 1 ? 0.6 : 1);  // 0.31 to 0.59
 }
 
 // Only packed Grams, records and panels travel.  With full Grams: 10.20 MB (P = 3), 21.26 MB (P = 6).

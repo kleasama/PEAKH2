@@ -174,7 +174,7 @@ TEST(exchange_all_to_all_with_empty_blocks) {
       const auto it = got.find(id(s, me, i));
       CHECK(it != got.end() && same(it->second, stamp(m, n, 100 * s + me)));
     }
-  CHECK(st.messages == p - 1 && st.bytes == 16 * entries);
+  CHECK(st.messages == p - 1 && st.bytes == 16 * entries && (st.seconds > 0) == (p > 1));
   // A source map that is moved into the call is empty after it.
   got.clear();
   const std::size_t held = mine.size();

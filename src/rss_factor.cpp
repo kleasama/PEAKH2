@@ -491,11 +491,7 @@ void Elimination::assemble_root() {
   pfor_each(tasks, [&](const BlockTask& t) { *t.out = take_block(t.x, t.y); });
   ex.run(block, block, c_.st.c_factor);
   pfor(boxes, [&](std::int64_t j) {
-    for (int x : use[j]) {
-      Mat& b = at(block, key(Kind::Aux, x, first + int(j)));
-      root.add(begin[x - first], begin[j], b);
-      b = Mat();
-    }
+    for (int x : use[j]) root.add(begin[x - first], begin[j], at(block, key(Kind::Aux, x, first + int(j))));
   });
   near_.clear();
   fill_.clear();

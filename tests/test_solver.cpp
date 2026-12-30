@@ -12,6 +12,18 @@
 extern "C" int openblas_get_num_threads() __attribute__((weak));
 using namespace ref;
 
+namespace {
+int communicators = 0;  // copies that are not free
+}  // namespace
+extern "C" int MPI_Comm_dup(MPI_Comm c, MPI_Comm* copy) {
+  communicators++;
+  return PMPI_Comm_dup(c, copy);
+}
+extern "C" int MPI_Comm_free(MPI_Comm* c) {
+  communicators--;
+  return PMPI_Comm_free(c);
+}
+
 TEST(error_follows_the_tolerance) {
   const PointKernel a(ellipsoid(1500, {1, 0.6, 0.35}), 5);
   const Mat b = rhs(a.size(), 2), ref = dense_solve(dense(a), b);
@@ -164,11 +176,15 @@ TEST(user_frees_its_communicator) {
   const Mat b = rhs(n2, 1);
   MPI_Comm c;
   MPI_Comm_dup(MPI_COMM_WORLD, &c);
-  Solver s(*a, levels2(1e-4), c);
-  MPI_Comm_free(&c);
-  s.build();
-  s.factor();
-  CHECK(rel_diff(s.gather(s.solve(s.scatter(b))), run(*a, levels2(1e-4), b).x) == 0);
+  const int before = communicators;
+  {
+    Solver s(*a, levels2(1e-4), c);
+    MPI_Comm_free(&c);
+    s.build();
+    s.factor();
+    CHECK(rel_diff(s.gather(s.solve(s.scatter(b))), run(*a, levels2(1e-4), b).x) == 0);
+  }
+  CHECK(communicators == before - 1);  // each Solver frees its own copy
 }
 
 // A copy or a move breaks the references to the context.  A temporary kernel dies before the solver.
@@ -196,12 +212,17 @@ TEST(sampled_residual_is_the_residual) {
   Solver s(*a, levels2(1e-3));
   s.build();
   s.factor();
-  const Mat b = rhs(n2, 2), bl = s.scatter(b), xl = s.solve(bl);
-  const double r = rel_diff(mul(dense(*a), s.gather(xl)), b);
+  const Mat m = dense(*a), b = rhs(n2, 2), bl = s.scatter(b), xl = s.solve(bl);
+  const double r = rel_diff(mul(m, s.gather(xl)), b);
   CHECK_LE(std::abs(s.sampled_residual(xl, bl, n2) / r - 1), 1e-9);
   CHECK_LE(std::abs(s.sampled_residual(xl, bl, 5000) / r - 1), 1e-9);  // more than N: all rows
   CHECK_LE(std::abs(std::log2(s.sampled_residual(xl, bl, n2 / 4) / r)), 1);
   CHECK_LE(std::abs(s.sampled_residual(Mat(xl.rows(), 2), bl, 100) - 1), 1e-14);
+  Mat wrong = s.scatter(mul(m, b));  // residual of bl: only in the second half of the rows
+  const int lo = s.context().local_range().first;
+  for (int j = 0; j < 2; j++)
+    for (int i = std::max(n2 / 2 - lo, 0); i < wrong.rows(); i++) wrong(i, j) = 0;
+  CHECK(s.sampled_residual(bl, wrong, n2 / 8) > 0.5);
 }
 
 TEST(calls_in_a_wrong_order_and_a_singular_matrix) {
