@@ -76,7 +76,7 @@ class RwgKernel final : public Kernel {
   Pair pair(int t, int s) const;  // 1 PEAKMOM call
   Pair near_pair(int t, int s, const Memory* memory) const;
   void fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const;
-  Moments moments(const std::array<double, 3>& d) const;  // 1 PEAKMOM call for each triangle
+  Moments moments(const std::array<double, 3>& d) const;  // 1 PEAKMOM call for each triangle of a DoF
   cplx tested(int i, const Moments& mom, const std::array<double, 3>& u, bool rot) const;
   Mesh m_;
   cplx k_;
