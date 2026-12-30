@@ -25,9 +25,8 @@ void RootLu::add(int i, int j, const Mat& b) {
 namespace {
 void bcast(MPI_Comm c, int root, Mat& m, CommStats& st, int procs) {
   if (procs == 1) return;
-  const double t0 = MPI_Wtime();
+  const Timer timer{st.seconds};
   share_from(c, root, m);
-  st.seconds += MPI_Wtime() - t0;
   int me;
   MPI_Comm_rank(c, &me);
   if (me == root) st.bytes += m.size() * std::int64_t(sizeof(cplx)), st.messages++;

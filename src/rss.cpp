@@ -47,7 +47,7 @@ Rss::Split Rss::extend(Mat u, const Mat& gram, double tau) {
 // (alg:rss)
 Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
   const Tree& t = c.tree;
-  const double t0 = MPI_Wtime();
+  const Timer timer{c.st.t_factor};
   const bool keep = c.opt.keep_h2;
   n_.assign(t.nodes(), 0);
   k_.assign(t.nodes(), 0);
@@ -94,10 +94,11 @@ Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
   root_level_ = std::min(top, t.depth);
   if (top > t.depth)  // no far block: the root is the whole matrix
     for (int x = t.first(root_level_); x < 2 * t.first(root_level_); x++) k_[x] = n_[x];
-  const double t1 = MPI_Wtime();
-  assemble_root(root_level_);
-  root_->factor(c.st.c_factor);
-  c.st.t_root += MPI_Wtime() - t1;
+  {
+    const Timer root_timer{c.st.t_root};
+    assemble_root(root_level_);
+    root_->factor(c.st.c_factor);
+  }
   c.st.root_pivot = root_->pivot_ratio();
   c.st.root_size = root_->size();
   std::int64_t b = root_->bytes() / std::int64_t(sizeof(cplx));
@@ -112,7 +113,6 @@ Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
   MPI_Allreduce(&min_pivot_, &c.st.min_pivot, 1, MPI_DOUBLE, MPI_MIN, c.comm);
   c.st.guarded = int(cnt[0]);
   c.st.fill_added = int(cnt[1]);
-  c.st.t_factor += MPI_Wtime() - t0;
 }
 
 // Map entries of a level: later loops only look them up, so that threads can do it.
@@ -274,7 +274,7 @@ std::vector<Mat> Rss::fill_grams(const Round& r) {
     ex.add(name(s), s.own, c_.owner.home(s.b));
     if (s.own == c_.rank && !c_.mine(s.b)) out[name(s)] = std::move(gram[i]);
   }
-  ex.run([&](std::uint64_t k) -> const Mat& { return at(out, k); }, got, c_.st.c_factor, &out);
+  ex.run(out, got, c_.st.c_factor, &out);
   for (std::size_t i = 0; i < gram.size(); i++)
     if (r.ring[i].own != c_.rank && c_.mine(r.ring[i].b)) gram[i] = std::move(at(got, name(r.ring[i])));
   return gram;
@@ -436,7 +436,7 @@ Mat Rss::child_block(int x, int y) {
 
 // (eq:parentnear, eq:parentfill)
 void Rss::assemble_parent(int l) {
-  const double t0 = MPI_Wtime();
+  const Timer timer{c_.st.t_level};
   const Owner& o = c_.owner;
   const Lists& ls = c_.lists;
   const int f = c_.tree.first(l);
@@ -465,7 +465,7 @@ void Rss::assemble_parent(int l) {
           }
       }
   pfor_each(send, [&](const Job& j) { *j.out = child_block(j.x, j.y); });
-  ex.run([&](std::uint64_t k) -> const Mat& { return at(part, k); }, got, c_.st.c_factor, &part);
+  ex.run(part, got, c_.st.c_factor, &part);
   pfor_each(jobs, [&](const Job& job) {
     const auto [x, y, out] = job;
     if (ls.is_near(x, y)) *out = Mat(n_[x], n_[y]);
@@ -480,7 +480,6 @@ void Rss::assemble_parent(int l) {
   });
   near_ = std::move(near);
   fill_ = std::move(fill);
-  c_.st.t_level += MPI_Wtime() - t0;
 }
 
 // (sec:root)
@@ -507,7 +506,7 @@ void Rss::assemble_root(int l) {
       if (here) use[y - f].push_back(k);
     }
   pfor_each(own, [&](std::uint64_t k) { at(part, k) = child_block(x_of(k), y_of(k)); });
-  ex.run([&](std::uint64_t k) -> const Mat& { return at(part, k); }, part, c_.st.c_factor);
+  ex.run(part, part, c_.st.c_factor);
   pfor(f, [&](std::int64_t j) {
     for (auto k : use[j]) {
       root_->add(root_off_[x_of(k) - f], root_off_[j], at(part, k));
@@ -631,7 +630,7 @@ void Rss::solve(Mat& b) {
           if (c_.mine(p)) src[key(Kind::Vec, ch)] = x[p].block(ch & 1 ? k_[2 * p] : 0, 0, k_[ch], nr);
           ex.add(key(Kind::Vec, ch), o.home(p), o.home(ch));
         }
-      ex.run([&](std::uint64_t k) -> const Mat& { return at(src, k); }, src, cs);
+      ex.run(src, src, cs);
       for (int ch : c_.homes(lv->level + 1)) x[ch] = std::move(at(src, key(Kind::Vec, ch)));
     }
   }
