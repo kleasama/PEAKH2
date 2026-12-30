@@ -110,11 +110,12 @@ TEST(pivot_ratio_shows_a_nearly_singular_matrix) {
     Mat a = Mat::identity(20);
     a(7, 7) = v;
     a(12, 7) = v / 2;
+    a(3, 3) = 4;  // largest pivot
     RootLu f(MPI_COMM_WORLD, 20, 5);
     f.add(0, 0, a);
     CommStats st;
     f.factor(st);
-    CHECK_LE(std::abs(f.pivot_ratio() / v - 1), 1e-12);
+    CHECK_LE(std::abs(4 * f.pivot_ratio() / v - 1), 1e-12);
   }
 }
 

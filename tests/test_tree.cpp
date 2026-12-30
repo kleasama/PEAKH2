@@ -100,11 +100,10 @@ TEST(gap_split_keeps_sheets_apart) {
     for (int i = 0; i < 200; i++) x.insert(x.end(), {i / 200.0 + (i < cut ? 0 : 0.5), 0, 0});
     return tree(x, 50, gap).size(2);
   };
-  CHECK(split(80, 0.1) == 80);
-  CHECK(split(120, 0.1) == 120);
+  CHECK(split(75, 0.1) == 75 && split(125, 0.1) == 125);    // limits of the middle 25 %
+  CHECK(split(74, 0.1) == 100 && split(126, 0.1) == 100);
   CHECK(split(80, 0) == 100);     // option off
   CHECK(split(80, 0.5) == 100);   // gap below the threshold
-  CHECK(split(30, 0.1) == 100);   // gap outside the middle 25 %
 }
 
 TEST(tree_rejects_empty_input) {

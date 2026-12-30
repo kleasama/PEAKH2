@@ -499,6 +499,9 @@ TEST(options_are_checked) {
   bad("guard", &Options::guard, 0, -0.1, 1.1, nan);
   bad("screen", &Options::screen, -1, nan);
   bad("root_tile", &Options::root_tile, 0);
+  Options least;  // these limits are legal
+  least.guard = 1e-12, least.root_tile = 1;
+  Context(*a, least, MPI_COMM_WORLD);
 }
 
 TEST(eta_and_id_factor_have_their_effect) {
