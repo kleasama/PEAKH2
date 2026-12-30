@@ -51,6 +51,14 @@ foreach(c ${faults})
   set_tests_properties(test_abort.${what}.p3t1 PROPERTIES TIMEOUT 15
     PASS_REGULAR_EXPRESSION "peakh2: process 1: ${text}")
 endforeach()
+# A suite that is not in the list is not built, and nobody sees it without this check.
+file(GLOB files test_*.cpp)
+foreach(f ${files})
+  cmake_path(GET f STEM name)
+  if(NOT TARGET ${name})
+    message(FATAL_ERROR "tests/${name}.cpp has no ph2_test entry")
+  endif()
+endforeach()
 
 # Benchmark programs: no far field, a small error, a wrong option, a fault on 1 of 2 processes.
 function(ph2_bench_test name result)
