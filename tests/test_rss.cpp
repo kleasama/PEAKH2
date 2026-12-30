@@ -87,7 +87,7 @@ TEST(small_elements_of_a_graded_mesh) {
 // 1 diagonal entry of rounding size in a matrix of small condition.
 TEST(tiny_diagonal_entry) {
   const auto g = body(n2);
-  for (double v : {1e-14, 1e-6, 0.0}) check_solve("diagonal " + std::to_string(v), Spoiled(g, 7, 7, v), options(1e-4), 3);
+  for (double v : {1e-14, 1e-6, 0.0}) check_solve("diagonal " + sci(v), Spoiled(g, 7, 7, v), options(1e-4), 3);
 }
 
 // Leaves of the second field only have a diagonal block of size q; the large entries are in other near blocks.
@@ -96,7 +96,7 @@ TEST(tiny_diagonal_blocks) {
     for (bool scaled : {false, true}) {
       Options o = options(1e-4, 10, 0.5);
       o.equilibrate = scaled;
-      const std::string name = "q " + std::to_string(q) + (scaled ? ", scaled" : "");
+      const std::string name = "q " + sci(q) + (scaled ? ", scaled" : "");
       CHECK_LE(check_solve(name, *two_fields(700, q), o, scaled ? 10 : 1).st.root_size, 1000);
     }
 }
@@ -114,7 +114,7 @@ TEST(weak_pivots_go_to_the_skeleton) {
   };
   for (const auto& [m, q, d, root] : {Case{70, 10, 0, 200}, {200, 2, 0, 320}, {200, 5, 1e-6, 220}}) {
     const Options o = options(1e-6);
-    const Result r = check_solve("q " + std::to_string(q) + ", d " + std::to_string(d), *coincident(m, q, d), o, 0.1);
+    const Result r = check_solve("q " + std::to_string(q) + ", d " + sci(d), *coincident(m, q, d), o, 0.1);
     CHECK(r.st.guarded > 0);
     CHECK(r.st.min_pivot >= o.guard);
     CHECK(r.st.root_size <= root);

@@ -32,6 +32,12 @@ inline int procs() {
   MPI_Comm_size(MPI_COMM_WORLD, &p);
   return p;
 }
+// Value in scientific notation, for the messages: std::to_string prints 0.000000 below 1e-6.
+inline std::string sci(double v) {
+  char s[32];
+  std::snprintf(s, sizeof s, "%.3e", v);
+  return s;
+}
 inline void fail(const char* file, int line, const std::string& what) {
   std::printf("[%d] %s:%d: %s\n", rank(), file, line, what.c_str());
   std::fflush(stdout);
@@ -51,7 +57,7 @@ struct Add {
 #define CHECK_LE(a, b)                                                                                             \
   do {                                                                                                             \
     const double va = (a), vb = (b);                                                                               \
-    if (!(va <= vb)) check::fail(__FILE__, __LINE__, #a " = " + std::to_string(va) + " > " + std::to_string(vb)); \
+    if (!(va <= vb)) check::fail(__FILE__, __LINE__, #a " = " + check::sci(va) + " > " + check::sci(vb));          \
   } while (0)
 #define CHECK_THROWS(expr, type)                                                \
   do {                                                                          \
