@@ -157,7 +157,7 @@
   is: absolute floor against singular values; the error for a smooth vector at large N
   doc: [tab:tests]
   src: [tests/test_dense.cpp#row_id_floor_is_absolute, tests/test_h2.cpp#weak_far_field_has_rank_0,
-        tests/test_h2.cpp#error_for_a_smooth_vector_does_not_grow,
+        tests/test_h2.cpp#error_for_a_smooth_vector_grows_slowly,
         tests/test_h2.cpp#weights_give_the_singular_values_of_the_far_field]
   uses: [test.harness, test.reference]
 - id: test.small_eps

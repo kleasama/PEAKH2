@@ -13,7 +13,7 @@ double diam(const Box3& a);
 double dist(const Box3& a, const Box3& b);
 
 struct TreeOptions {
-  int nleaf = 50;    // largest leaf size
+  int nleaf = 50;    // largest leaf size with gap 0; each cut at a gap can make a leaf up to 5/4 larger
   double gap = 0.3;  // cut at a coordinate gap above gap * side in the middle 25 %; 0: always at the median  (eq:gap)
 };
 
