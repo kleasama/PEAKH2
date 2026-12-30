@@ -477,18 +477,12 @@ void Elimination::assemble_root() {
   for (int i = 0; i < f; i++) begin[i + 1] = begin[i] + f_.k[f + i];
   f_.root = std::make_unique<RootLu>(c_.comm, begin[f], c_.opt.root_tile);
   RootLu& root = *f_.root;
-  const auto tile_owners = [&](int y) {  // of all tiles with a column of box y
-    std::vector<int> v;
-    if (f_.k[y] == 0) return v;
-    for (int q = root.tile_of(begin[y - f]); q <= root.tile_of(begin[y - f + 1] - 1); q++) v.push_back(root.home(q));
-    return v;
-  };
   Exchange ex(c_.comm);
   BlockMap block;
   std::vector<BlockTask> tasks;
   std::vector<std::vector<int>> use(f);  // [column box]: row boxes of the blocks for the tiles of this process
   for (int y = f; y < 2 * f; y++) {
-    const std::vector<int> to = tile_owners(y);
+    const std::vector<int> to = root.homes(begin[y - f], f_.k[y]);
     const bool here = std::count(to.begin(), to.end(), c_.rank) > 0;
     for (int x = f; x < 2 * f; x++) {
       const auto k = key(Kind::Aux, x, y);

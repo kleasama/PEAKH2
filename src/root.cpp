@@ -15,6 +15,12 @@ RootLu::RootLu(MPI_Comm c, int n, int tile) : comm_(c), n_(n), nb_(std::max(1, t
     if (home(k) == rank_) a_[k] = Mat(n, width(k));
 }
 
+std::vector<int> RootLu::homes(int j, int n) const {
+  std::vector<int> v;
+  if (n > 0)
+    for (int k = tile_of(j); k <= tile_of(j + n - 1); k++) v.push_back(home(k));
+  return v;
+}
 void RootLu::add(int i, int j, const Mat& b) {
   for (int c = 0; c < b.cols(); c++) {
     const int k = tile_of(j + c);
