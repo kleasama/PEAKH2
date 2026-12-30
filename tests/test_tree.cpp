@@ -437,3 +437,35 @@ TEST(columns_that_test_the_id) {
   add_new(v, {1, 7, 5, 7, 2});
   CHECK((v == std::vector<int>{5, 1, 7, 2}));
 }
+
+// Each box in the far lists of a node and of its ancestors has a test column, or gives its first new point in the order
+// of the sample.
+TEST(each_far_box_has_a_test_column) {
+  const auto pts = ellipsoid(900, {1, 0.6, 0.35}).x;
+  const Tree t = tree(pts, 16);
+  const Lists l = build_lists(t, 2);
+  const std::vector<double> x = tree_order(t, pts);
+  const Spread spread = spread_points(t, x);
+  int tested = 0, full = 0, own = 0, upper = 0;
+  for (int count : {40, 300})
+    for (int s = 1; s < t.nodes(); s++) {
+      std::vector<int> columns = far_sample(t, l, spread, s, count), want;
+      const int fit = int(columns.size());
+      add_new(columns, far_nearest(t, l, x, s, 6, columns));
+      for (int a = s; a >= 1; a >>= 1)
+        for (int y : l.far[a]) {
+          std::vector<int> order = spread[y], in;  // in: numbers of the columns in y
+          for (int i : bit_reversed(t.size(y), t.size(y))) order.push_back(t.beg[y] + i);
+          for (int k = 0; k < int(columns.size()); k++)
+            if (t.beg[y] <= columns[k] && columns[k] < t.end[y]) in.push_back(k);
+          const auto first = std::find_if(order.begin(), order.end(), [&](int i) {
+            return std::find(columns.begin(), columns.end(), i) == columns.end();
+          });
+          if (!in.empty() && in.back() >= fit) tested++;
+          else if (first == order.end()) full++;
+          else (a == s ? own : upper)++, want.push_back(*first);
+        }
+      CHECK(far_each(t, l, spread, s, columns, fit) == want);
+    }
+  CHECK(tested > 0 && full > 0 && own > 0 && upper > 0);
+}

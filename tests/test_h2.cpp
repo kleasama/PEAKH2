@@ -150,6 +150,42 @@ TEST(test_columns_from_the_lists_of_the_ancestors) {
 }
 #endif
 
+// Second kind on a unit sphere with 500 points and a sphere of radius 0.03 with 2000 points, 0.5 from it.  If a far box
+// can have no test column, the test does not see the fault: 370 eps in the Frobenius norm, 5300 eps in the 2-norm.
+TEST(product_of_2_spheres_with_different_points) {
+  using std::numbers::pi;
+  auto x = ellipsoid(500, {1, 1, 1}).x;
+  const auto small = ellipsoid(2000, {0.03, 0.03, 0.03});
+  std::vector<double> w(500, 4 * pi / 500);
+  w.resize(2500, 0.03 * 0.03 * small.w);
+  for (int i = 0; i < 6000; i++) x.push_back(small.x[i] + (i % 3 == 2 ? 1.53 : 0));
+  const Formula a(x, [&](int i, int j, double r) {
+    return (i == j ? 0.5 : 0) + w[j] * std::polar(1 / (4 * pi * (i == j ? 0.3 * std::sqrt(w[i]) : r)), 5 * r);
+  });
+  within("second kind", whole_error(a, options(1e-6, 50, 3)), 1e-6);
+}
+
+// Double layer on a plate 1 x 1 and a sphere of radius 0.02, 0.8 above it: 0 between 2 points of the plate.  Only a
+// test column in the sphere shows the fault of a box, and for most boxes the sphere is in the list of an ancestor.
+// With 1 column for each box of the own list only: 9600 eps.
+TEST(product_of_a_plate_and_a_small_sphere) {
+  const auto small = ellipsoid(100, {0.02, 0.02, 0.02});
+  std::vector<double> x, normal, w(1600, 1 / 1600.0);
+  w.resize(1700, small.w);
+  for (int i = 0; i < 1600; i++) {
+    x.insert(x.end(), {(i % 40 + 0.5) / 40, (i / 40 + 0.5) / 40, 0});
+    normal.insert(normal.end(), {0, 0, 1});
+  }
+  for (int i = 0; i < 300; i++) x.push_back(small.x[i] + std::array{0.3, 0.4, 0.82}[i % 3]);
+  normal.insert(normal.end(), small.n.begin(), small.n.end());
+  const Formula a(x, [&](int i, int j, double r) {
+    double t = 0;
+    for (int d = 0; d < 3; d++) t += (x[3 * i + d] - x[3 * j + d]) * normal[3 * j + d];
+    return i == j ? 0.5 : w[j] * t * cplx(1, -3 * r) * std::polar(1 / (4 * std::numbers::pi * r * r * r), 3 * r);
+  });
+  within("double layer", whole_error(a, options(1e-6, 20)), 1e-6);
+}
+
 // 3 points per wavelength: the first sample of some boxes is too small.
 TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   const PointKernel a(two_plates(1152, 0.5), 50);
@@ -161,21 +197,22 @@ TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 3 * o.eps);  // 5.1: the case needs the test
 }
 
-// exp(20 i r^2) / (4 pi r): the phase turns faster far from the box, so only the random test columns see the fault.
+// exp(20 i r^2) / (4 pi r): the phase turns faster far from the box, so 1 test column in each far box does not see all
+// of the fault.
 TEST(random_columns_find_a_fault_in_the_distant_field) {
-  const int n = 1000;
+  const int n = 2000;
   const Formula a(ellipsoid(n, {1, 0.6, 0.35}).x, [](int i, int j, double r) {
     return i == j ? cplx(0.5) : std::polar(1 / (4 * std::numbers::pi * r * n), 20 * r * r);
   });
   const Mat b = rhs(n, 2), y = mul(dense(a), b);
   Options o = options(1e-4);
-  o.sample = 0.3;
+  o.sample = 0.1;
   const auto product_error = [&] {
     Solver s(a, o);
     s.build();
     return rel_diff(s.gather(s.apply(s.scatter(b))), y) / o.eps;
   };
-  CHECK_LE(product_error(), 0.05);  // 0.009; 0.8 without the random columns
+  CHECK_LE(product_error(), 0.05);  // 0.02; 0.3 without the random columns
   o.check = 0;
   CHECK_LE(3, product_error());  // the case needs the test
 }

@@ -161,7 +161,7 @@ struct IdSide {
   int want;                        // size of the next sample
   std::vector<int> cand;           // candidates C_X: DoFs of a leaf, or the skeletons of the 2 children
   std::vector<int> smp{};          // columns: the sample J_X, then the test columns
-  int fit = 0, near = 0;           // sizes of the sample and of the near part of the test
+  int fit = 0, near = 0;           // sizes of the sample and of the test columns with weight 1
   std::vector<int> tile_begin{0};  // first column of each tile, then the number of columns
   int tiles() const { return int(tile_begin.size()) - 1; }
   std::uint64_t tile(int i) const { return key(side == kRow ? Kind::WorkU : Kind::WorkV, x, i); }
@@ -220,6 +220,7 @@ void add_columns(const Context& c, const Points& p, IdSide& w) {
   add_new(w.smp, sample);
   w.fit = int(w.smp.size());
   add_new(w.smp, near);
+  if (c.opt.check > 0) add_new(w.smp, far_each(c.tree, c.lists, p.spread, w.x, w.smp, w.fit));
   w.near = int(w.smp.size()) - w.fit;
   add_new(w.smp, far_random(c.tree, c.lists, w.x, c.opt.check, 2 * w.want + w.side));
   while (w.tile_begin.back() < int(w.smp.size()))

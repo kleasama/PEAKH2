@@ -248,8 +248,15 @@ Spread spread_points(const Tree& t, const std::vector<double>& x) {
 }
 
 namespace {
-// Adds `want` positions of the boxes g to out, or all if they have fewer.  A box gives its spread points first, then
-// the others in bit-reversed order.
+// The first `count` positions of the box b for a sample: its spread points, then the others in bit-reversed order.
+std::vector<int> first_points(const Tree& t, const Spread& spread, int b, int count) {
+  auto v = spread[b], rest = bit_reversed(t.size(b), count);
+  for (int& p : rest) p += t.beg[b];
+  add_new(v, rest);
+  v.resize(std::min(count, t.size(b)));
+  return v;
+}
+// Adds `want` positions of the boxes g to out, or all if they have fewer.
 void sample_group(const Tree& t, const Spread& spread, const std::vector<int>& g, int want, std::vector<int>& out) {
   std::int64_t total = 0;
   for (int c : g) total += t.size(c);
@@ -268,10 +275,8 @@ void sample_group(const Tree& t, const Spread& spread, const std::vector<int>& g
   }
   for (std::size_t k = 0; k < g.size(); k++) {
     if (take[k] == 0) continue;
-    auto v = spread[g[k]], rest = bit_reversed(t.size(g[k]), take[k]);
-    for (int& p : rest) p += t.beg[g[k]];
-    add_new(v, rest);
-    out.insert(out.end(), v.begin(), v.begin() + take[k]);
+    const auto v = first_points(t, spread, g[k], take[k]);
+    out.insert(out.end(), v.begin(), v.end());
   }
 }
 }  // namespace
@@ -322,6 +327,28 @@ std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<do
     }
     if (at >= 0) out.push_back(at);
   }
+  return out;
+}
+
+std::vector<int> far_each(const Tree& t, const Lists& l, const Spread& spread, int node,
+                          const std::vector<int>& columns, int fit) {
+  auto all = columns;
+  std::vector<int> test(columns.begin() + fit, columns.end()), out;
+  std::sort(all.begin(), all.end());
+  std::sort(test.begin(), test.end());
+  for (int a = node; a >= 1; a >>= 1)
+    for (int y : l.far[a]) {
+      const auto in_box = [&](const std::vector<int>& v) {
+        return int(std::lower_bound(v.begin(), v.end(), t.end[y]) - std::lower_bound(v.begin(), v.end(), t.beg[y]));
+      };
+      const int have = in_box(all);
+      if (in_box(test) > 0 || have == t.size(y)) continue;
+      for (int j : first_points(t, spread, y, have + 1))
+        if (!std::binary_search(all.begin(), all.end(), j)) {
+          out.push_back(j);
+          break;
+        }
+    }
   return out;
 }
 
