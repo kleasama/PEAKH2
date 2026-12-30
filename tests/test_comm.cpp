@@ -244,6 +244,30 @@ TEST(exchange_rejects_a_message_above_the_count_limit) {
   CHECK(st.messages == 0);
 }
 
+// The item lists of the sender and of the receiver differ: an error, not data at a wrong place.
+TEST(exchange_rejects_a_message_with_other_blocks) {
+  const int me = check::rank();
+  if (check::procs() == 1 || me > 1) return;
+  const std::vector<Mat> blocks = {Mat(3, 0), stamp(3, 1, 2), stamp(3, 2, 2)};
+  const auto error = [&](const std::vector<int>& sent, const std::vector<int>& expected) -> std::string {
+    Exchange ex(MPI_COMM_WORLD);
+    for (int i : me ? expected : sent) ex.add(key(Kind::Near, i), 0, 1);
+    BlockMap got;
+    CommStats st;
+    try {
+      ex.run([&](std::uint64_t k) -> const Mat& { return blocks[x_of(k)]; }, got, st);
+    } catch (const std::runtime_error& e) {
+      return e.what();
+    }
+    return "";
+  };
+  const std::string text = me ? "Exchange: process 0 sent other blocks than expected" : "";
+  CHECK(error({1, 2}, {1}) == text);
+  CHECK(error({1, 2}, {0, 1, 2}) == text);
+  CHECK(error({0}, {0, 1, 2}) == text);  // the message is shorter than the headers
+  CHECK(error({0, 1, 2}, {0, 1, 2}) == "");
+}
+
 TEST(an_error_before_the_exchange_sends_nothing) {
   const int me = check::rank();
   if (check::procs() < 3) return;

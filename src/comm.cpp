@@ -158,7 +158,8 @@ std::vector<Exchange::Message> Exchange::pack(const Get& get) const {
   return messages;
 }
 
-// Receives the message with the items in_[begin .. end - 1], which are all from 1 process.
+// Receives the message with the items in_[begin .. end - 1], which are all from 1 process.  A length that is not the
+// sum of the headers shows that the sender has other items.
 void Exchange::receive(std::size_t begin, std::size_t end, BlockMap& into) const {
   const int from = in_[begin].first;
   MPI_Status s;
@@ -168,11 +169,14 @@ void Exchange::receive(std::size_t begin, std::size_t end, BlockMap& into) const
   Mat message(len, 1, false);
   MPI_Recv(message.data(), len, MPI_C_DOUBLE_COMPLEX, from, kTag, comm_, MPI_STATUS_IGNORE);
   std::vector<std::pair<Mat*, const cplx*>> part(end - begin);
-  const cplx *head = message.data(), *data = head + part.size();
-  for (std::size_t i = 0; i < part.size(); i++) {
-    part[i] = {&into[in_[begin + i].second], data};
-    data += std::int64_t(head[i].real()) * std::int64_t(head[i].imag());
+  const cplx* head = message.data();
+  std::int64_t used = std::int64_t(part.size());  // the headers, then the blocks
+  for (std::size_t i = 0; i < part.size() && used <= len; i++) {
+    part[i] = {&into[in_[begin + i].second], head + used};
+    used += std::int64_t(head[i].real()) * std::int64_t(head[i].imag());
   }
+  if (used != len)
+    throw std::runtime_error("Exchange: process " + std::to_string(from) + " sent other blocks than expected");
   pfor(std::int64_t(part.size()), [&](std::int64_t i) {
     Mat m(int(head[i].real()), int(head[i].imag()), false);
     if (!m.empty()) std::copy_n(part[i].second, m.size(), m.data());
