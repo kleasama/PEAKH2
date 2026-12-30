@@ -30,8 +30,8 @@
   uses: [par.bits, bench.run]
   tests: [test.bench]
 - id: bench.replay
-  is: "ph2_replay: fits 8 rates on 1 process, prints the model time for P = 1, 2, 4, ..."
-  src: [bench/replay.cpp#main]
+  is: "ph2_replay: 1 run with P = 1, a rate for each phase, model times and messages for P = 1, 2, 4, ..."
+  src: [bench/replay.cpp#record, bench/replay.cpp#fit]
   doc: [sec:replay, fig:replay, tab:boxspeed]
   uses: [par.model, bench.args, bench.cases]
   tests: [test.bench]
@@ -51,5 +51,5 @@
   uses: [solver.facade, kernel.rwg, int.far_field, bench.args]
   tests: [test.bench]
 - id: test.bench
-  is: "ctest entries of the programs: wrong values, equal x_hash, Mie error, back scatter, faults"
+  is: "ctest entries of the programs: wrong values, x_hash, model against run, Mie, back scatter, faults"
   src: [tests/CMakeLists.txt#ph2_bench_test, bench/check.sh]

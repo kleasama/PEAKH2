@@ -2,7 +2,9 @@
 # Checks that need several runs of ph2_run: check.sh <check> <ph2_run> <mpirun ... -n>.  Exit code 1: a fault.
 check=$1 program=$2
 shift 2
+mpirun=$*
 fault() { echo "$1"; code=1; }
+value() { echo "$1" | sed -n "s/.*\"$2\":\([-0-9.e+]*\).*/\1/p"; }  # line, key
 code=0
 case $check in
 wrong_values)  # an error, not a run with another value; without mpirun, which needs 2 s to report an exit code
@@ -23,11 +25,30 @@ same_hash)  # equal bits of x for each P and t
   hash() {  # P t
     OMP_NUM_THREADS=$2 $mpirun $1 "$program" n 1500 k 5 nrhs 2 | sed -n 's/.*"x_hash":"\([0-9a-f]*\)".*/\1/p'
   }
-  mpirun=$*
   one=$(hash 1 1)
   [ ${#one} = 16 ] || fault "no hash"
   [ "$(hash 3 1)" = "$one" ] || fault "P = 3: other bits"
   [ "$(hash 2 2)" = "$one" ] || fault "P = 2, t = 2: other bits" ;;
+model)  # ph2_replay against the counters of ph2_run, and against the times of its own run with P = 1
+  replay=${program%run}replay
+  agree() {  # key, limits of model / run, line of the model, line of the run
+    m=$(value "$4" "$1") r=$(value "$5" "$1")
+    awk -v m="$m" -v r="$r" -v a="$2" -v b="$3" 'BEGIN { exit !(r > 0 && m >= a * r && m <= b * r) }'
+  }
+  model=$("$replay" n 2000 k 5 pmax 3)
+  for p in 2 3; do
+    run=$($mpirun $p "$program" n 2000 k 5) row=$(echo "$model" | grep "\"model\":1,\"P\":$p,")
+    # LU: the model does not know which Grams are below the limit and travel as empty blocks.
+    for a in "msgs_build 1 1" "msgs_factor 1 1" "MB_msg_build 0.99 1.01" "MB_msg_factor 1 1.2"; do
+      agree $a "$row" "$run" || fault "P = $p, ${a%% *}: model $m, run $r"
+    done
+  done
+  for i in 1 2 3; do  # a busy machine can stop a run between 2 phases
+    model=$("$replay" n 2000 k 5 pmax 1)
+    run=$(echo "$model" | sed -n 1p) row=$(echo "$model" | sed -n 2p)
+    agree t_build 0.9 1.1 "$row" "$run" && agree t_factor 0.9 1.1 "$row" "$run" && exit $code
+  done
+  fault "P = 1, 3 runs, time: model $m, run $r" ;;
 *) fault "unknown check $check" ;;
 esac
 exit $code
