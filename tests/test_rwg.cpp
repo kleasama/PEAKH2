@@ -142,6 +142,27 @@ std::array<Mat, 2> direct(const Mesh& m, cplx k, int order) {
     }
   return z;
 }
+// 1 mesh of a and b.  A point of both has 1 number.
+Mesh joined(Mesh a, const Mesh& b) {
+  std::vector<int> number;
+  for (int i = 0; i < int(b.v.size() / 3); i++) {
+    const int n = int(a.v.size() / 3);
+    int j = 0;
+    while (j < n && at(a.v, j) != at(b.v, i)) j++;
+    if (j == n)
+      for (double x : at(b.v, i)) a.v.push_back(x);
+    number.push_back(j);
+  }
+  for (int v : b.t) a.t.push_back(number[v]);
+  return a;
+}
+Mesh mapped(Mesh m, const std::function<V3(V3)>& f) {
+  for (int i = 0; i < int(m.v.size() / 3); i++) {
+    const V3 y = f(at(m.v, i));
+    std::copy(y.begin(), y.end(), &m.v[3 * i]);
+  }
+  return m;
+}
 Mat solve(Mat a, Mat b) {
   std::vector<int> p;
   CHECK(lu(a, p));
@@ -880,6 +901,17 @@ TEST(small_fold_keeps_the_operator_k) {
     const cplx k = z[0] - flat[0], ref = z[1] - flat[1];
     CHECK_LE(std::abs(k - ref), 1e-6 * std::abs(ref));
     CHECK_LE(0.03 * fold, std::abs(ref));
+  }
+}
+
+// Edges of 2 sizes on 1 line: after the rotation some vertices are not exactly on it, and PEAKMOM refuses the pair.
+TEST(plates_with_different_cells_and_a_common_line) {
+  for (bool fold : {false, true}) {
+    const auto place = [&](V3 x) { return fold ? V3{0.5, x[1], x[0]} : V3{0.5 + x[0], x[1], 0}; };
+    const Mesh m = joined(plate(1, 2, 0.5, 1), mapped(plate(1, 4, 0.25, 1), place));
+    const Mat z = full(RwgKernel(m, 2, 1)), r = direct(m, 2, 32)[0];
+    CHECK(z.rows() == 3 + 7);
+    CHECK_LE(max_diff(z, r) / max_abs(r), 1e-6);
   }
 }
 

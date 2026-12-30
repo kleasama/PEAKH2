@@ -37,9 +37,11 @@ void check(int st) {
 }
 // Fixed rotation of both triangles of a PEAKMOM call, which needs 12 times longer for touching triangles at an exact
 // right angle.  fma: the compiler can fuse a b + c d in 2 ways, but a common vertex must keep equal bits.
-V3 turn(const V3& p) {
-  return {std::fma(0.36, p[0], std::fma(0.48, p[1], -0.8 * p[2])), std::fma(0.6, p[1], -0.8 * p[0]),
-          std::fma(0.48, p[0], std::fma(0.64, p[1], 0.6 * p[2]))};
+std::array<V3, 3> turn(std::array<V3, 3> v) {
+  for (V3& p : v)
+    p = {std::fma(0.36, p[0], std::fma(0.48, p[1], -0.8 * p[2])), std::fma(0.6, p[1], -0.8 * p[0]),
+         std::fma(0.48, p[0], std::fma(0.64, p[1], 0.6 * p[2]))};
+  return v;
 }
 // All in 1 plane: grad g x f_b is normal to it, so <n x f_a, K f_b> = 0.
 bool coplanar(const Triangle& t, const Triangle& s) {
@@ -209,19 +211,21 @@ bool RwgKernel::common_vertex(int t, int s) const {
 }
 
 RwgKernel::Pair RwgKernel::pair(int t, int s) const {
-  std::array<V3, 3> v[2] = {corners(m_, t), corners(m_, s)};
+  const auto vt = corners(m_, t), vs = corners(m_, s);
   const bool l = alpha_ != 0;
-  const bool nk = alpha_ != 1 && (t == s || !coplanar(triangle(v[0][0].data()), triangle(v[1][0].data())));
+  const bool nk = alpha_ != 1 && (t == s || !coplanar(triangle(vt[0].data()), triangle(vs[0].data())));
   if (!l && !nk) return {};
   const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
   Pair zl = {}, znk = {}, z;
   double i4[9] = {};
-  for (auto& vertices : v)
-    for (V3& p : vertices) p = turn(p);
-  check(peakmom_eval_tested_pair(v[0][0].data(), v[1][0].data(), k_.real(), k_.imag(), PEAKMOM_RWG, PEAKMOM_RWG, 1, 3,
-                                 3, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops, order_,
-                                 l ? zl.data() : nullptr, nullptr, nullptr, nk ? znk.data() : nullptr, nullptr,
-                                 nk ? i4 : nullptr));
+  const auto call = [&](const std::array<V3, 3>& a, const std::array<V3, 3>& b) {
+    return peakmom_eval_tested_pair(a[0].data(), b[0].data(), k_.real(), k_.imag(), PEAKMOM_RWG, PEAKMOM_RWG, 1, 3, 3,
+                                    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops, order_,
+                                    l ? zl.data() : nullptr, nullptr, nullptr, nk ? znk.data() : nullptr, nullptr,
+                                    nk ? i4 : nullptr);
+  };
+  // Rounding in turn moves a vertex off the edge of a larger triangle; PEAKMOM refuses some of these pairs.
+  if (call(turn(vt), turn(vs)) != PEAKMOM_OK) check(call(vt, vs));
   for (int e = 0; e < 9; e++) z[e] = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
   return z;
 }
