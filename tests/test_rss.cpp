@@ -260,32 +260,6 @@ TEST(singular_leaf_blocks) {
   CHECK(r.st.guarded >= 2);
 }
 
-// 2 equal rows and columns: no pivot is exactly 0, only the root shows the fault.
-TEST(root_pivot_shows_a_singular_matrix) {
-  struct Twin : Derived {
-    int copy;  // DoF that is equal to DoF 0
-    Twin(KernelPtr g, int c) : Derived(std::move(g)), copy(c) {}
-    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
-      auto p = r, q = c;
-      std::replace(p.begin(), p.end(), copy, 0), std::replace(q.begin(), q.end(), copy, 0);
-      g_->block(p, q, m);
-    }
-  };
-  const auto g = body(1000);
-  const Tree t = build_tree(g->points(), {50, 0});
-  const auto at = std::find(t.perm.begin(), t.perm.end(), 0);
-  const int next = at + 1 < t.perm.end() ? at[1] : at[-1];
-  for (int copy : {0, next}) {
-    const Twin a(g, copy);
-    Solver s(a, options(1e-4));
-    s.build();
-    s.factor();
-    const double v = s.context().st.root_pivot;
-    if (copy) CHECK_LE(v, 1e-9);
-    if (!copy) CHECK_LE(1e-3, v);
-  }
-}
-
 TEST(screen_drops_updates_and_keeps_the_error) {
   const auto a = body(1000);
   const Mat ref = reference(*a);
@@ -420,7 +394,7 @@ TEST(statistics_do_not_depend_on_the_process_number) {
   CHECK(q.guarded > 0 && q.fill_added > 0 && q.resampled > 0 && q.min_pivot < 1);
   CHECK(p.guarded == q.guarded && p.fill_added == q.fill_added);
   CHECK(p.resampled == q.resampled && p.root_size == q.root_size);
-  CHECK(norm[0] == norm[1] && p.min_pivot == q.min_pivot && p.root_pivot == q.root_pivot);
+  CHECK(norm[0] == norm[1] && p.min_pivot == q.min_pivot);
   CHECK(sum(double(p.entries)) == double(q.entries) && sum(double(p.updates)) == double(q.updates));
   CHECK(q.b_peak >= std::max(q.b_h2, q.b_factor) && q.b_peak < 16 * large * large);
   for (double t : {q.t_near, q.t_sample, q.t_id, q.t_coup, q.t_recomp, q.t_gram, q.t_pivot, q.t_panel, q.t_update,

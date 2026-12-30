@@ -18,6 +18,12 @@
   src: [src/solver.cpp#Solver::sampled_residual]
   uses: [solver.vector, tree.sample, h2.entries]
   tests: [test.solver]
+- id: solver.condition
+  is: "estimate of s |(D A D)^-1|_2 from 3 solves; the error of x is up to about eps x this value"
+  doc: [eq:normD, eq:scale]
+  src: [src/solver.cpp#Solver::condition_estimate]
+  uses: [rss.solve, h2.scale, limit.conditioning]
+  tests: [test.solver]
 - id: solver.keep_h2
   is: the LU consumes the H2 blocks; keep_h2 keeps a copy for products after the LU
   doc: [tab:data, tab:options]

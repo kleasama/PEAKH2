@@ -514,7 +514,6 @@ Factors factorise(Context& c, H2& h) {
   Factors f = Elimination(c, h).run();
   st.b_factor = f.bytes();
   st.root_size = f.root->size();
-  st.root_pivot = f.root->pivot_ratio();
   std::int64_t count[2] = {0, 0};  // guarded boxes, directions added
   double least = 1;
   for (const Pivot& p : f.pivot) {

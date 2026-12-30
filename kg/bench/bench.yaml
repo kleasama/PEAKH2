@@ -3,7 +3,7 @@
   is: "ph2_run: build, factor, solve 1 case; 1 JSON line; ph2_run help prints the options and keys"
   src: [bench/run.cpp]
   doc: [tab:accuracy, tab:scaling, fig:cost]
-  uses: [solver.facade, solver.residual, bench.args, bench.cases, bench.mie]
+  uses: [solver.facade, solver.residual, solver.condition, bench.args, bench.cases, bench.mie]
   tests: [test.bench]
 - id: bench.args
   is: "command line of the programs: checked numbers, solver options with the defaults of Options, help"

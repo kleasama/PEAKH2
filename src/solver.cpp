@@ -150,5 +150,26 @@ double Solver::sampled_residual(const Local& x, const Local& b, int count) const
   });
   return worst;
 }
+double Solver::condition_estimate() const {
+  if (!f_) throw std::logic_error("Solver: factor() first");
+  double growth = 0;
+  guarded(c_.comm, [&] {
+    Mat v(rows(), 1);
+    const double first = c_.local_range().first;
+    for (int i = 0; i < v.rows(); i++) v(i, 0) = std::polar(1.0, (first + i) * (first + i + 1));
+    const auto norm = [&] {
+      double s = std::pow(v.norm(), 2);
+      MPI_Allreduce(MPI_IN_PLACE, &s, 1, MPI_DOUBLE, MPI_SUM, c_.comm);
+      return std::sqrt(s);
+    };
+    for (int step = 0; step < 3; step++) {
+      const double size = norm();
+      for (int i = 0; i < v.rows(); i++) v(i, 0) /= size;
+      f_->solve(v);
+      growth = larger(growth, norm());
+    }
+  });
+  return growth * c_.norm;
+}
 
 }  // namespace ph2

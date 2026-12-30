@@ -56,7 +56,7 @@ Input read(int argc, char** argv) {
 struct Run {
   int n = 0, procs = 1, kmax = 0;
   double t_build = 0, t_factor = 0, t_solve = 0;
-  double residual = 0, error = -1, mie = -1;
+  double residual = 0, condition = 0, error = -1, mie = -1;
   double rss = 0, rss_after_lu = 0;  // bytes
   Stats st;
   std::uint64_t x_hash = 0;
@@ -95,7 +95,7 @@ std::vector<Output> outputs(const Input& in, const Run& r) {
       {"kmax", double(r.kmax), "%.0f", "largest skeleton of a box"},
       {"guarded", double(q.guarded), "%.0f", "boxes with weak pivots; these directions go to the skeleton"},
       {"min_pivot", q.min_pivot, "%.1e", "smallest pivot ratio of the boxes"},
-      {"root_pivot", q.root_pivot, "%.1e", "smallest pivot ratio of the root"},
+      {"condition", r.condition, "%.1e", "estimate of cond(D A D); eps x condition >= 1: no digit of x is safe"},
       {"resampled", double(q.resampled), "%.0f", "failed tests of an ID; rows and columns count apart"},
       {"MB_h2", q.b_h2 / MB, "%.1f", "H2-matrix, all processes", MPI_SUM},
       {"MB_factor", q.b_factor / MB, "%.1f", "factors, all processes", MPI_SUM},
@@ -217,6 +217,7 @@ Run measure(Solver& s, const Input& in, double t0, int rank) {
   r.st = s.context().st;
   r.kmax = *std::max_element(s.rss().kept().begin(), s.rss().kept().end());
   // The checks below are not in the times, the memory and the counters.
+  r.condition = s.condition_estimate();
   const Mat x = s.gather(xl);
   r.x_hash = hash(x);
   if (in.dense && rank == 0) r.error = dense_error(*in.kernel, b, x);

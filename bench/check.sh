@@ -15,7 +15,7 @@ wrong_values)  # an error, not a run with another value; without mpirun, which n
 every_option)  # changes the bits of x; alpha: ctest entry ph2_run.alpha
   hash() { "$program" case plates n 600 k 5 "$@" | sed -n 's/.*"x_hash":"\([0-9a-f]*\)".*/\1/p'; }
   line=$("$program" case plates n 600 k 5)
-  [ "$(value "$line" root_pivot)" != "$(value "$line" min_pivot)" ] || fault "root_pivot is min_pivot"
+  [ "$(value "$line" condition)" != "$(value "$line" min_pivot)" ] || fault "condition is min_pivot"
   [ "$(hash case first)" != "$(hash case ellipsoid)" ] || fault "first is ellipsoid"
   default=$(hash)
   [ ${#default} = 16 ] || fault "no hash"

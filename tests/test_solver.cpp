@@ -285,12 +285,62 @@ TEST(sampled_residual_keeps_a_nan) {
   }
 }
 
+TEST(condition_estimate_against_singular_values) {
+  for (const auto& a : {body(300), body(300, 5, true), graded(2).a})
+    for (bool scaled : {false, true}) {
+      Options o = levels2(1e-6);
+      o.equilibrate = scaled;
+      Solver s(*a, o);
+      s.build();
+      s.factor();
+      const Context& c = s.context();
+      const auto all = range(0, a->size());
+      Mat x, y;
+      std::vector<double> sigma;
+      svd(c.entries(all, all), x, sigma, y);
+      const double ratio = s.condition_estimate() * sigma[0] / c.norm;
+      CHECK_LE(ratio, 1.001);  // a lower limit
+      CHECK_LE(0.5, ratio);
+    }
+}
+
+// A - f (A u)(u^T A) / (u^T A u), u = 1: singular for f = 1, but no pivot is 0, because the LU changes the matrix.
+TEST(condition_estimate_shows_a_singular_matrix) {
+  struct Deflated : Derived {
+    Deflated(KernelPtr g, double f) : Derived(std::move(g)), row(size()), column(size()) {
+      const Mat a = dense(*g_);
+      cplx sum = 0;
+      for (int j = 0; j < size(); j++)
+        for (int i = 0; i < size(); i++) column[i] += a(i, j), row[j] += a(i, j), sum += a(i, j);
+      for (cplx& v : row) v *= f / sum;
+    }
+    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
+      g_->block(r, c, m);
+      for (int j = 0; j < m.cols(); j++)
+        for (int i = 0; i < m.rows(); i++) m(i, j) -= column[r[i]] * row[c[j]];
+    }
+    std::vector<cplx> row, column;
+  };
+  for (bool first : {false, true})
+    for (double eps : {1e-3, 1e-6})
+      for (double f : {0.99, 1.0}) {
+        const Deflated a(body(n2, 5, first), f);
+        Solver s(a, options(eps));
+        s.build();
+        s.factor();
+        const double loss = eps * s.condition_estimate();
+        if (f == 1) CHECK_LE(10, loss);
+        else CHECK_LE(loss, 0.1);
+      }
+}
+
 TEST(calls_in_a_wrong_order_and_a_singular_matrix) {
   const auto a = body(100);
   Solver s(*a, options(1e-4, 100), MPI_COMM_SELF);
   CHECK_THROWS(s.factor(), std::logic_error);  // before build
   s.build();
   CHECK_THROWS(s.solve({rhs(100, 1)}), std::logic_error);  // before factor
+  CHECK_THROWS(s.condition_estimate(), std::logic_error);
   // The LU reports a singular matrix on each process.
   const Short zero(a, -1);
   Solver z(zero, options(1e-4, 100));

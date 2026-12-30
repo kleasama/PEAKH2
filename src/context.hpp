@@ -42,7 +42,6 @@ struct Stats {
   int root_size = 0, resampled = 0;                 // rows of the root; box sides that failed the test of the ID
   int guarded = 0, fill_added = 0;                  // boxes with weak pivots; directions added for the fill
   double min_pivot = 1;                             // smallest pivot ratio of the boxes
-  double root_pivot = 1;                            // min |U_kk| / max |U_kk| of the root; < 1e-9: probably singular
 };
 
 // Data that every module shares.  The tree, the lists and the owner map are equal on all processes.

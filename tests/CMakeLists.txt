@@ -117,7 +117,8 @@ if(PEAKH2_BENCH)
   ph2_bench_test(ph2_replay.machine
     "\"P\":4,\"t\":1,\"t_build\":${large}[.][0-9]+,\"t_factor\":42[89][.][0-9]+,\"t_solve\":205[.]"
     $<TARGET_FILE:ph2_replay> n 2000 k 5 pmax 4 entry 1 alpha 1)
-  ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9]" $<TARGET_FILE:ph2_run> n 600 dense 1)
+  ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9],.*\"condition\":1[.][0-9]e[+]00"
+                 $<TARGET_FILE:ph2_run> n 600 dense 1)
   ph2_bench_error(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
   ph2_bench_error(ph2_run.not_a_number "alpha 0,5: not a number" $<TARGET_FILE:ph2_run> alpha 0,5)
   ph2_bench_error(ph2_run.fault "error on another process"
