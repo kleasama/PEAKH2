@@ -261,17 +261,42 @@ TEST(edges_against_a_search_in_the_mesh) {
   CHECK(RwgKernel(plate(4, 3, 1, 1), 1, 1).size() == (3 * 24 - 14) / 2);  // interior edges only
 }
 
-// k -> 0: int f dS = l / 3 (p- - p+), p: vertices opposite the edge.  The matrix has only products of 2 signs.
+// k -> 0: int_T f dS = +- l / 2 (centroid - p), p: vertex opposite the edge.  Rows of the EFIE and of the MFIE.  The
+// matrix has only products of 2 signs.
 TEST(long_wave_gives_the_sign_of_each_rwg_function) {
   const Mesh m = icosphere(3, {1, 0.6, 0.35});
-  const V3 pol = {0.48, 0.6, -0.64};
+  const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
   const auto f = functions(m);
-  const Mat b = RwgKernel(m, 1e-6, 1).plane_wave(pol, {0.8, 0, 0.6});
-  Mat ref(b.rows(), 1);
-  for (int i = 0; i < b.rows(); i++)
-    ref(i, 0) = len(at(m.v, f[i].a) - at(m.v, f[i].b)) / (3 * 376.730313668) *
-                dot(at(m.v, f[i].p[1]) - at(m.v, f[i].p[0]), pol);
-  CHECK_LE(max_diff(b, ref) / max_abs(ref), 1e-5);
+  for (double alpha : {1.0, 0.0}) {
+    const Mat b = RwgKernel(m, 1e-6, alpha).plane_wave(pol, dir);
+    Mat ref(b.rows(), 1);
+    for (int i = 0; i < b.rows(); i++)
+      for (int side : {0, 1}) {
+        V3 v[3];
+        for (int c = 0; c < 3; c++) v[c] = at(m.v, m.t[3 * f[i].t[side] + c]);
+        const V3 n = cross(v[1] - v[0], v[2] - v[0]), c = 1. / 3 * (v[0] + v[1] + v[2]);
+        const V3 g = len(at(m.v, f[i].a) - at(m.v, f[i].b)) / 2 * (c - at(m.v, f[i].p[side]));
+        const double row = alpha == 1 ? dot(g, pol) : -dot(1 / len(n) * cross(n, g), cross(dir, pol));
+        ref(i, 0) += (side ? -1 : 1) * row / 376.730313668;
+      }
+    CHECK_LE(max_diff(b, ref) / max_abs(ref), 1e-5);
+  }
+}
+
+// F.pol = i k zeta^2 / (4 pi) sum_n x_n b_n, b: rows of the EFIE for the wave that comes from the direction of F.
+TEST(far_field_against_the_rows_of_a_plane_wave) {
+  const cplx k(2, 0.5);
+  const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
+  const Mesh m = icosphere(3, {1, 0.6, 0.35});
+  const Mat b = RwgKernel(m, k, 1).plane_wave(pol, -1.0 * dir);
+  Mat x(b.rows(), 1);
+  cplx ref = 0;
+  for (int i = 0; i < x.rows(); i++) {
+    x(i, 0) = cplx(1 + i % 3, i % 5);
+    ref += cplx(0, kZeta0 * kZeta0 / (4 * pi)) * k * x(i, 0) * b(i, 0);
+  }
+  for (double alpha : {1.0, 0.0, 0.5})
+    CHECK_LE(std::abs(RwgKernel(m, k, alpha).far_field(x, pol, dir) - ref), 1e-12 * std::abs(ref));
 }
 
 namespace {
