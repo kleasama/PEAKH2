@@ -227,6 +227,27 @@ inline Options options(double eps, int nleaf = 32, double eta = 2) {
   o.eps = eps, o.nleaf = nleaf, o.eta = eta;
   return o;
 }
+// Small case with 2 levels (16 leaves) for the tests of the structure.
+inline constexpr int n2 = 600;
+inline Options levels2(double eps) { return options(eps, 40); }
+// Solution, counters, ranks and skeleton sizes of 1 run.
+struct Result {
+  Mat x;  // DoF order
+  Stats st;
+  std::vector<int> ru, rv, kept;
+  Tree tree;
+  Lists lists;
+};
+inline Result run(const Kernel& a, const Options& o, const Mat& b) {
+  Solver s(a, o);
+  s.build();
+  Result r{{}, {}, s.h2().ru, s.h2().rv, {}, s.context().tree, s.context().lists};
+  s.factor();
+  r.x = s.gather(s.solve(s.scatter(b)));
+  r.st = s.context().st;
+  r.kept = s.rss().kept();
+  return r;
+}
 // 1 on the DoFs of the lower half of the tree, 0 on the others.
 inline std::vector<double> lower_half(const Kernel& a, const Options& o) {
   const Tree t = build_tree(a.points(), {o.nleaf, o.gap});

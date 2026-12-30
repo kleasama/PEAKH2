@@ -130,8 +130,8 @@
   is: "wrong input throws, also on 1 process only: options, points, entries, vectors, failed build()"
   doc: [tab:tests, tab:errors]
   src: [tests/test_h2.cpp#options_are_checked, tests/test_h2.cpp#far_entry_that_is_not_finite,
-        tests/test_rss.cpp#entries_that_are_not_finite, tests/test_rss.cpp#wrong_input_on_1_process,
-        tests/test_rss.cpp#build_that_fails_after_a_good_one]
+        tests/test_solver.cpp#entries_that_are_not_finite, tests/test_solver.cpp#wrong_input_on_1_process,
+        tests/test_solver.cpp#build_that_fails_after_a_good_one]
   uses: [test.harness, test.reference]
 - id: test.abort
   is: "a fault on 1 of 3 processes (kernel error, no memory) ends the job with its message"
@@ -140,7 +140,8 @@
 - id: test.solver
   is: "facade: keep_h2, several right-hand sides, sampled residual, second build, errors of wrong use"
   doc: [tab:tests]
-  src: [tests/test_rss.cpp#keep_h2_allows_products_and_a_second_lu, tests/test_rss.cpp#right_hand_sides_are_independent,
-        tests/test_rss.cpp#sampled_residual_is_the_residual, tests/test_rss.cpp#second_build_gives_the_same_bits,
-        tests/test_rss.cpp#errors]
+  src: [tests/test_solver.cpp#keep_h2_allows_products_and_a_second_lu,
+        tests/test_solver.cpp#right_hand_sides_are_independent,
+        tests/test_solver.cpp#sampled_residual_is_the_residual,
+        tests/test_solver.cpp#second_build_gives_the_same_bits, tests/test_solver.cpp#errors]
   uses: [test.harness, test.reference]
