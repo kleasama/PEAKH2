@@ -297,6 +297,19 @@ TEST(rwg_functions_have_the_order_of_their_second_triangle) {
   CHECK(RwgKernel(plate(4, 3, 1, 1), 1, 1).size() == (3 * 24 - 14) / 2);  // interior edges only
 }
 
+// k -> 0: int f dS = l / 3 (p- - p+), p: vertices opposite the edge.  The matrix has only products of 2 signs.
+TEST(long_wave_gives_the_sign_of_each_rwg_function) {
+  const Mesh m = icosphere(3, {1, 0.6, 0.35});
+  const V3 pol = {0.48, 0.6, -0.64};
+  const auto f = functions(m);
+  const Mat b = RwgKernel(m, 1e-6, 1).plane_wave(pol, {0.8, 0, 0.6});
+  Mat ref(b.rows(), 1);
+  for (int i = 0; i < b.rows(); i++)
+    ref(i, 0) = len(at(m.v, f[i].a) - at(m.v, f[i].b)) / (3 * 376.730313668) *
+                dot(at(m.v, f[i].p[1]) - at(m.v, f[i].p[0]), pol);
+  CHECK_LE(max_diff(b, ref) / max_abs(ref), 1e-5);
+}
+
 TEST(rwg_rejects_an_edge_with_3_triangles) {
   const Mesh m{{0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0}, {0, 1, 2, 0, 1, 3, 0, 1, 4}};
   CHECK_THROWS(RwgKernel(m, 1, 1), std::invalid_argument);
