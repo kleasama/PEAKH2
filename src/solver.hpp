@@ -7,6 +7,7 @@
 namespace ph2 {
 
 // The part of a vector on this process, 1 column for each right-hand side.  Row i belongs to DoF Solver::dofs()[i].
+// Only for the solver that gave dofs() or scatter(): the points, the options and P set the rows and their order.
 struct Local {
   Mat m;
 };
@@ -35,8 +36,8 @@ class Solver {
   // value of the columns.  0 if the residual is 0, infinity if only b is 0.  The last digits depend on P.
   double sampled_residual(const Local& x, const Local& b, int count) const;
   // Estimate of s |(D A D)^-1|_2 from 3 solves with the factors.  The error of x can be up to about eps x this value:
-  // no digit of x is safe if the product is 1 or more.  Up to 10 x too low if the rows and the columns need different
-  // scales.  The last digits depend on P.  (eq:scale, eq:normD)
+  // no digit of x is safe if the product is 1 or more.  Much too low (measured: 26 x) if the rows and the columns need
+  // different scales.  The last digits depend on P.  (eq:scale, eq:normD)
   double condition_estimate() const;
   // The data of this process, to read.
   const Context& context() const { return c_; }
