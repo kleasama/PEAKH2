@@ -33,8 +33,8 @@ void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f) {
   if (err) std::rethrow_exception(err);
 }
 
-void pdo(bool split, const std::vector<std::function<void()>>& f) {
-  if (split) return pfor_each(f, [](const std::function<void()>& g) { g(); });
+void pdo(int rows, const std::vector<std::function<void()>>& f) {
+  if (rows > 64) return pfor_each(f, [](const std::function<void()>& g) { g(); });
   for (const auto& g : f) g();
 }
 

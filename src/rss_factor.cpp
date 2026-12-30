@@ -393,7 +393,7 @@ void Elimination::update_row(const Round& r, const std::vector<Panel>& panel, Up
       gemm('N', 'N', -1.0, *g.m, *h.m, 1.0, a);
     });
   }
-  pdo(f_.n[b] > kSplit, products);
+  pdo(f_.n[b], products);
 }
 
 // Level change: the near and fill blocks of a level replace those of the child level.  (sec:level)

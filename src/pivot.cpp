@@ -45,6 +45,7 @@ struct RedundantLu {
   double largest = 0;   // largest pivot, at least the reference
   double ratio = 1;     // smallest pivot / largest
 };
+// LU of A_RR, with its pivot ratio against the largest pivot or the reference.  (eq:guard)
 RedundantLu factor_redundant(const Mat& a, const Split& u, const Split& v, double reference) {
   RedundantLu q;
   q.ar = mul(a, v.r);
@@ -102,17 +103,17 @@ Pivot eliminate_box(Mat& a, Split u, Split v, double scale, double guard) {
   Mat ss;
   p.tr = u.r.adjoint();
   p.tc = std::move(v.r);
-  pdo(n > kSplit, {[&] { ss = mul(u.s, as, 'C'); },
-                   [&] {
-                     p.hs = mul(u.r, as, 'C');
-                     lu_left_lower(q.f, q.ip, p.hs);
-                   },
-                   [&] {
-                     p.gs = mul(u.s, q.ar, 'C');
-                     lu_right_upper(q.f, p.gs);
-                   },
-                   [&] { lu_left_lower(q.f, q.ip, p.tr); },
-                   [&] { lu_right_upper(q.f, p.tc); }});
+  pdo(n, {[&] { ss = mul(u.s, as, 'C'); },
+          [&] {
+            p.hs = mul(u.r, as, 'C');
+            lu_left_lower(q.f, q.ip, p.hs);
+          },
+          [&] {
+            p.gs = mul(u.s, q.ar, 'C');
+            lu_right_upper(q.f, p.gs);
+          },
+          [&] { lu_left_lower(q.f, q.ip, p.tr); },
+          [&] { lu_right_upper(q.f, p.tc); }});
   gemm('N', 'N', -1.0, p.gs, p.hs, 1.0, ss);
   a = std::move(ss);
   p.us = std::move(u.s);

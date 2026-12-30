@@ -422,14 +422,15 @@ TEST(inner_loops_run_each_task_one_time_and_throw) {
 }
 
 TEST(statements_of_pdo) {
-  for (bool split : {false, true}) {
+  for (int rows : {64, 65}) {
     int a = 0, b = 0;
-    pdo(split, {[&] { a = 1; }, [&] { b = 2; }});
+    pdo(rows, {[&] { a = 1; }, [&] { b = 2; }});
     CHECK(a == 1 && b == 2);
-    CHECK_THROWS(pdo(split, {[&] { throw std::range_error("task"); }, [&] { b = 3; }}), std::range_error);
+    CHECK_THROWS(pdo(rows, {[&] { throw std::range_error("task"); }, [&] { b = 3; }}), std::range_error);
+    CHECK(b == (rows > 64 ? 3 : 2));  // a loop runs all its tasks
   }
-  std::vector<int> order;  // not split: in order
-  pdo(false, {[&] { order.push_back(0); }, [&] { order.push_back(1); }, [&] { order.push_back(2); }});
+  std::vector<int> order;
+  pdo(64, {[&] { order.push_back(0); }, [&] { order.push_back(1); }, [&] { order.push_back(2); }});
   CHECK((order == std::vector<int>{0, 1, 2}));
 }
 
