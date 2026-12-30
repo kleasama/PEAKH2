@@ -58,13 +58,15 @@ TEST(factor_gives_the_free_memory_back) {
   o.eps = 1e-4;
   const PointKernel a(ellipsoid(8000, {1, 0.6, 0.35}), 5);
   Solver s(a, o);
+  mem::release();  // else the free pages of the other cases hide the value
   const double before = unexplained_memory();
   s.build();
   s.factor();
   CHECK(s.h2().near.empty() && s.h2().coup.empty());
-  // 1 process: 13 to 14 MB; 22 to 24 MB with aligned_alloc in Mat.
-  const double part = check::procs() == 1 ? 0.16 : 0.3;
-  CHECK_LE(unexplained_memory() - before, 4e6 + part * double(s.context().st.b_factor));
+  // 1 process: 10 to 14 MB; 21 to 24 MB with aligned_alloc in Mat: only this process count finds it.
+  const double part = check::procs() == 1 ? 0.16 : 0.3, used = unexplained_memory() - before;
+  CHECK(used > 0);
+  CHECK_LE(used, 4e6 + part * double(s.context().st.b_factor));
 }
 #endif
 TEST(same_bits_as_one_process) {
