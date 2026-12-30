@@ -1660,7 +1660,7 @@ half functions & $2N$ integers & $8N$\\
 mesh & vertices, triangles & $16N$\\
 boxes, $n_\text{leaf}=50$ & $0.08N\times548$, \eqref{eq:leaves} & $44N$\\
 \midrule
-during \code{build_tree} only & points, points with DoF numbers & $24N+32N$\\
+during the constructor only & points; in \code{build_tree} also points with DoF numbers & $24N+32N$\\
 during the ID only & coordinates in tree order & $24N$\\
 \bottomrule
 \end{tabular}
