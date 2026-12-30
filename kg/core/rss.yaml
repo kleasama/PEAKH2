@@ -43,7 +43,7 @@
 - id: rss.guard
   is: "pivots below guard x max(A_RR, A_BB, s): weak directions go to the skeleton; 2nd try: all"
   doc: [sec:guard, eq:guard, eq:guardbound, tab:twofields]
-  src: [src/rss.cpp#Rss::pivot, src/h2.hpp#guard]
+  src: [src/rss.cpp#Rss::pivot, src/context.hpp#guard]
   uses: [rss.extend, dense.svd, h2.scale]
   tests: [test.rss, test.scaling]
 - id: rss.two_sided
@@ -75,7 +75,7 @@
 - id: rss.screen
   is: skip an update with |G| |H| <= tau / screen
   doc: [eq:screen]
-  src: [src/rss.cpp#skipped, src/h2.hpp#screen]
+  src: [src/rss.cpp#skipped, src/context.hpp#screen]
   uses: [rss.update, rss.scale]
   tests: [test.rss]
 - id: rss.order

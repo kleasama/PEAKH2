@@ -7,7 +7,7 @@
 - id: conv.numbering
   is: DoF number (user) against tree position (solver); Tree::perm maps position to DoF
   doc: [tab:conventions]
-  src: [src/tree.hpp#perm, src/h2.hpp#entries]
+  src: [src/tree.hpp#perm, src/context.hpp#entries]
   uses: [tree.cluster]
 - id: int.rwg
   is: "RWG function per interior edge: + on the first triangle, - on the second; point = edge centre"
