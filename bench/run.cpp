@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "args.hpp"
+#include "cases.hpp"
 #include "solver.hpp"
 
 using namespace ph2;
@@ -20,21 +21,10 @@ const std::vector<args::Option> kOptions = {
     {"n", "8000", "points; rwg: edge divisions of the icosahedron (N = 30 n^2); rwg_plate: divisions of a side"},
     {"k", "1", "wave number (1/m); largest semi-axis 1 m, side of a plate 1 m"},
     {"alpha", "0.5", "rwg: 1 EFIE, 0 MFIE, between: CFIE"},
+    {"distance", "0.1", "plates: distance of the 2 plates (m)"},
     {"nrhs", "1", "right-hand sides"},
     {"dense", "0", "1: also the error against dense LU on process 0"},
 };
-
-std::unique_ptr<Kernel> make_kernel(const std::string& name, int n, double k, [[maybe_unused]] double alpha) {
-  if (name == "sphere") return std::make_unique<PointKernel>(ellipsoid(n, {1, 1, 1}), k);
-  if (name == "ellipsoid") return std::make_unique<PointKernel>(ellipsoid(n, {1, 0.6, 0.35}), k);
-  if (name == "first") return std::make_unique<PointKernel>(ellipsoid(n, {1, 0.6, 0.35}), k, true);
-  if (name == "plates") return std::make_unique<PointKernel>(two_plates(n, 0.1), k);
-#ifdef PEAKH2_WITH_PEAKMOM
-  if (name == "rwg") return std::make_unique<RwgKernel>(icosphere(n, {1, 1, 1}), k, alpha);
-  if (name == "rwg_plate") return std::make_unique<RwgKernel>(plate(n, n, 1, 1), k, 1.0);
-#endif
-  throw std::invalid_argument("unknown case " + name);
-}
 
 // Relative error of x (process 0) against dense LU with all threads.
 double dense_error(const Kernel& a, const Mat& b, Mat x) {
@@ -64,8 +54,7 @@ double now() {
 }
 
 struct Input {
-  std::string name;
-  double k = 1;
+  bench::Problem problem;
   Options options;
   int nrhs = 1;
   bool dense = false;
@@ -74,13 +63,13 @@ struct Input {
 
 Input read(int argc, char** argv) {
   const args::Values v = args::parse(argc, argv, kOptions);
+  const auto real = [&](const char* name) { return args::number(name, v.at(name)); };
   Input in;
-  in.name = v.at("case");
-  in.k = args::number("k", v.at("k"));
+  in.problem = {v.at("case"), args::number<int>("n", v.at("n"), 1), real("k"), real("alpha"), real("distance")};
   in.options = args::solver_options(v);
   in.nrhs = args::number<int>("nrhs", v.at("nrhs"), 1);
   in.dense = args::number<bool>("dense", v.at("dense"));
-  in.kernel = make_kernel(in.name, args::number<int>("n", v.at("n"), 1), in.k, args::number("alpha", v.at("alpha")));
+  in.kernel = bench::make_kernel(in.problem);
   return in;
 }
 }  // namespace
@@ -134,7 +123,7 @@ int main(int argc, char** argv) {
   struct Out { const char* name; double value; MPI_Op op; const char* form; };
   std::vector<Out> out = {
       {"N", double(a.size()), MPI_MAX, "%.0f"},
-      {"k", in.k, MPI_MAX, "%g"},
+      {"k", in.problem.k, MPI_MAX, "%g"},
       {"eps", in.options.eps, MPI_MAX, "%g"},
       {"eta", in.options.eta, MPI_MAX, "%g"},
       {"P", double(procs), MPI_MAX, "%.0f"},
@@ -183,7 +172,7 @@ int main(int argc, char** argv) {
   };
   for (Out& e : out) MPI_Allreduce(MPI_IN_PLACE, &e.value, 1, MPI_DOUBLE, e.op, MPI_COMM_WORLD);
   if (rank == 0) {
-    std::printf("{\"case\":\"%s\"", in.name.c_str());
+    std::printf("{\"case\":\"%s\"", in.problem.name.c_str());
     for (const Out& e : out) std::printf(",\"%s\":", e.name), std::printf(e.form, e.value);
     std::printf("}\n");
   }

@@ -3,7 +3,7 @@
   is: "ph2_run: build, factor, solve 1 case; 1 JSON line; ph2_run help prints the options"
   src: [bench/run.cpp]
   doc: [tab:build, tab:accuracy, tab:scaling, fig:cost]
-  uses: [solver.facade, solver.residual, bench.args]
+  uses: [solver.facade, solver.residual, bench.args, bench.cases]
   tests: [test.bench]
 - id: bench.args
   is: "command line of the programs: checked numbers, solver options with the defaults of Options, help"
@@ -11,11 +11,17 @@
   doc: [tab:options]
   uses: [h2.options]
   tests: [test.bench]
+- id: bench.cases
+  is: "problems of the benchmark programs: point kernels on ellipsoids and plates, RWG sphere and plate"
+  src: [bench/cases.hpp#make_kernel]
+  doc: [tab:build]
+  uses: [kernel.point, kernel.rwg]
+  tests: [test.bench]
 - id: bench.replay
   is: "ph2_replay: fits 8 rates on 1 process, prints the model time for P = 1, 2, 4, ..."
   src: [bench/replay.cpp#main]
   doc: [sec:replay, fig:replay, tab:boxspeed]
-  uses: [par.model, bench.args]
+  uses: [par.model, bench.args, bench.cases]
   tests: [test.bench]
 - id: bench.show
   is: table of selected keys from the JSON lines of ph2_run
@@ -25,7 +31,7 @@
   is: "ph2_blocks: block partition and ranks of the H2-matrix as data of a handbook figure"
   src: [bench/blocks.cpp]
   doc: [fig:blocks]
-  uses: [h2.build, tree.lists]
+  uses: [h2.build, tree.lists, bench.cases]
 - id: test.bench
   is: "ctest entries of the programs: wrong values, a small error, faults"
   src: [tests/CMakeLists.txt#ph2_bench_test, bench/check.sh]

@@ -3,18 +3,19 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "cases.hpp"
 #include "solver.hpp"
 
 int main(int argc, char** argv) {
   int level = 0;
   MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
   {
-    const ph2::PointKernel a(ph2::ellipsoid(1000, {1, 0.6, 0.35}), 5);
+    const auto a = bench::make_kernel({"ellipsoid", 1000, 5});
     ph2::Options o;
     o.eps = 1e-4;
     o.nleaf = 50;
     o.eta = 2;
-    ph2::Solver s(a, o, MPI_COMM_SELF);
+    ph2::Solver s(*a, o, MPI_COMM_SELF);
     s.build();
     const ph2::Tree& t = s.context().tree;
     const ph2::Lists& l = s.context().lists;

@@ -75,6 +75,7 @@ function(ph2_bench_error name text)  # the program must end with an error
 endfunction()
 if(PEAKH2_BENCH)
   ph2_bench_test(ph2_replay.no_far_field "\"P\":2" $<TARGET_FILE:ph2_replay> n 60)
+  ph2_bench_test(ph2_replay.case "\"N\":578.*\"P\":2.*\"MB_factor\":[1-9]" $<TARGET_FILE:ph2_replay> case plates n 600)
   ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9]" $<TARGET_FILE:ph2_run> n 600 dense 1)
   ph2_bench_error(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
   ph2_bench_error(ph2_run.not_a_number "alpha 0,5: not a number" $<TARGET_FILE:ph2_run> alpha 0,5)
