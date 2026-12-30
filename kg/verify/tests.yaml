@@ -2,7 +2,7 @@
 - id: test.harness
   is: "TEST and CHECK macros; all processes run each case; a fault on 1 process fails the program"
   doc: [sec:tests]
-  src: [tests/check.hpp, tests/CMakeLists.txt#ph2_test, tests/unit.cmake, tests/solver.cmake]
+  src: [tests/check.hpp, tests/CMakeLists.txt#ph2_test]
 - id: test.reference
   is: dense references and special matrices for the H2 and RS-S suites
   src: [tests/solver_ref.hpp]
@@ -136,7 +136,7 @@
 - id: test.abort
   is: "a fault on 1 of 3 processes (kernel error, no memory) ends the job with its message"
   doc: [tab:tests, tab:errors]
-  src: [tests/test_abort.cpp, tests/solver.cmake]
+  src: [tests/test_abort.cpp, tests/CMakeLists.txt#faults]
 - id: test.solver
   is: "facade: keep_h2, several right-hand sides, sampled residual, second build, errors of wrong use"
   doc: [tab:tests]

@@ -18,6 +18,6 @@ description: Build PEAKH2 and run all suites, 1 suite, 1 case, the sanitizers or
 
 Rules:
 - As root: `export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1`. More processes than cores: `mpirun --oversubscribe --bind-to none`.
-- `ph2_test(<file> PROCS 1 2 3 THREADS 2 ARG a)` in `tests/unit.cmake` or `tests/solver.cmake` adds a suite. ctest name: `<file>.p<P>t<t>`, with `ARG`: `<file>.<a>.p<P>t<t>`.
+- `ph2_test(<file> PROCS 1 2 3 THREADS 2 ARG a)` in `tests/CMakeLists.txt` adds a suite. ctest name: `<file>.p<P>t<t>`, with `ARG`: `<file>.<a>.p<P>t<t>`.
 - `TEST(name)` in a suite adds a case. All processes run each case.
 - A fix adds a case that fails on the old code.
