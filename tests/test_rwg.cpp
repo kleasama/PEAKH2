@@ -187,6 +187,37 @@ TEST(waves_with_loss_follow_a_shift_of_the_mesh) {
   CHECK_LE(max_diff(b.plane_wave(pol, dir), x) / max_abs(x), 1e-13);
 }
 
+// Loss: all results are analytic in k, d/d(Re k) = d/d(i Im k).  So the tests with real k also prove those with loss.
+TEST(results_are_analytic_in_k) {
+  const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
+  const Mesh m = icosphere(2, {1, 0.6, 0.35});
+  const cplx k(2, 0.5);
+  for (double alpha : {1.0, 0.0}) {
+    const std::vector<std::function<Mat(const RwgKernel&)>> results = {
+        [](const RwgKernel& a) {
+          Mat z(3, a.size());
+          a.block({0, 41, 87}, ref::range(0, a.size()), z);
+          return z;
+        },
+        [&](const RwgKernel& a) { return a.plane_wave(pol, dir); },
+        [&](const RwgKernel& a) {
+          Mat x(a.size(), 1), f(1, 1);
+          for (int n = 0; n < a.size(); n++) x(n, 0) = 1 + n % 3;
+          f(0, 0) = a.far_field(x, pol, dir);
+          return f;
+        }};
+    for (const auto& f : results) {
+      const auto slope = [&](cplx step) {  // central difference
+        Mat p = f(RwgKernel(m, k + step, alpha)), q = f(RwgKernel(m, k - step, alpha));
+        for (std::int64_t e = 0; e < p.size(); e++) p.data()[e] = (p.data()[e] - q.data()[e]) / (2.0 * step);
+        return p;
+      };
+      const Mat re = slope(1e-3);
+      CHECK_LE(max_diff(slope(cplx(0, 1e-3)), re), 1e-5 * max_abs(re));
+    }
+  }
+}
+
 // A DoF gets its number when the search finds the second triangle of its edge.
 TEST(edges_against_a_search_in_the_mesh) {
   Mesh mixed = box(2);  // orientation
