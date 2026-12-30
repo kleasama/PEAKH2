@@ -159,7 +159,7 @@ symbol & meaning (code) & size\\
 \bottomrule
 \endfoot
 $A$, $A_{\mathcal H^2}$ & matrix, its $\mathcal H^2$ approximation & $N\times N$\\
-$D$, $d_i$, $A_D$ & diagonal scaling (\code{Context::scale}), $A_D=DAD$ & $N$; $N\times N$\\
+$D$, $d_i$, $A_D$ & diagonal scaling (\code{Context::d}), $A_D=DAD$ & $N$; $N\times N$\\
 $\kappa$, $\zeta$, $g$ & wave number (\code{k}), wave impedance, Green function & rad/m, $\Omega$, 1/m\\
 $\mathcal S$, $\vc f_n$, $\alpha$ & surface, RWG function, CFIE weight & \\
 $X,Y,B,M$ & boxes; $B$: pivot box; $M$: box of $\Ring(B)$ & index sets\\
@@ -177,7 +177,7 @@ $m_\text{near}$, $m_\text{rnd}$ & near and random test columns of the ID (each a
 $\Theta_X$, $Z_X$, $\Gamma_X$ & basis Gram, weight, basis change (\code{gram}, \code{weight}, \code{red}) & $k\times k$; $\Gamma$: $k'\times k$\\
 $\varepsilon$, $\varepsilon_\text{ID}$ & tolerance (\code{eps}), ID tolerance $\varepsilon/20$ & scalars\\
 $u$ & unit roundoff, $1.1\cdot10^{-16}$ & scalar\\
-$s$, $\tau$, $\theta$ & scale \eqref{eq:scale}, $\varepsilon s$, screen factor (\code{screen}) & scalars\\
+$s$, $\tau$, $\theta$ & scale \eqref{eq:scale} (\code{Context::norm}), $\varepsilon s$, screen factor (\code{screen}) & scalars\\
 $\chi_B$, $\varrho_B$ & size of the pivot block, pivot ratio \eqref{eq:guard} & scalars\\
 $n_X$, $k_X$, $r_X$ & active size, skeleton size, redundant size $n_X-k_X$ & integers\\
 $n'_X$ & size of $X$ at the time of a step: $n_X$ before the elimination of $X$, $k_X$ after it & integer\\
@@ -1824,7 +1824,7 @@ name & type & size & owner & lifetime\\
 \code{Tree::beg,end,box} & vectors & $2^{L+1}$ boxes & all & solver\\
 \code{Lists::near,far,ring} & \code{vector<vector<int>>} & $\sum_X(|\Near|+|\Far|+|\Ring|)$ integers & all & solver\\
 \code{Owner::cut_rank} & \code{vector<int>} & $2^{\ell_\text{cut}}$ integers & all & solver\\
-\code{Context::scale} & \code{vector<double>} & $d_i$: $N$ reals, tree order & all & build to end\\
+\code{Context::d} & \code{vector<double>} & $d_i$: $N$ reals, tree order & all & build to end\\
 \code{H2::u,v} & \code{vector<Mat>} & leaf $|X|\times k_X$; parent: 2 transfers & $\home(X)$ & build to level start\\
 \code{H2::su,sv} & \code{vector<vector<int>>} & $k_X$ integers & $\home(X)$ & build to end\\
 \code{H2::ru,rv} & \code{vector<int>} & $2^{L+1}$ integers & all & build to end\\

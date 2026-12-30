@@ -55,7 +55,7 @@ class Rss {
 
   Context& c_;
   H2& h_;
-  double tau_ = 0;                  // absolute fill threshold eps * scale
+  double tau_ = 0;                  // absolute fill threshold eps * s
   std::vector<int> n_, k_;          // active size, skeleton size (k_ shared at the level end)
   std::vector<Pivot> piv_;
   std::vector<Mat> ub_, vb_;        // bases in active coordinates, at home

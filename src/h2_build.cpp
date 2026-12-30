@@ -15,9 +15,6 @@ std::int64_t H2::bytes() const {
 }
 
 namespace {
-// Absolute cut of the ID and of the truncation: kFloor x tolerance x s.  (eq:rank, eq:trunc)
-constexpr double kFloor = 0.02;
-
 std::vector<int> range(int a, int b) {
   std::vector<int> v(b - a);
   for (int i = a; i < b; i++) v[i - a] = i;
@@ -83,7 +80,7 @@ void equilibrate(Context& c, const std::vector<int>& leaves, BlockMap& near, std
     MPI_Allreduce(MPI_IN_PLACE, &weak, 1, MPI_INT, MPI_MAX, c.comm);
     if (!weak) break;
   }
-  c.scale = d;
+  c.d = d;
   pfor(nb, [&](std::int64_t b) {
     Mat& m = block(b);
     const double* s = &d[t.beg[leaves[b]]];
@@ -212,7 +209,7 @@ bool find_basis(const Context& c, H2& h2, const IdSide& w, const BlockMap& tiles
   Mat f(int(w.cand.size()), int(w.smp.size()), false);
   for (std::size_t i = 0; i + 1 < w.cut.size(); i++) f.set(0, w.cut[i], at(tiles, w.tile(i)));
   const double tol = c.opt.eps / c.opt.id_factor;
-  RowId id = row_id(f.block(0, 0, f.rows(), w.fit), tol, kFloor * tol * c.st.scale);
+  RowId id = row_id(f.block(0, 0, f.rows(), w.fit), tol, c.absolute_cut(tol));
   const bool good = passes(f, id, w.fit, w.near);
   std::vector<int>& skel = (w.col ? h2.sv : h2.su)[w.s];
   skel.clear();
@@ -291,20 +288,20 @@ H2 build_h2(Context& c) {
   h.su.resize(t.nodes());
   h.sv.resize(t.nodes());
   std::atomic<std::int64_t> count{0};
-  // Diagonal blocks first: their norm is the scale of the absolute thresholds.
+  // Diagonal blocks first: their norm is the unit of the absolute thresholds.
   double t0 = MPI_Wtime();
   const auto leaves = c.homes(t.depth);
   std::vector<BlockTask> tasks;
   for (int x : leaves) tasks.push_back({x, x, &h.near[key(Kind::Near, x, x)]});
   const auto dofs = [&](int x) { return range(t.beg[x], t.end[x]); };
-  std::fill(c.scale.begin(), c.scale.end(), 1.0);  // blocks of A; equilibrate() sets D and scales them
+  std::fill(c.d.begin(), c.d.end(), 1.0);  // blocks of A; equilibrate() sets D and scales them
   fill_blocks(c, tasks, dofs, dofs, count);
   std::vector<double> nrm(leaves.size());
   if (c.opt.equilibrate) equilibrate(c, leaves, h.near, count);
   pfor(std::int64_t(leaves.size()), [&](std::int64_t i) { nrm[i] = norm2(*tasks[i].out); });
-  c.st.scale = 0;
-  for (double v : nrm) c.st.scale = std::max(c.st.scale, v);
-  MPI_Allreduce(MPI_IN_PLACE, &c.st.scale, 1, MPI_DOUBLE, MPI_MAX, c.comm);
+  c.norm = 0;
+  for (double v : nrm) c.norm = std::max(c.norm, v);
+  MPI_Allreduce(MPI_IN_PLACE, &c.norm, 1, MPI_DOUBLE, MPI_MAX, c.comm);
   c.st.t_near += MPI_Wtime() - t0;
   tasks.clear();
   {
@@ -527,7 +524,7 @@ Sides weights(Context& c, const H2& h, Sides gram) {
 Sides truncate(Context& c, H2& h, Sides weight) {
   // Relative cut for the far field of the box, absolute cut for the matrix.  A Gram matrix has no digits below
   // 1e-16: a smaller eps keeps the ranks of the ID.
-  const double e2 = c.opt.eps * c.opt.eps, cut = kFloor * c.opt.eps * c.st.scale;
+  const double e2 = c.opt.eps * c.opt.eps, cut = c.absolute_cut(c.opt.eps);
   Sides change = empty_sides(c.tree);
   for (int l = c.tree.depth; l >= c.lists.top; l--) {
     const BlockMap got = from_children(c, change, l);

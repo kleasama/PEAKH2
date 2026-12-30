@@ -23,7 +23,7 @@ struct Options {
   double gap = 0;          // > 0: cut a box at a coordinate gap above gap x side, near its middle; 0: rank median
   bool equilibrate = true; // scale A to D A D: the tolerance holds on small and large mesh elements
   double guard = 2e-5;     // smallest pivot ratio of A_RR; weaker directions go to the skeleton
-  double screen = 200;     // skip a Schur update with |G| |H| <= eps * scale / screen (0: never skip)
+  double screen = 200;     // skip a Schur update with |G| |H| <= eps * s / screen (0: never skip)
   int root_tile = 96;      // column tile of the distributed root LU
   bool keep_h2 = false;    // keep near and coupling blocks for products after the LU
   bool trace = false;      // record the Schur updates for the replay model
@@ -43,7 +43,6 @@ struct Stats {
   int guarded = 0, fill_added = 0;                  // boxes with weak pivots; directions added for the fill
   double min_pivot = 1;                             // smallest pivot ratio of the boxes
   double root_pivot = 1;                            // min |U_kk| / max |U_kk| of the root; < 1e-9: probably singular
-  double scale = 0;                                 // s: largest 2-norm of a leaf diagonal block
 };
 
 // Data that every module shares.  The tree, the lists and the owner map are equal on all processes.
@@ -56,7 +55,9 @@ struct Context {
   Tree tree;
   Lists lists;
   Owner owner;
-  std::vector<double> scale;      // diagonal of D in tree order (build_h2 sets it); the solver works on D A D
+  // The solver works on D A D.  build_h2 sets both values.
+  std::vector<double> d;          // diagonal of D in tree order  (eq:equilibrate)
+  double norm = 0;                // s: largest 2-norm of a leaf diagonal block of D A D  (eq:scale)
   Stats st;
   Context(const Kernel& k, const Options& o, MPI_Comm c);
   ~Context();
@@ -69,6 +70,9 @@ struct Context {
   // Entries at tree positions: of D A D, or of A.
   Mat entries(const std::vector<int>& rows, const std::vector<int>& cols, bool scaled = true) const;
   std::pair<int, int> local_range() const;          // tree positions of the local vector part
+  // Absolute cut of the ID and of the truncation at the relative tolerance tol: the result does not need a far
+  // field that is weaker.  (eq:rank, eq:trunc)
+  double absolute_cut(double tol) const { return 0.02 * tol * norm; }
 };
 
 }  // namespace ph2

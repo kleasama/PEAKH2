@@ -37,7 +37,7 @@ void Context::set_up() {
   need(tree.nodes() < 1 << 29, "Context: too many boxes");
   lists = build_lists(tree, o.eta);
   owner = build_owner(tree, lists, procs);
-  scale.assign(tree.n, 1.0);
+  d.assign(tree.n, 1.0);
 }
 Context::~Context() {
   int over = 0;
@@ -72,7 +72,7 @@ Mat Context::entries(const std::vector<int>& rows, const std::vector<int>& cols,
     for (int i = 0; i < m.rows(); i++) {
       if (!std::isfinite(m(i, j).real()) || !std::isfinite(m(i, j).imag()))
         throw std::runtime_error("entry (" + std::to_string(r[i]) + ", " + std::to_string(q[j]) + ") is not finite");
-      if (scaled) m(i, j) *= scale[rows[i]] * scale[cols[j]];
+      if (scaled) m(i, j) *= d[rows[i]] * d[cols[j]];
     }
   return m;
 }
