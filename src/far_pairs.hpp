@@ -1,6 +1,7 @@
 #pragma once
 // Far RWG triangle pairs with real k: 1 test triangle against kLanes source triangles.  (alg:farpairs)
 #include <array>
+#include <complex>
 #include <experimental/simd>
 
 namespace ph2 {
@@ -27,5 +28,8 @@ struct FarBlock {
   Lanes re[9], im[9];
 };
 void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, int points, FarBlock& z);
+// The far pairs of the lanes 0 to n - 1, each with its rule: z[i] = block of lane i.  Returns the lanes that are done.
+std::array<bool, kLanes> far_lanes(const TestTri& t, const SourceTris& s, int n, double k, double alpha,
+                                   std::array<std::complex<double>, 9>* z);
 
 }  // namespace ph2

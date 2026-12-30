@@ -153,4 +153,21 @@ void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, in
   }
 }
 
+std::array<bool, kLanes> far_lanes(const TestTri& t, const SourceTris& s, int n, double k, double alpha,
+                                   std::array<std::complex<double>, 9>* z) {
+  std::array<bool, kLanes> done{};
+  const auto points = far_rule(t, s, k);
+  for (int q : {7, 12, 16}) {
+    if (std::count(points.begin(), points.begin() + n, q) == 0) continue;
+    FarBlock f;
+    far_pairs(t, s, k, alpha, q, f);
+    for (int i = 0; i < n; i++) {
+      if (points[i] != q) continue;
+      done[i] = true;
+      for (int e = 0; e < 9; e++) z[i][e] = {f.re[e][i], f.im[e][i]};
+    }
+  }
+  return done;
+}
+
 }  // namespace ph2

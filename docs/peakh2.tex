@@ -407,7 +407,7 @@ none, $r<1.5$ & & 4 & 6 & 6\\
 \end{tabular}
 \end{table}
 \begin{algorithm}[H]
-\caption{Touching pair $(t,s)$ (step 1: \code{RwgKernel::fill}, then \code{RwgKernel::Memory::pair})}\label{alg:nearpairs}
+\caption{Touching pair $(t,s)$ (step 1: \code{RwgKernel::near_pair}, then \code{RwgKernel::Memory::pair})}\label{alg:nearpairs}
 \begin{algorithmic}[1]
 \If{$\alpha=1$ and $t>s$} \Return the transpose of the pair $(s,t)$ \Comment{\eqref{eq:zl}: $z^L_{ab}(t,s)=z^L_{ba}(s,t)$}
 \EndIf
