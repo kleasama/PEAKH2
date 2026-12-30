@@ -18,20 +18,26 @@ Result check_solve(const std::string& name, const Kernel& a, const Options& o, d
   within(name, rel_diff(r.x, ref.empty() ? reference(a) : ref), factor * o.eps);
   return r;
 }
-// The LU of an H2 matrix without block (x, y) must stop with the name of this block.
-void check_lost(Kind kind, const std::string& name, int x, int y, const Kernel& a, const Options& o) {
+// The LU of an H2 matrix with a fault must throw an Error with this text.
+template <class Error>
+void check_fault(const Kernel& a, const Options& o, const std::function<void(H2&)>& plant, const std::string& want) {
   Context c(a, o, MPI_COMM_SELF);
   H2 h = build_h2(c);
   build_near(c, h);
-  CHECK((kind == Kind::Near ? h.near : h.coup).erase(key(kind, x, y)) == 1);
-  const std::string want = "block " + name + " (" + std::to_string(x) + ", " + std::to_string(y) + ") is missing";
+  plant(h);
   std::string text = "no error";
   try {
     Rss(c, h);
-  } catch (const std::logic_error& e) {
+  } catch (const Error& e) {
     text = e.what();
   }
   if (text != want) check::fail(want.c_str(), 0, text);
+}
+// Fault: block (x, y) is lost.
+void check_lost(Kind kind, const std::string& name, int x, int y, const Kernel& a, const Options& o) {
+  const auto lose = [&](H2& h) { CHECK((kind == Kind::Near ? h.near : h.coup).erase(key(kind, x, y)) == 1); };
+  check_fault<std::logic_error>(
+      a, o, lose, "block " + name + " (" + std::to_string(x) + ", " + std::to_string(y) + ") is missing");
 }
 // The H2 matrix as a dense matrix in DoF order.
 Mat h2_dense(Solver& s) { return s.gather(s.apply(s.scatter(Mat::identity(int(s.context().tree.n))))); }
@@ -186,6 +192,16 @@ TEST(a_lost_block_is_an_error_with_its_name) {
   check_lost(Kind::Near, "Near", x, x, *a2, o);
   check_lost(Kind::Near, "Near", x, y, *a2, o);
   for (int i = x; i >= c.tree.first(l.top); i >>= 1) check_lost(Kind::Coup, "Coup", i, l.far[i].at(0), *a2, o);
+}
+
+// A fault that build() cannot see: the error of the LU names the box.
+TEST(a_block_that_is_not_finite_is_an_error_with_its_box) {
+  const auto a = body(n2);
+  const Options o = levels2(1e-4);
+  const Context c(*a, o, MPI_COMM_SELF);
+  const int x = c.tree.first(c.tree.depth);
+  check_fault<std::runtime_error>(*a, o, [&](H2& h) { at(h.near, key(Kind::Near, x, x))(0, 0) = std::nan(""); },
+                                  "RS-S: entries of box " + std::to_string(x) + " are not finite");
 }
 
 TEST(more_processes_than_boxes) {
