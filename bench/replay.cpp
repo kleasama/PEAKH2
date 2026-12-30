@@ -1,7 +1,7 @@
 // Scaling model: build and factor on 1 process with a trace, then replay the waves for many processes.
 // Every task and message gets a cost; the wave clocks follow the real message graph.
-// The run with 1 thread gives 1 rate for each phase.  Not in the model: memory bandwidth, network load.
-// (sec:replay, tab:replaycost)
+// The run with 1 thread gives 1 rate for each phase and the time of tree and lists, which each process builds.
+// Not in the model: memory bandwidth, network load.  (sec:replay, tab:replaycost)
 #include <omp.h>
 
 #include <algorithm>
@@ -46,7 +46,6 @@ struct Machine {
   PerPhase rate;               // work per second of 1 thread
   double root = 1;             // flop/s of the root LU
   double alpha = 0, beta = 0;  // s per message, s per byte
-  double task = 1e-6;          // s per task
   double tile = 8e6;           // flops of a tile: a product is not split below this
   int threads = 1;
 };
@@ -61,7 +60,7 @@ struct Clock {
   double bytes = 0, count = 0;
   Clock(int p, const Machine& mm) : m(mm), t(p), sum(p), big(p) {}
   void work(int p, double amount, Phase f, double chain = 1) {
-    const double s = amount / m.rate[f] + m.task;
+    const double s = amount / m.rate[f];
     total[f] += amount;
     sum[p] += s;
     big[p] = std::max(big[p], s * chain);
@@ -307,7 +306,8 @@ int run(int argc, char** argv) {
   bool first = true;
   for (int p = 1; p <= pmax && p <= c.tree.first(c.tree.depth); p *= 2) {
     const Result r = replay(c, s.rss(), p, m);
-    const Result g = replay_build(c, s.h2(), p, m, f);
+    Result g = replay_build(c, s.h2(), p, m, f);
+    g.time += q.t_symbolic;
     std::printf("%s{\"P\":%d,\"t\":%d,\"build_s\":%.4f,\"factor_s\":%.4f,\"MB_build\":%.1f,\"MB_factor\":%.1f,"
                 "\"messages\":%.0f}", first ? "" : ",", p, m.threads, g.time, r.time, g.bytes / 1e6, r.bytes / 1e6,
                 g.messages + r.messages);
