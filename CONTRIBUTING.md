@@ -61,4 +61,5 @@ P x t at most the number of cores, no other load. 3 runs or more: give the least
 
 5. Push to `main` as a fast-forward. The CI runs `make ci` only: no RWG kernel, at most 2 processes, no lint, coverage or PDF. Correct a red CI at once.
 
-Tools of the gates: `pip install ruff`; `apt install latexmk lmodern texlive-latex-extra texlive-pictures texlive-science`; the rest is in `README.md`.
+Tools of the gates: those of `README.md`, and
+`apt install pipx latexmk lmodern poppler-utils texlive-latex-extra texlive-pictures texlive-science`, `pipx install ruff`.
