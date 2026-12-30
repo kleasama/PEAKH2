@@ -55,38 +55,38 @@
   is: "meshes: closed and oriented icosphere; plate area and boundary"
   doc: [tab:tests]
   src: [tests/test_kernel.cpp#icosphere_is_closed_and_oriented,
-        tests/test_kernel.cpp#plate_has_the_correct_area_and_boundary]
+        tests/test_kernel.cpp#plate_has_the_correct_area_and_boundary, tests/geometry.hpp]
   uses: [test.harness]
 - id: test.rwg
   is: RWG entries against point moments; symmetry, loops, DoF order, sign, waves, any block, bad meshes
   doc: [tab:tests]
-  src: [tests/test_kernel.cpp#rwg_entries_against_point_moments, tests/test_kernel.cpp#efie_is_symmetric,
-        tests/test_kernel.cpp#waves_with_loss_follow_a_shift_of_the_mesh,
-        tests/test_kernel.cpp#waves_call_peakmom_once_for_each_triangle,
-        tests/test_kernel.cpp#rwg_functions_have_the_order_of_their_second_triangle,
-        tests/test_kernel.cpp#long_wave_gives_the_sign_of_each_rwg_function,
-        tests/test_kernel.cpp#loop_currents_have_no_charge,
-        tests/test_kernel.cpp#block_entries_do_not_depend_on_the_request,
-        tests/test_kernel.cpp#rwg_rejects_an_edge_with_3_triangles]
+  src: [tests/test_rwg.cpp#rwg_entries_against_point_moments, tests/test_rwg.cpp#efie_is_symmetric,
+        tests/test_rwg.cpp#waves_with_loss_follow_a_shift_of_the_mesh,
+        tests/test_rwg.cpp#waves_call_peakmom_once_for_each_triangle,
+        tests/test_rwg.cpp#rwg_functions_have_the_order_of_their_second_triangle,
+        tests/test_rwg.cpp#long_wave_gives_the_sign_of_each_rwg_function,
+        tests/test_rwg.cpp#loop_currents_have_no_charge,
+        tests/test_rwg.cpp#block_entries_do_not_depend_on_the_request,
+        tests/test_rwg.cpp#rwg_rejects_an_edge_with_3_triangles]
   uses: [test.harness]
 - id: test.farpairs
   is: far-pair blocks against order 32 of PEAKMOM, choice of the rule, full matrix against PEAKMOM alone
   doc: [tab:tests]
-  src: [tests/test_kernel.cpp#far_pairs_have_the_accuracy_of_peakmom,
-        tests/test_kernel.cpp#far_rule_leaves_all_other_pairs_to_peakmom,
-        tests/test_kernel.cpp#blocks_of_far_pairs_against_peakmom_alone]
+  src: [tests/test_rwg.cpp#far_pairs_have_the_accuracy_of_peakmom,
+        tests/test_rwg.cpp#far_rule_leaves_all_other_pairs_to_peakmom,
+        tests/test_rwg.cpp#blocks_of_far_pairs_against_peakmom_alone]
   uses: [test.harness]
 - id: test.nearpairs
   is: "1 PEAKMOM call per touching pair, equal bits on 4 threads, bytes, limit; build uses the memory"
   doc: [tab:tests]
-  src: [tests/test_kernel.cpp#memory_computes_each_touching_pair_once, tests/test_kernel.cpp#memory_has_a_limit,
-        tests/test_kernel.cpp#memory_does_not_block_other_pairs, tests/test_kernel.cpp#memory_on_a_large_mesh,
+  src: [tests/test_rwg.cpp#memory_computes_each_touching_pair_once, tests/test_rwg.cpp#memory_has_a_limit,
+        tests/test_rwg.cpp#memory_does_not_block_other_pairs, tests/test_rwg.cpp#memory_on_a_large_mesh,
         tests/test_h2.cpp#build_uses_the_kernel_with_memory]
   uses: [test.harness]
 - id: test.mie
   is: far field of a PEC sphere against the Mie series, dense LU and RS-S LU
   doc: [tab:tests]
-  src: [tests/test_kernel.cpp#pec_sphere_against_the_mie_series,
+  src: [tests/test_rwg.cpp#pec_sphere_against_the_mie_series,
         tests/test_rss.cpp#cfie_sphere_against_the_mie_series]
   uses: [test.harness, test.reference]
 - id: test.h2
