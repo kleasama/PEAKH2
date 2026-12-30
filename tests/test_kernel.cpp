@@ -520,23 +520,22 @@ TEST(blocks_of_far_pairs_against_peakmom_alone) {
 }
 
 namespace {
-// Calls of PEAKMOM: the vertices of the test and of the source triangle.
-using Call = std::pair<const double*, const double*>;
-std::vector<Call> calls;
+// Call of PEAKMOM: the vertices of the test and of the source triangle.
+using Call = std::array<std::array<double, 9>, 2>;
+bool common_vertex(const Call& c) {
+  for (int a = 0; a < 9; a += 3)
+    for (int b = 0; b < 9; b += 3)
+      if (std::equal(&c[0][a], &c[0][a] + 3, &c[1][b])) return true;
+  return false;
+}
+std::vector<Call> calls;  // for triangles with a common vertex
 std::mutex calls_mutex;
 std::atomic<int> inside{0};         // threads in PEAKMOM
 std::atomic<bool> met{false};       // 2 threads were in PEAKMOM at the same time
 std::atomic<double> wait_until{0};  // until this time a call waits for a second thread
-// Calls of `f` for triangles with a common vertex.
 std::vector<Call> touching_calls(const std::function<void()>& f) {
   calls.clear();
   f();
-  std::erase_if(calls, [](const Call& c) {
-    for (int a = 0; a < 3; a++)
-      for (int b = 0; b < 3; b++)
-        if (std::equal(c.first + 3 * a, c.first + 3 * a + 3, c.second + 3 * b)) return false;
-    return true;
-  });
   return calls;
 }
 // Ordered pairs of triangles with a common vertex.
@@ -584,9 +583,11 @@ extern "C" int peakmom_eval_tested_pair(const double* vt, const double* vs, doub
                                         peakmom_complex* znl, peakmom_complex* zk, peakmom_complex* znk, double* i4k,
                                         double* i4nk) {
   static const auto library = reinterpret_cast<decltype(&peakmom_eval_tested_pair)>(dlsym(RTLD_NEXT, __func__));
-  {
+  Call call;
+  std::copy_n(vt, 9, call[0].begin()), std::copy_n(vs, 9, call[1].begin());
+  if (common_vertex(call)) {
     const std::lock_guard<std::mutex> lock(calls_mutex);
-    calls.push_back({vt, vs});
+    calls.push_back(call);
   }
   inside++;
   do {

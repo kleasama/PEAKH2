@@ -1654,8 +1654,7 @@ data & size & bytes\\
 \midrule
 \code{perm} & $N$ integers & $4N$\\
 $D$ & $N$ reals & $8N$\\
-triangle coordinates & $2N/3\times72$ & $48N$\\
-half functions & $2N\times16$ & $32N$\\
+half functions & $2N$ integers & $8N$\\
 mesh & vertices, triangles & $16N$\\
 boxes, $n_\text{leaf}=50$ & $0.08N\times532$, \eqref{eq:leaves} & $43N$\\
 \midrule
@@ -1665,7 +1664,7 @@ during the ID only & coordinates in tree order & $24N$\\
 \end{table}
 A box has 532 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 224 of headers and sizes in \code{H2} and \code{Rss}. The sum without the last row is
 \begin{equation}
-\mathcal M_\text{rep}\approx150\,N\ \text{bytes for each process}.
+\mathcal M_\text{rep}\approx80\,N\ \text{bytes for each process}.
 \label{eq:replicated}
 \end{equation}
 \paragraph{Heap.}
@@ -2035,7 +2034,7 @@ function & routine & use\\
 \section{Limits of the types}
 \label{sec:types}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item DoF numbers are 32-bit: $N<2^{31}$. Box numbers: fewer than $2^{29}$ nodes, \eqref{eq:key}; \code{Context} throws above this limit.
+\item DoF numbers are 32-bit: $N<2^{31}$; \code{RwgKernel} numbers 3 edges for each triangle: $N<2^{30}$. Box numbers: fewer than $2^{29}$ nodes, \eqref{eq:key}; \code{Context} throws above this limit.
 \item 1 message holds at most $2^{31}-1$ complex numbers (32\,GiB). \code{Exchange} throws above this limit. Sums and broadcasts of 1 block have no such limit (Section~\ref{sec:exchange}).
 \item If $P>2^{\ell_\text{cut}}$ (small problems), the last processes own no box.
 \end{itemize}
@@ -2629,7 +2628,7 @@ gap split & a leaf can be larger than \code{nleaf} & use it only for close sheet
 colours & 15 to 50 rounds for each level & fewer rounds: asynchronous tasks\\
 coarse levels & fewer boxes than $P\,n_\text{col}$; they limit the LU (Figure~\ref{fig:replay}, Table~\ref{tab:boxspeed}) & asynchronous tasks; larger leaves\\
 root & 1D column tiles; the panel is serial; each step waits & 2D block-cyclic LU\\
-replicated data & $150\,N$ bytes for each process, \eqref{eq:replicated} & distributed mesh and tree for $N>10^8$\\
+replicated data & $80\,N$ bytes for each process, \eqref{eq:replicated} & distributed mesh and tree for $N>10^8$\\
 \bottomrule
 \end{tabular}
 \end{table}
