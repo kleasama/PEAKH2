@@ -1,6 +1,7 @@
 // Ownership map (any process count, 1 process is sufficient) and the block exchange.
 #include <algorithm>
 #include <climits>
+#include <map>
 #include <numeric>
 #include <set>
 
@@ -131,8 +132,17 @@ TEST(a_missing_block_is_an_error_with_its_name) {
     }
     return "";
   };
-  CHECK(text(Kind::Near, 7, 5) == "block Near (7, 5) is missing");
   CHECK(text(Kind::Aux, 5, 7) == "block Aux (5, 7) is missing");
+  // The names come from the enum itself: a wrong order in the table of at() fails.
+#define NAMED(k) {Kind::k, #k}
+  const std::map<Kind, std::string> names = {
+      NAMED(Near),  NAMED(Fill),  NAMED(Coup),  NAMED(GramR), NAMED(GramC),
+      NAMED(Tr),    NAMED(Us),    NAMED(Gs),    NAMED(Tc),    NAMED(Vs),
+      NAMED(Hs),    NAMED(G),     NAMED(H),     NAMED(SkelU), NAMED(SkelV),
+      NAMED(Chunk), NAMED(WorkU), NAMED(WorkV), NAMED(Vec),   NAMED(Aux)};
+#undef NAMED
+  CHECK(names.size() == std::size_t(Kind::Aux) + 1);
+  for (const auto& [kind, name] : names) CHECK(text(kind, 7, 5) == "block " + name + " (7, 5) is missing");
   CHECK(m.size() == 1);
 }
 
