@@ -100,7 +100,7 @@ TEST(tiny_diagonal_entry) {
 }
 
 // Leaves of the second field only have a diagonal block of size q; the large entries are in other near blocks.
-// With a small guard the pivot ratio must see the full block of a box: 380 eps with the matrix scale alone.
+// The pivot ratio must see the matrix scale: 66 eps and more with the size of the block alone.
 TEST(tiny_diagonal_blocks) {
   struct Case {
     bool scaled;
@@ -144,6 +144,18 @@ TEST(all_diagonal_blocks_are_tiny) {
     return (leaf[i] == leaf[j] ? 1e-14 : 1) * (double(j == twin[i]) + g);
   });
   CHECK_LE(check_solve("siblings", a, o, 0.5).st.root_size, 200);
+}
+
+// Without D the scale s is that of the matrix.  With s = 1 all pivots are weak, and the root is the whole matrix.
+TEST(small_matrix_without_scaling) {
+  const auto g = body(1000);
+  const double w = 2 * std::numbers::pi / g->size();
+  const Formula a(g->points(), [=](int i, int j, double r) {
+    return 1e-6 * (double(i == j) + std::polar(w / (4 * std::numbers::pi * std::sqrt(r * r + w)), 5 * r));
+  });
+  Options o = options(1e-4);
+  o.equilibrate = false;
+  CHECK_LE(check_solve("1e-6 (I + G)", a, o, 1).st.root_size, 100);
 }
 
 // N = 800: the smallest eigenvalues of the fill Grams are noise of both signs.  With lambda in place of |lambda|:

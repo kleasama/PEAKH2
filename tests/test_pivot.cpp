@@ -117,6 +117,20 @@ TEST(limit_is_relative_to_the_largest_singular_value) {
   CHECK_LE(defect(a, s, p), 1e-12);
 }
 
+// All singular values of A_RR are far below the block: the limit is relative to the block too, so 40 of 95 directions
+// move, not all.
+TEST(limit_is_relative_to_the_block) {
+  const double guard = 1e-5, mean = std::sqrt(5.0 / 100);
+  const Split u = split(last(100, 5));
+  std::vector<double> d(100, 1.0);
+  std::fill_n(d.begin(), 40, 0.5 * guard * mean);
+  std::fill_n(d.begin() + 40, 55, 10 * guard * mean);
+  Mat a = diagonal(d);
+  const Pivot p = eliminate_box(a, u, u, 1e-9, guard);
+  CHECK(p.guarded && p.us.cols() == 5 + 40);
+  CHECK_LE(std::abs(p.ratio / (10 * guard) - 1), 1e-8);
+}
+
 TEST(box_far_below_the_matrix_scale_keeps_all_directions) {
   const int n = 12;
   const Mat a = regular(n);

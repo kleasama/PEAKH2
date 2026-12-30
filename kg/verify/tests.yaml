@@ -140,7 +140,9 @@
   doc: [tab:tests, eq:maxscaling, sec:accuracy]
   src: [tests/test_h2.cpp#scale_makes_each_row_and_column_about_1, tests/test_h2.cpp#product_on_a_graded_mesh,
         tests/test_rss.cpp#small_elements_of_a_graded_mesh, tests/test_rss.cpp#tiny_diagonal_entry,
-        tests/test_rss.cpp#tiny_diagonal_blocks]
+        tests/test_h2.cpp#scale_sees_all_entries_of_the_near_blocks,
+        tests/test_rss.cpp#tiny_diagonal_blocks, tests/test_rss.cpp#all_diagonal_blocks_are_tiny,
+        tests/test_rss.cpp#small_matrix_without_scaling]
   uses: [test.harness, test.reference]
 - id: test.id
   is: "test of the ID: columns against an independent rule; first sample of any size; each column kind"

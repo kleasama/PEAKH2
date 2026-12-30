@@ -270,6 +270,30 @@ TEST(scale_makes_each_row_and_column_about_1) {
   CHECK(c.d[at] > 0 && c.d[at] == *std::min_element(c.d.begin(), c.d.end()));
 }
 
+// Diagonal blocks of 0: for some rows 1 row of each near block does not show the largest entry, so the leaf must read
+// the blocks in full.  Without this read some entries of D A D are 490.
+TEST(scale_sees_all_entries_of_the_near_blocks) {
+  const auto a = two_fields(700, 0);
+  Context c(*a, options(1e-4, 10, 0.3), MPI_COMM_WORLD);
+  build_h2(c);
+  const Tree& t = c.tree;
+  double lo = 1e300, hi = 0;
+  for (int x = t.first(t.depth); x < t.nodes(); x++) {
+    std::vector<int> near;
+    for (int y : c.lists.near[x])
+      for (int j = t.beg[y]; j < t.end[y]; j++) near.push_back(j);
+    const auto own = range(t.beg[x], t.end[x]);
+    const Mat row = c.entries(own, near), col = c.entries(near, own);
+    for (int i = 0; i < row.rows(); i++) {
+      double e = 0;
+      for (int j = 0; j < row.cols(); j++) e = std::max({e, std::abs(row(i, j)), std::abs(col(j, i))});
+      lo = std::min(lo, e), hi = std::max(hi, e);
+    }
+  }
+  CHECK_LE(hi, 1.1);
+  CHECK_LE(0.9, lo);
+}
+
 // The product error of the smallest cells is relative to their own entries.
 TEST(product_on_a_graded_mesh) {
   const KernelPtr a = graded(6).a;
@@ -650,6 +674,7 @@ TEST(options_are_checked) {
   Options least;  // these limits are legal
   least.guard = 1e-8, least.root_tile = 1;
   Context(*a, least, MPI_COMM_WORLD);
+  CHECK(Options{}.gap == TreeOptions{}.gap && Options{}.nleaf == TreeOptions{}.nleaf);  // test_tree guards the gap
 }
 
 TEST(eta_and_id_factor_have_their_effect) {

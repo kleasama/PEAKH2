@@ -355,6 +355,7 @@ TEST(far_sample_is_in_the_far_field) {
     for (int i = 0; i < t.n; i++) far.insert(far.end(), i);
     for (int r : l.near[s])
       for (int i = t.beg[r]; i < t.end[r]; i++) far.erase(i);
+    CHECK(far_size(t, l, s) == std::int64_t(far.size()));
     for (int count : {1, 10, 40, 300, 1800}) {
       const auto p = far_sample(t, l, spread, s, count);
       const std::set<int> q(p.begin(), p.end());
