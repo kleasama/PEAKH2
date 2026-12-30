@@ -77,6 +77,7 @@ TEST(factor_gives_the_free_memory_back) {
 TEST(same_bits_as_one_process) {
   struct Run {
     Mat x, y;  // solution, H2 product
+    std::int64_t factors;  // bytes on this process
   };
   const int threads = omp_get_max_threads();
   for (const auto& [n, nleaf, split] : {std::tuple(1500, 32, false), {1200, 100, true}}) {
@@ -88,17 +89,20 @@ TEST(same_bits_as_one_process) {
       Solver s(a, o, c);
       s.build();
       const Mat bl = s.scatter(b);
-      Run r{{}, s.gather(s.apply(bl))};
+      Run r{{}, s.gather(s.apply(bl)), 0};
       s.factor();
       r.x = s.gather(s.solve(bl));
+      r.factors = s.context().st.b_factor;
       const auto& active = s.rss().active();
       CHECK((*std::max_element(active.begin(), active.end()) > 64) == split);
       return r;
     };
-    const Run all = run(MPI_COMM_WORLD);
+    Run all = run(MPI_COMM_WORLD);
     omp_set_num_threads(1);
     const Run one = run(MPI_COMM_SELF);
     omp_set_num_threads(threads);
     CHECK(diff(all.x, one.x) == 0 && diff(all.y, one.y) == 0);
+    MPI_Allreduce(MPI_IN_PLACE, &all.factors, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+    CHECK(all.factors == one.factors);  // each factor is on 1 process
   }
 }
