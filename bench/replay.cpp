@@ -35,14 +35,14 @@ const std::vector<args::Option> kOptions = {
     {"entry", "0", "> 0: time of 1 matrix entry (s), for a kernel that is no case; 0: the measured time"},
 };
 
-// Run with P = 1, t = 1: all that the replay reads.  Sides of a box: 0 rows, 1 columns.
+// Run with P = 1, t = 1: all that the replay reads.
 struct Record {
   Problem problem;
   std::unique_ptr<Kernel> kernel;
   std::unique_ptr<Solver> solver;
   double t_build = 0, t_solve = 0;
   std::vector<int> n, k;                                 // active size and skeleton size of each box in the LU
-  std::array<std::vector<int>, 2> id, rank;              // sizes of the bases after the ID, after the recompression
+  std::array<std::vector<int>, 2> id, rank;              // [side]: sizes of the bases after ID and recompression
   std::vector<std::vector<std::vector<int>>> rounds;     // boxes of each level and colour
   std::vector<int> colour;                               // of each box
   std::vector<std::vector<std::array<int, 3>>> updates;  // {B, X, Y} of each pivot box B
@@ -79,8 +79,8 @@ Record record(const Problem& problem, Options o) {
   const H2& h = r.solver->h2();
   const Context& c = r.context();
   r.n = f.active(), r.k = f.kept();
-  for (const auto& v : h.su) r.id[0].push_back(int(v.size()));
-  for (const auto& v : h.sv) r.id[1].push_back(int(v.size()));
+  for (const auto& v : h.su) r.id[kRow].push_back(int(v.size()));
+  for (const auto& v : h.sv) r.id[kCol].push_back(int(v.size()));
   r.rank = {h.ru, h.rv};
   r.rounds.resize(c.tree.depth + 1);
   r.colour.resize(c.tree.nodes());
@@ -94,7 +94,8 @@ Record record(const Problem& problem, Options o) {
   return r;
 }
 
-// Replay of 1 pair P x t.  The functions have the names, tasks and items of the solver.
+// Replay of 1 pair P x t with the tasks and items of the solver.  A step of the build or the LU has the name of the
+// solver function; the wave before or after it is in the same function.
 class Replay {
  public:
   Replay(const Record& r, int procs, const Machine& m)
@@ -107,26 +108,26 @@ class Replay {
  private:
   // f(x) for the boxes of a level.
   template <class F>
-  void boxes(int l, const F& f) const {
+  void for_boxes(int l, const F& f) const {
     for (int x = t_.first(l); x < 2 * t_.first(l); x++) f(x);
   }
   // f(x, y, owner) for the coupling blocks of a level.
   template <class F>
-  void couplings(int l, const F& f) const {
-    boxes(l, [&](int x) { for (int y : ls_.far[x]) f(x, y, o_.own(x, y)); });
+  void for_couplings(int l, const F& f) const {
+    for_boxes(l, [&](int x) { for (int y : ls_.far[x]) f(x, y, o_.own(x, y)); });
   }
-  // f(x, row, owner) for the blocks (b, x) and (x, b) of a pivot box b, as Rss::Slot.
+  // f(x, side, owner) for the blocks (b, x) and (x, b) of a pivot box b, as Slot of rss_factor.cpp.
   template <class F>
-  void slots(const std::vector<int>& partners, int b, const F& f) const {
+  void for_slots(const std::vector<int>& partners, int b, const F& f) const {
     for (int x : partners)
-      if (x != b) f(x, true, o_.own(b, x)), f(x, false, o_.own(x, b));
+      if (x != b) f(x, kRow, o_.own(b, x)), f(x, kCol, o_.own(x, b));
   }
-  using Words = std::function<double(int box, int side)>;
+  using Words = std::function<double(int box, Side side)>;
   void near_blocks(bool diagonal);
   void id_level(int l);
-  void coupling_blocks();
-  void children_to_parents(int l, const Words& words);
-  void to_block_owners(int l, const Words& words);
+  void couplings();
+  void from_children(int l, const Words& words);
+  void add_to_owners(int l, const Words& words);
   void recompress();
 
   // The boxes of 1 colour.  Boxes of a lower colour have their skeleton size.
@@ -137,11 +138,11 @@ class Replay {
   double size(int x, Round q) const { return r_.colour[x] < q.colour ? r_.k[x] : r_.n[x]; }
   double redundant(int b) const { return r_.n[b] - r_.k[b]; }
   bool has_fill(int x, int y) const { return fill_.count(key(Kind::Fill, x, y)) > 0; }
-  void fill_grams(Round q);
+  void form_grams(Round q);
   void extend_and_pivot(Round q);
-  void panels(Round q);
-  void updates(Round q);
-  void assemble_parent(int l);
+  void form_panels(Round q);
+  void schur_update(Round q);
+  void assemble_parents(int l);
   void root();
 
   void segments(int l, bool forward);
@@ -163,14 +164,14 @@ Result Replay::build() {
   near_blocks(true);
   for (int step = 0; r_.context().opt.equilibrate && step < 6; step++) clock_.reduce(sizeof(double) * double(t_.n));
   for (int l = t_.depth; l >= ls_.top; l--) id_level(l);
-  coupling_blocks();
+  couplings();
   recompress();
   near_blocks(false);
   return clock_.result();
 }
 
 void Replay::near_blocks(bool diagonal) {
-  boxes(t_.depth, [&](int x) {
+  for_boxes(t_.depth, [&](int x) {
     for (int y : ls_.near[x])
       if ((x == y) == diagonal) clock_.work(o_.own(x, y), kBlock, double(t_.size(x)) * t_.size(y));
   });
@@ -180,33 +181,34 @@ void Replay::near_blocks(bool diagonal) {
 // Skeletons of the children to the group, samples in tiles of 64 columns to the home, ID at home.  (alg:id)
 void Replay::id_level(int l) {
   if (l < t_.depth)
-    boxes(l, [&](int x) {
+    for_boxes(l, [&](int x) {
       const auto [a, b] = o_.group(x);
       for (int p = a; p <= b; p++)
         for (int ch : {2 * x, 2 * x + 1})
-          for (int s : {0, 1}) clock_.send(key(s ? Kind::SkelV : Kind::SkelU, ch), o_.home(ch), p, r_.id[s][ch]);
+          for (Side s : {kRow, kCol})
+            clock_.send(key(s == kRow ? Kind::SkelU : Kind::SkelV, ch), o_.home(ch), p, r_.id[s][ch]);
     });
   clock_.deliver();
-  const auto candidates = [&](int x, int s) {
+  const auto candidates = [&](int x, Side s) {
     return double(l == t_.depth ? t_.size(x) : r_.id[s][2 * x] + r_.id[s][2 * x + 1]);
   };
   const auto columns = [&](double n) { return r_.columns * std::max(2 * n, n + 64); };
-  boxes(l, [&](int x) {
+  for_boxes(l, [&](int x) {
     const auto [a, b] = o_.group(x);
-    for (int s : {0, 1}) {
+    for (Side s : {kRow, kCol}) {
       const double n = candidates(x, s), m = columns(n);
       for (int i = 0; i * 64 < m; i++) {
         const int p = a + i % (b - a + 1);
         const double entries = n * std::min(64.0, m - i * 64);
         clock_.work(p, kSample, entries);
-        clock_.send(key(s ? Kind::WorkV : Kind::WorkU, x, i), p, o_.home(x), entries);
+        clock_.send(key(s == kRow ? Kind::WorkU : Kind::WorkV, x, i), p, o_.home(x), entries);
       }
     }
   });
   clock_.run();
   clock_.deliver();
-  boxes(l, [&](int x) {
-    for (int s : {0, 1}) {
+  for_boxes(l, [&](int x) {
+    for (Side s : {kRow, kCol}) {
       const double n = candidates(x, s);
       clock_.work(o_.home(x), kId, n * columns(n) * r_.id[s][x]);
     }
@@ -215,77 +217,77 @@ void Replay::id_level(int l) {
   clock_.reduce(sizeof(int) * 2.0 * t_.count(l));
 }
 
-void Replay::coupling_blocks() {
+void Replay::couplings() {
   for (int l = ls_.top; l <= t_.depth; l++)
-    couplings(l, [&](int x, int y, int own) {
-      clock_.send(key(Kind::SkelU, x), o_.home(x), own, r_.id[0][x]);
-      clock_.send(key(Kind::SkelV, y), o_.home(y), own, r_.id[1][y]);
-      clock_.work(own, kBlock, double(r_.id[0][x]) * r_.id[1][y]);
+    for_couplings(l, [&](int x, int y, int own) {
+      clock_.send(key(Kind::SkelU, x), o_.home(x), own, r_.id[kRow][x]);
+      clock_.send(key(Kind::SkelV, y), o_.home(y), own, r_.id[kCol][y]);
+      clock_.work(own, kBlock, double(r_.id[kRow][x]) * r_.id[kCol][y]);
     });
   clock_.deliver();
   clock_.run();
 }
 
 // Matrices of the children to the homes of the boxes of a level.
-void Replay::children_to_parents(int l, const Words& words) {
+void Replay::from_children(int l, const Words& words) {
   if (l == t_.depth) return;
-  boxes(l, [&](int x) {
+  for_boxes(l, [&](int x) {
     for (int ch : {2 * x, 2 * x + 1})
-      for (int s : {0, 1}) clock_.send(key(Kind::Aux, ch, s), o_.home(ch), o_.home(x), words(ch, s));
+      for (Side s : {kRow, kCol}) clock_.send(key(Kind::Aux, ch, s), o_.home(ch), o_.home(x), words(ch, s));
   });
   clock_.deliver();
 }
 // Matrices of the boxes of a level for the owners of their coupling blocks.
-void Replay::to_block_owners(int l, const Words& words) {
-  couplings(l, [&](int x, int y, int own) {
-    clock_.send(key(Kind::Aux, x, 0), o_.home(x), own, words(x, 0));
-    clock_.send(key(Kind::Aux, y, 1), o_.home(y), own, words(y, 1));
+void Replay::add_to_owners(int l, const Words& words) {
+  for_couplings(l, [&](int x, int y, int own) {
+    clock_.send(key(Kind::Aux, x, kRow), o_.home(x), own, words(x, kRow));
+    clock_.send(key(Kind::Aux, y, kCol), o_.home(y), own, words(y, kCol));
   });
 }
 
 // Grams up, weights down, new bases up, new couplings.  (alg:recompress, tab:buildmessages)
 void Replay::recompress() {
-  const auto id = [&](int x, int s) { return double(r_.id[s][x]); };
-  const auto full = [&](int x, int s) { return id(x, s) * id(x, s); };
-  const auto packed = [&](int x, int s) { return id(x, s) * (id(x, s) + 1) / 2; };
-  const auto change = [&](int x, int s) { return r_.rank[s][x] * id(x, s); };
-  for (int l = t_.depth; l >= ls_.top; l--) children_to_parents(l, full);
+  const auto id = [&](int x, Side s) { return double(r_.id[s][x]); };
+  const auto full = [&](int x, Side s) { return id(x, s) * id(x, s); };
+  const auto packed = [&](int x, Side s) { return id(x, s) * (id(x, s) + 1) / 2; };
+  const auto change = [&](int x, Side s) { return r_.rank[s][x] * id(x, s); };
+  for (int l = t_.depth; l >= ls_.top; l--) from_children(l, full);
   for (int l = ls_.top; l <= t_.depth; l++) {
-    to_block_owners(l, packed);
+    add_to_owners(l, packed);
     clock_.deliver();
-    couplings(l, [&](int x, int y, int own) {
-      clock_.work(own, kRecomp, 8 * id(x, 0) * id(y, 1) * (id(x, 0) + id(y, 1)));
-      clock_.send(key(Kind::WorkU, x, y), own, o_.home(x), packed(x, 0));
-      clock_.send(key(Kind::WorkV, x, y), own, o_.home(y), packed(y, 1));
+    for_couplings(l, [&](int x, int y, int own) {
+      clock_.work(own, kRecomp, 8 * id(x, kRow) * id(y, kCol) * (id(x, kRow) + id(y, kCol)));
+      clock_.send(key(Kind::WorkU, x, y), own, o_.home(x), packed(x, kRow));
+      clock_.send(key(Kind::WorkV, x, y), own, o_.home(y), packed(y, kCol));
     });
     clock_.run();
     clock_.deliver();
     if (l == ls_.top) continue;
-    boxes(l, [&](int x) {
-      for (int s : {0, 1}) clock_.send(key(Kind::Aux, x, s), o_.home(x / 2), o_.home(x), full(x, s));
+    for_boxes(l, [&](int x) {
+      for (Side s : {kRow, kCol}) clock_.send(key(Kind::Aux, x, s), o_.home(x / 2), o_.home(x), full(x, s));
     });
     clock_.deliver();
   }
   for (int l = t_.depth; l >= ls_.top; l--) {
-    children_to_parents(l, change);
-    boxes(l, [&](int x) {  // QR, eigenvalues, products
-      for (int s : {0, 1}) clock_.work(o_.home(x), kRecomp, 100 * std::pow(id(x, s), 3));
+    from_children(l, change);
+    for_boxes(l, [&](int x) {  // QR, eigenvalues, products
+      for (Side s : {kRow, kCol}) clock_.work(o_.home(x), kRecomp, 100 * std::pow(id(x, s), 3));
     });
     clock_.run();
   }
-  for (int l = ls_.top; l <= t_.depth; l++) to_block_owners(l, change);
+  for (int l = ls_.top; l <= t_.depth; l++) add_to_owners(l, change);
   clock_.deliver();
 }
 
 // (alg:rss, fig:round, tab:messages)
 Result Replay::factor() {
   for (int l = t_.depth; l >= ls_.top; l--) {
-    if (l < t_.depth) assemble_parent(l);
+    if (l < t_.depth) assemble_parents(l);
     for (Round q{l, 0}; q.colour < int(r_.rounds[l].size()); q.colour++) {
-      fill_grams(q);
+      form_grams(q);
       extend_and_pivot(q);
-      panels(q);
-      updates(q);
+      form_panels(q);
+      schur_update(q);
     }
     clock_.reduce(sizeof(int) * double(t_.nodes()));
   }
@@ -294,13 +296,14 @@ Result Replay::factor() {
 }
 
 // K0, W1.  The solver sends a Gram below tau / 20 as an empty block; the record does not have its norm.
-void Replay::fill_grams(Round q) {
+void Replay::form_grams(Round q) {
   for (int b : pivots(q))
-    slots(ls_.ring[b], b, [&](int x, bool row, int own) {
+    for_slots(ls_.ring[b], b, [&](int x, Side side, int own) {
       const double n = r_.n[b];
-      const bool full = row ? has_fill(b, x) : has_fill(x, b);
+      const bool full = side == kRow ? has_fill(b, x) : has_fill(x, b);
       if (full) clock_.product(own, 8 * n * n * size(x, q));
-      clock_.send(row ? key(Kind::GramR, b, x) : key(Kind::GramC, x, b), own, o_.home(b), full ? n * (n + 1) / 2 : 0);
+      const auto k = side == kRow ? key(Kind::GramR, b, x) : key(Kind::GramC, x, b);
+      clock_.send(k, own, o_.home(b), full ? n * (n + 1) / 2 : 0);
     });
   clock_.run();
   clock_.deliver();
@@ -316,37 +319,37 @@ void Replay::extend_and_pivot(Round q) {
 }
 
 // W2, K2
-void Replay::panels(Round q) {
+void Replay::form_panels(Round q) {
   for (int b : pivots(q)) {
     const double n = r_.n[b], k = r_.k[b], r = redundant(b);
-    const auto basis = [&](int, bool row, int own) {
-      clock_.send(key(row ? Kind::Us : Kind::Vs, b), o_.home(b), own, n * k);
+    const auto basis = [&](int, Side side, int own) {
+      clock_.send(key(side == kRow ? Kind::Us : Kind::Vs, b), o_.home(b), own, n * k);
     };
-    slots(ls_.ring[b], b, basis);
-    slots(ls_.near[b], b, basis);
-    slots(ls_.near[b], b, [&](int, bool row, int own) {
-      clock_.send(key(row ? Kind::Tr : Kind::Tc, b), o_.home(b), own, n * r);
-      clock_.send(key(row ? Kind::Gs : Kind::Hs, b), o_.home(b), own, k * r);
+    for_slots(ls_.ring[b], b, basis);
+    for_slots(ls_.near[b], b, basis);
+    for_slots(ls_.near[b], b, [&](int, Side side, int own) {
+      clock_.send(key(side == kRow ? Kind::Tr : Kind::Tc, b), o_.home(b), own, n * r);
+      clock_.send(key(side == kRow ? Kind::Gs : Kind::Hs, b), o_.home(b), own, k * r);
     });
   }
   clock_.deliver();
   for (int b : pivots(q)) {
     const double n = r_.n[b], k = r_.k[b], r = redundant(b);
-    slots(ls_.near[b], b, [&](int x, bool, int own) { clock_.product(own, 8 * size(x, q) * (n * n + k * r)); });
-    slots(ls_.ring[b], b, [&](int x, bool row, int own) {
-      if (row ? has_fill(b, x) : has_fill(x, b)) clock_.product(own, 8 * n * k * size(x, q));
+    for_slots(ls_.near[b], b, [&](int x, Side, int own) { clock_.product(own, 8 * size(x, q) * (n * n + k * r)); });
+    for_slots(ls_.ring[b], b, [&](int x, Side side, int own) {
+      if (side == kRow ? has_fill(b, x) : has_fill(x, b)) clock_.product(own, 8 * n * k * size(x, q));
     });
   }
   clock_.run();
 }
 
 // W3, K3
-void Replay::updates(Round q) {
+void Replay::schur_update(Round q) {
   for (int b : pivots(q))
-    slots(ls_.near[b], b, [&](int x, bool row, int own) {
-      const auto panel = row ? key(Kind::H, b, x) : key(Kind::G, x, b);
+    for_slots(ls_.near[b], b, [&](int x, Side side, int own) {
+      const auto panel = side == kRow ? key(Kind::H, b, x) : key(Kind::G, x, b);
       for (int z : ls_.near[b])
-        if (z != b) clock_.send(panel, own, row ? o_.own(z, x) : o_.own(x, z), redundant(b) * size(x, q));
+        if (z != b) clock_.send(panel, own, side == kRow ? o_.own(z, x) : o_.own(x, z), redundant(b) * size(x, q));
     });
   clock_.deliver();
   for (int b : pivots(q))
@@ -358,12 +361,12 @@ void Replay::updates(Round q) {
 }
 
 // Near and fill blocks of level l, each from its 4 child blocks.  (eq:parentnear, eq:parentfill)
-void Replay::assemble_parent(int l) {
+void Replay::assemble_parents(int l) {
   std::unordered_set<std::uint64_t> fill;
   const auto exists = [&](int a, int b) {
-    return ls_.is_near(a, b) || has_fill(a, b) || std::binary_search(ls_.far[a].begin(), ls_.far[a].end(), b);
+    return ls_.is_near(a, b) || ls_.is_far(a, b) || has_fill(a, b);
   };
-  boxes(l, [&](int x) {
+  for_boxes(l, [&](int x) {
     for (const auto* list : {&ls_.near[x], &ls_.ring[x]})
       for (int y : *list) {
         bool any = false;
@@ -386,9 +389,9 @@ void Replay::assemble_parent(int l) {
 void Replay::root() {
   const int l = std::min(ls_.top, t_.depth), n = r_.context().st.root_size, tile = r_.context().opt.root_tile;
   int begin = 0;
-  boxes(l, [&](int y) {
+  for_boxes(l, [&](int y) {
     for (int q = begin / tile; q * tile < begin + r_.k[y]; q++)
-      boxes(l, [&](int x) {
+      for_boxes(l, [&](int x) {
         if (r_.k[x] > 0) clock_.send(key(Kind::Aux, x, y), o_.own(x, y), q % procs_, double(r_.k[x]) * r_.k[y]);
       });
     begin += r_.k[y];
@@ -421,7 +424,7 @@ Result Replay::solve() {
 
 // Segments of the vector from the children to the boxes of level l (forward) or back.
 void Replay::segments(int l, bool forward) {
-  boxes(l, [&](int x) {
+  for_boxes(l, [&](int x) {
     for (int ch : {2 * x, 2 * x + 1})
       clock_.send(key(Kind::Vec, ch), o_.home(forward ? ch : x), o_.home(forward ? x : ch), r_.k[ch]);
   });
@@ -437,7 +440,9 @@ void Replay::solve_round(Round q, bool forward) {
   };
   const auto panels = [&](const auto& f) {  // f(b, y, owner)
     for (int b : pivots(q))
-      slots(ls_.near[b], b, [&](int y, bool row, int own) { if (row != forward) f(b, y, own); });
+      for_slots(ls_.near[b], b, [&](int y, Side side, int own) {
+        if (side == (forward ? kCol : kRow)) f(b, y, own);
+      });
   };
   if (forward) pivot_blocks();
   panels([&](int b, int y, int own) {
