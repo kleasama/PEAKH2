@@ -1493,7 +1493,7 @@ root & $S\times S$ block & $k_X\times k_Y$ & $\own(X,Y)$ & tile owners\\
 \end{itemize}
 
 \paragraph{Slots.}
-A slot is a triple (pivot box $B$, partner box, side). \code{Elimination::make_round} makes 1 array of slots for all rings and 1 for all neighbours of the colour; for each box first the row side, then the column side. Each compute step is 1 \code{pfor} over an array. A result that is used in the round only has the index of its slot, not a map entry.
+A slot is a triple (pivot box $B$, partner box, side). \code{Elimination::open_round} makes 1 array of slots for all rings and 1 for all neighbours of the colour; for each box first the row side, then the column side. Each compute step is 1 \code{pfor} over an array. A result that is used in the round only has the index of its slot, not a map entry.
 \paragraph{Open level.}
 \code{Elimination::open_level} inserts the map entries of all $G_{XY}$, $H_{XY}$ and $\Phi_{XY}$ of this process at the start of a level; the matrices are empty. After that no loop changes a map. So the threads look up blocks without locks.
 \paragraph{Messages of the build.}

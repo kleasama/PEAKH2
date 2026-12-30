@@ -8,8 +8,8 @@
 - id: par.writer
   is: in each compute step a block has at most 1 writer task, at its owner; no locks
   doc: [prop:writer]
-  src: [src/rss_factor.cpp#Elimination::extend_and_pivot, src/rss_factor.cpp#Elimination::panels,
-        src/rss_factor.cpp#Elimination::updates]
+  src: [src/rss_factor.cpp#Elimination::extend_and_pivot, src/rss_factor.cpp#Elimination::form_panels,
+        src/rss_factor.cpp#Elimination::update_row]
   uses: [par.owner, tree.colour]
   tests: [test.bits]
 - id: par.cut
@@ -58,8 +58,8 @@
 - id: par.wires
   is: "colour round: packed Grams, records, panels, never a product G H; level and root: skeleton blocks"
   doc: [tab:messages, tab:buildmessages]
-  src: [src/rss_factor.cpp#Elimination::fill_grams, src/rss_factor.cpp#Elimination::panels,
-        src/rss_factor.cpp#Elimination::send_panels, src/rss_factor.cpp#Elimination::assemble_parent,
+  src: [src/rss_factor.cpp#Elimination::send_grams, src/rss_factor.cpp#Elimination::send_records,
+        src/rss_factor.cpp#Elimination::send_panels, src/rss_factor.cpp#Elimination::send_child_blocks,
         src/rss_factor.cpp#Elimination::assemble_root]
   uses: [par.exchange, dense.pack, rss.generators]
 - id: par.round
