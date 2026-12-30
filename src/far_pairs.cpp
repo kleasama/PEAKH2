@@ -115,7 +115,7 @@ void far_block(const Triangle& t, const Triangles& s, double k, double alpha, in
   const bool mfie = alpha != 1;  // else the sums of h stay 0
   const Vec d = vec(t.c) - vec(s.c), n = vec(t.n), sp[3] = {vec(s.p[0]), vec(s.p[1]), vec(s.p[2])};
   Vec y[kMaxPoints];
-  Lanes ri[kMaxPoints], ph[kMaxPoints], gr[kMaxPoints], gi[kMaxPoints];  // 1 / R, k R, w g
+  Lanes ri[kMaxPoints], ph[kMaxPoints], sn[kMaxPoints], cs[kMaxPoints];  // 1 / R, k R
   for (int j = 0; j < points; j++) y[j] = ru[j][0] * sp[0] + ru[j][1] * sp[1] + ru[j][2] * sp[2];
   // Moments over both triangles of g and of h = (ikR - 1) g / R^2, grad g = h (x - y); [0]: real, [1]: imaginary part.
   const Lanes o(0.0);
@@ -132,16 +132,12 @@ void far_block(const Triangle& t, const Triangles& s, double k, double alpha, in
       const Lanes r2 = dot(e, e);
       ri[j] = 1.0 / sqrt(r2), ph[j] = k * (r2 * ri[j]);
     }
+    for (int j = 0; j < points; j++) sincos(ph[j], sn[j], cs[j]);
     for (int j = 0; j < points; j++) {
-      Lanes sn, cs;
-      sincos(ph[j], sn, cs);
-      const Lanes w = ru[j][3] * ri[j];
-      gr[j] = w * cs, gi[j] = w * sn;
-    }
-    for (int j = 0; j < points; j++)
-      g[0] += gr[j], g[1] += gi[j], add(gy[0], gr[j], y[j]), add(gy[1], gi[j], y[j]);
-    for (int j = 0; mfie && j < points; j++) {
-      const Lanes v = ri[j] * ri[j], hr = -v * (gr[j] + ph[j] * gi[j]), hi = v * (ph[j] * gr[j] - gi[j]);
+      const Lanes w = ru[j][3] * ri[j], gr = w * cs[j], gi = w * sn[j];
+      g[0] += gr, g[1] += gi, add(gy[0], gr, y[j]), add(gy[1], gi, y[j]);
+      if (!mfie) continue;
+      const Lanes v = ri[j] * ri[j], hr = -v * (gr + ph[j] * gi), hi = v * (ph[j] * gr - gi);
       h[0] += hr, h[1] += hi, add(hy[0], hr, y[j]), add(hy[1], hi, y[j]);
     }
     const Lanes w(ru[i][3]);
