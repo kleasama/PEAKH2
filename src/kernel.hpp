@@ -69,13 +69,15 @@ class RwgKernel final : public Kernel {
 
  private:
   using Pair = std::array<cplx, 9>;  // [a + 3 b]: local functions a, b of a test and a source triangle
+  using Moments = std::vector<std::array<cplx, 3>>;
   struct Memory;
   std::array<std::array<double, 3>, 3> corners(int t) const;
   bool common_vertex(int t, int s) const;
   Pair pair(int t, int s) const;  // 1 PEAKMOM call
   Pair near_pair(int t, int s, const Memory* memory) const;
   void fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const;
-  std::vector<cplx> moments(const std::array<double, 3>& u, const std::array<double, 3>& d, bool rot) const;
+  Moments moments(const std::array<double, 3>& d) const;  // 1 PEAKMOM call for each triangle
+  cplx tested(int i, const Moments& mom, const std::array<double, 3>& u, bool rot) const;
   Mesh m_;
   cplx k_;
   double alpha_;

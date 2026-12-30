@@ -30,6 +30,15 @@ double length(const V3& a) { return std::hypot(a[0], a[1], a[2]); }
 void check(int st) {
   if (st != PEAKMOM_OK) throw std::runtime_error("peakmom: status " + std::to_string(st));
 }
+// f(0) to f(n - 1) on all threads, 256 in each task: 1 call of f needs only about 1 us.
+template <class F>
+void short_tasks(int n, const F& f) {
+  constexpr int kTask = 256;
+  pfor((n + kTask - 1) / kTask, [&](std::int64_t task) {
+    const int first = int(task) * kTask;
+    for (int i = first; i < std::min(n, first + kTask); i++) f(i);
+  });
+}
 struct Use {  // of a triangle by a DoF: position in the DoF list, local function, sign
   int pos, loc;
   double sign;
@@ -192,41 +201,53 @@ void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols,
   }
 }
 
-// int_S f_n . u exp(i k d.r) dS, or with n x f_n in place of f_n (rot).
-std::vector<cplx> RwgKernel::moments(const V3& u, const V3& d, bool rot) const {
-  std::vector<cplx> out(size());
-  for (int i = 0; i < size(); i++)
-    for (int side : {0, 1}) {
-      const int a = half_[i][side] % 3;
-      const auto v = corners(half_[i][side] / 3);
-      const V3 n = cross(v[1] - v[0], v[2] - v[0]);
-      const double a2 = length(n), len = length(v[(a + 1) % 3] - v[(a + 2) % 3]);
-      cplx mom[3];
-      check(peakmom_eval_pw_moments(v[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, mom));
-      for (int j = 0; j < 3; j++) {
-        V3 f = v[j] - v[a];
-        for (double& x : f) x *= len / a2;
-        if (rot) {
-          f = cross(n, f);
-          for (double& x : f) x /= a2;
-        }
-        out[i] += (side ? -1.0 : 1.0) * dot(f, u) * mom[j];
+// [t][j] = int_t b_j exp(i k d.r) dS, b_j: barycentric coordinate of the vertex j.
+RwgKernel::Moments RwgKernel::moments(const V3& d) const {
+  Moments mom(m_.t.size() / 3);
+  short_tasks(int(mom.size()), [&](int t) {
+    check(peakmom_eval_pw_moments(corners(t)[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, mom[t].data()));
+  });
+  return mom;
+}
+
+// int_S f_i . u exp(i k d.r) dS with the moments for d, or with n x f_i in place of f_i (rot).
+cplx RwgKernel::tested(int i, const Moments& mom, const V3& u, bool rot) const {
+  cplx sum = 0;
+  for (int side : {0, 1}) {
+    const int t = half_[i][side] / 3, a = half_[i][side] % 3;
+    const auto v = corners(t);
+    const V3 n = cross(v[1] - v[0], v[2] - v[0]);
+    const double a2 = length(n), len = length(v[(a + 1) % 3] - v[(a + 2) % 3]);
+    for (int j = 0; j < 3; j++) {
+      V3 f = v[j] - v[a];
+      for (double& x : f) x *= len / a2;
+      if (rot) {
+        f = cross(n, f);
+        for (double& x : f) x /= a2;
       }
+      sum += (side ? -1.0 : 1.0) * dot(f, u) * mom[t][j];
     }
-  return out;
+  }
+  return sum;
 }
 
 Mat RwgKernel::plane_wave(const V3& pol, const V3& dir) const {
   // EFIE: <f, E> / zeta.  MFIE: <f, n x H> = -<n x f, zeta H> / zeta, zeta H = dir x E.  (eq:planewave)
   constexpr double zeta = 376.730313668;
-  const auto e = moments(pol, dir, false), m = moments(cross(dir, pol), dir, true);
+  const Moments mom = moments(dir);
+  const V3 zeta_h = cross(dir, pol);
   Mat b(size(), 1);
-  for (int i = 0; i < size(); i++) b(i, 0) = (alpha_ * e[i] - (1 - alpha_) * m[i]) / zeta;
+  short_tasks(size(), [&](int i) {
+    const cplx e = tested(i, mom, pol, false), m = tested(i, mom, zeta_h, true);
+    b(i, 0) = (alpha_ * e - (1 - alpha_) * m) / zeta;
+  });
   return b;
 }
 
 cplx RwgKernel::far_moment(const Mat& x, const V3& pol, const V3& dir) const {
-  const auto f = moments(pol, {-dir[0], -dir[1], -dir[2]}, false);
+  const Moments mom = moments({-dir[0], -dir[1], -dir[2]});
+  std::vector<cplx> f(size());
+  short_tasks(size(), [&](int i) { f[i] = tested(i, mom, pol, false); });
   cplx s = 0;
   for (int i = 0; i < size(); i++) s += x(i, 0) * f[i];
   return s;
