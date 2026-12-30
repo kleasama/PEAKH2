@@ -44,7 +44,7 @@ double lu_error(const Kernel& a, double eps, double tau) {
   Solver s(a, options(eps));
   s.build();
   const Mat h = s.gather(s.apply(s.scatter(Mat::identity(a.size())))), b = rhs(a.size(), 1);
-  s.context().opt.eps = tau;
+  const_cast<Context&>(s.context()).opt.eps = tau;
   s.factor();
   return rel_diff(s.gather(s.solve(s.scatter(b))), dense_solve(h, b));
 }

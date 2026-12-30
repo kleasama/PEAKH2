@@ -68,14 +68,22 @@ void Solver::factor() {
   mem::release();  // once: a call at each level costs 10 % of the LU time
   c_.st.b_peak = mem::peak();
 }
-Local Solver::solve(const Local& b) const {
+const H2& Solver::h2() const {
+  if (!blocks_ && !f_) throw std::logic_error("Solver: build() first");
+  return h_;
+}
+const Rss& Solver::rss() const {
   if (!f_) throw std::logic_error("Solver: factor() first");
+  return *f_;
+}
+Local Solver::solve(const Local& b) const {
+  const Rss& lu = rss();
   check(b.m, rows());
   Local x;
   guarded(c_.comm, [&] {
     x = b;
     scale(x.m);
-    f_->solve(x.m);
+    lu.solve(x.m);
     scale(x.m);
   });
   return x;
@@ -151,7 +159,7 @@ double Solver::sampled_residual(const Local& x, const Local& b, int count) const
   return worst;
 }
 double Solver::condition_estimate() const {
-  if (!f_) throw std::logic_error("Solver: factor() first");
+  const Rss& lu = rss();
   double growth = 0;
   guarded(c_.comm, [&] {
     Mat v(rows(), 1);
@@ -165,7 +173,7 @@ double Solver::condition_estimate() const {
     for (int step = 0; step < 3; step++) {
       const double size = norm();
       for (int i = 0; i < v.rows(); i++) v(i, 0) /= size;
-      f_->solve(v);
+      lu.solve(v);
       growth = larger(growth, norm());
     }
   });

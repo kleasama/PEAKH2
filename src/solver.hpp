@@ -38,9 +38,10 @@ class Solver {
   // no digit of x is safe if the product is 1 or more.  Up to 10 x too low if the rows and the columns need different
   // scales.  The last digits depend on P.  (eq:scale, eq:normD)
   double condition_estimate() const;
-  Context& context() { return c_; }
-  const H2& h2() const { return h_; }
-  const Rss& rss() const { return *f_; }
+  // The data of this process, to read.
+  const Context& context() const { return c_; }
+  const H2& h2() const;    // after build()
+  const Rss& rss() const;  // after factor()
 
  private:
   // Throws on all processes if 1 of them has a wrong row number or a value that is not finite, or if the column

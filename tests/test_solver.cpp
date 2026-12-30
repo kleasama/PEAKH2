@@ -193,6 +193,7 @@ TEST(solver_has_1_place) {
   CHECK(!std::is_copy_constructible_v<Context> && !std::is_move_constructible_v<Context>);
   CHECK(!(std::is_constructible_v<Solver, PointKernel, Options>));
   CHECK((std::is_constructible_v<Solver, const PointKernel&, Options>));
+  CHECK((std::is_same_v<decltype(std::declval<Solver&>().context()), const Context&>));  // options: checked 1 time
 }
 
 // A full vector has another order: it is no local part, also on 1 process.
@@ -338,9 +339,11 @@ TEST(calls_in_a_wrong_order_and_a_singular_matrix) {
   const auto a = body(100);
   Solver s(*a, options(1e-4, 100), MPI_COMM_SELF);
   CHECK_THROWS(s.factor(), std::logic_error);  // before build
+  CHECK_THROWS(s.h2(), std::logic_error);
   s.build();
   CHECK_THROWS(s.solve({rhs(100, 1)}), std::logic_error);  // before factor
   CHECK_THROWS(s.condition_estimate(), std::logic_error);
+  CHECK_THROWS(s.rss(), std::logic_error);
   // The LU reports a singular matrix on each process.
   const Short zero(a, -1);
   Solver z(zero, options(1e-4, 100));
@@ -509,6 +512,7 @@ TEST(build_that_fails_after_a_good_one) {
   CHECK_THROWS(s.build(), int);
   CHECK_THROWS(s.factor(), std::logic_error);
   CHECK_THROWS(s.apply({rhs(n2, 1)}), std::logic_error);
+  CHECK_THROWS(s.h2(), std::logic_error);
   a.bad = false;
   s.build();
   s.factor();
