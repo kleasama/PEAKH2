@@ -140,20 +140,26 @@ BlockMap parent_terms(Context& c, const H2& h, const Sides& weight, int level) {
   ex.run(term, term, c.st.c_build);
   return term;
 }
-// Weights Z, top-down: terms in ascending order of the partner, then the parent term.  Frees the Grams.  (eq:weight)
+// Terms of all coupling blocks of side s of box x, in ascending order of the partner.
+Mat far_weight(const Context& c, const H2& h, const Sides& gram, const BlockMap& got, const BlockMap& remote, int x,
+               Side s) {
+  const int k = h.rank(s)[x];
+  Mat z(k, k);
+  for (int y : c.lists.far[x]) {
+    const int i = s == kRow ? x : y, j = s == kRow ? y : x;  // coupling block C(i, j)
+    if (c.owner.own(i, j) == c.rank) z.add(0, 0, weight_term(c, h, gram, got, i, j, s));
+    else z.add(0, 0, at(remote, key(s == kRow ? Kind::WorkU : Kind::WorkV, i, j)));
+  }
+  return z;
+}
+// Weights Z, top-down: the terms of the coupling blocks, then the parent term.  Frees the Grams.  (eq:weight)
 Sides weights(Context& c, const H2& h, Sides gram) {
   Sides weight = empty_sides(c.tree);
   for (int l = c.lists.top; l <= c.tree.depth; l++) {
     const BlockMap got = grams_at_owners(c, gram, l), remote = remote_terms(c, h, gram, got, l);
     const BlockMap parent = parent_terms(c, h, weight, l);
     for_sides(c, l, [&](int x, Side s) {
-      const int k = h.rank(s)[x];
-      Mat z(k, k);
-      for (int y : c.lists.far[x]) {
-        const int i = s == kRow ? x : y, j = s == kRow ? y : x;  // coupling block C(i, j)
-        if (c.owner.own(i, j) == c.rank) z.add(0, 0, weight_term(c, h, gram, got, i, j, s));
-        else z.add(0, 0, at(remote, key(s == kRow ? Kind::WorkU : Kind::WorkV, i, j)));
-      }
+      Mat z = far_weight(c, h, gram, got, remote, x, s);
       if (l > c.lists.top) z.add(0, 0, at(parent, key(Kind::Aux, x, s)));
       weight[s][x] = std::move(z);
     });
