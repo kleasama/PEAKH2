@@ -229,6 +229,15 @@ inline KernelPtr coincident(int m, int q, double d) {
 }
 #ifdef PEAKH2_WITH_PEAKMOM
 inline KernelPtr cfie_sphere(int q, double k) { return std::make_shared<RwgKernel>(icosphere(q, {1, 1, 1}), k, 0.5); }
+// CFIE on a unit sphere and a sphere of radius 0.05 at a distance of 0.05: boxes of very different size.
+inline KernelPtr cfie_2_spheres(int q, double k) {
+  Mesh m = icosphere(q, {1, 1, 1});
+  const Mesh small = icosphere(q, {0.05, 0.05, 0.05});
+  const int nv = int(m.v.size() / 3);
+  for (std::size_t i = 0; i < small.v.size(); i++) m.v.push_back(small.v[i] + (i % 3 == 2 ? 1.1 : 0));
+  for (int v : small.t) m.t.push_back(nv + v);
+  return std::make_shared<RwgKernel>(m, k, 0.5);
+}
 #endif
 
 inline Options options(double eps, int nleaf = 32, double eta = 2) {
