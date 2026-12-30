@@ -1,4 +1,4 @@
-// Gram recompression of the nested bases.  Side s = 0: rows (U, E), s = 1: columns (V, F).  (sec:recompress)
+// Gram recompression of the nested bases.  (sec:recompress)
 #include <algorithm>
 #include <array>
 
@@ -12,20 +12,14 @@ using Sides = std::array<std::vector<Mat>, 2>;  // [s][x]: 1 matrix for each sid
 
 Sides empty_sides(const Tree& t) { return {std::vector<Mat>(t.nodes()), std::vector<Mat>(t.nodes())}; }
 
-// Parallel loop over the sides of the boxes of a level with home on this process.
-template <class F>
-void for_sides(const Context& c, int level, const F& f) {
-  const auto b = c.homes(level);
-  pfor(2 * std::int64_t(b.size()), [&](std::int64_t i) { f(b[i / 2], int(i % 2)); });
-}
 // Own matrix of side s of box x, or the received one: key (Aux, x, s).
-const Mat& pick(const Context& c, const Sides& own, const BlockMap& got, int x, int s) {
+const Mat& pick(const Context& c, const Sides& own, const BlockMap& got, int x, Side s) {
   return c.mine(x) ? own[s][x] : at(got, key(Kind::Aux, x, s));
 }
 // Transfer matrix E or F of child number b of box x, with the ranks of the ID.
-Mat transfer(const H2& h, int x, int b, int s) {
-  const Mat& stack = (s ? h.v : h.u)[x];
-  const std::vector<int>& rank = s ? h.rv : h.ru;
+Mat transfer(const H2& h, int x, int b, Side s) {
+  const Mat& stack = h.basis(s)[x];
+  const std::vector<int>& rank = h.rank(s);
   return stack.block(b ? rank[2 * x] : 0, 0, rank[2 * x + b], stack.cols());
 }
 // Packed Hermitian blocks to full ones.
@@ -42,7 +36,7 @@ BlockMap from_children(Context& c, const Sides& m, int level) {
   Exchange ex(c.comm);
   for (int x : c.groups(level))
     for (int ch : {2 * x, 2 * x + 1})
-      for (int s : {0, 1}) ex.add(key(Kind::Aux, ch, s), c.owner.home(ch), c.owner.home(x));
+      for (Side s : {kRow, kCol}) ex.add(key(Kind::Aux, ch, s), c.owner.home(ch), c.owner.home(x));
   ex.run([&](std::uint64_t k) -> const Mat& { return m[y_of(k)][x_of(k)]; }, got, c.st.c_build);
   return got;
 }
@@ -52,9 +46,9 @@ void add_to_owners(const Context& c, int level, Exchange& ex) {
   for (int x : c.groups(level))
     for (int y : c.lists.far[x]) {
       // x is a row here and, by list symmetry, a column of (y, x).
-      ex.add(key(Kind::Aux, x, 0), o.home(x), o.own(x, y));
-      ex.add(key(Kind::Aux, x, 1), o.home(x), o.own(y, x));
-      if (o.own(x, y) == c.rank) ex.add(key(Kind::Aux, y, 1), o.home(y), c.rank);
+      ex.add(key(Kind::Aux, x, kRow), o.home(x), o.own(x, y));
+      ex.add(key(Kind::Aux, x, kCol), o.home(x), o.own(y, x));
+      if (o.own(x, y) == c.rank) ex.add(key(Kind::Aux, y, kCol), o.home(y), c.rank);
     }
 }
 
@@ -64,8 +58,8 @@ Sides basis_grams(Context& c, const H2& h) {
   Sides gram = empty_sides(c.tree);
   for (int l = leaf; l >= c.lists.top; l--) {
     const BlockMap got = from_children(c, gram, l);
-    for_sides(c, l, [&](int x, int s) {
-      const Mat& u = (s ? h.v : h.u)[x];
+    for_sides(c, l, [&](int x, Side s) {
+      const Mat& u = h.basis(s)[x];
       Mat g = l == leaf ? mul(u, u, 'C') : Mat(u.cols(), u.cols());
       if (l < leaf)
         for (int b : {0, 1}) {
@@ -84,24 +78,25 @@ BlockMap grams_at_owners(Context& c, const Sides& gram, int level) {
   BlockMap got;
   if (c.procs == 1) return got;
   Sides half = empty_sides(c.tree);
-  for_sides(c, level, [&](int x, int s) { half[s][x] = pack_herm(gram[s][x]); });
+  for_sides(c, level, [&](int x, Side s) { half[s][x] = pack_herm(gram[s][x]); });
   Exchange ex(c.comm);
   add_to_owners(c, level, ex);
   ex.run([&](std::uint64_t k) -> const Mat& { return half[y_of(k)][x_of(k)]; }, got, c.st.c_build);
   unpack(got);
   return got;
 }
-// Term of C(x, y) in eq:weight.  s = 0: C Theta_y C^* for the rows of x.  s = 1: C^* Theta_x C for the columns of y.
-Mat weight_term(const Context& c, const H2& h, const Sides& gram, const BlockMap& got, int x, int y, int s) {
+// Term of C(x, y) in eq:weight: C Theta_y C^* for the rows of x, C^* Theta_x C for the columns of y.
+Mat weight_term(const Context& c, const H2& h, const Sides& gram, const BlockMap& got, int x, int y, Side s) {
   const Mat& m = at(h.coup, key(Kind::Coup, x, y));
-  Mat z = s ? mul(m, mul(pick(c, gram, got, x, 0), m), 'C') : mul(mul(m, pick(c, gram, got, y, 1)), m, 'N', 'C');
+  Mat z = s == kRow ? mul(mul(m, pick(c, gram, got, y, kCol)), m, 'N', 'C')
+                    : mul(m, mul(pick(c, gram, got, x, kRow), m), 'C');
   hermitise(z);
   return z;
 }
 // Message: the terms from other owners at the homes, key (WorkU or WorkV, x, y).
 BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap& got, int level) {
   const Owner& o = c.owner;
-  struct Task { int x, y, s; Mat* out; };
+  struct Task { int x, y; Side s; Mat* out; };
   std::vector<Task> tasks;
   BlockMap out, in;
   Exchange ex(c.comm);
@@ -112,8 +107,8 @@ BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap
       ex.add(u, own, o.home(x));
       ex.add(v, own, o.home(y));
       ex.add(key(Kind::WorkV, y, x), o.own(y, x), o.home(x));
-      if (own == c.rank && !c.mine(x)) tasks.push_back({x, y, 0, &out[u]});
-      if (own == c.rank && !c.mine(y)) tasks.push_back({x, y, 1, &out[v]});
+      if (own == c.rank && !c.mine(x)) tasks.push_back({x, y, kRow, &out[u]});
+      if (own == c.rank && !c.mine(y)) tasks.push_back({x, y, kCol, &out[v]});
     }
   pfor_each(tasks, [&](const Task& task) {
     const auto [x, y, s, m] = task;
@@ -125,14 +120,14 @@ BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap
 }
 // Parent terms E Z E^* of the boxes of a level, key (Aux, x, s): formed at the home of the parent.
 BlockMap parent_terms(Context& c, const H2& h, const Sides& weight, int level) {
-  struct Task { int x, b, s; Mat* out; };
+  struct Task { int x, b; Side s; Mat* out; };
   std::vector<Task> tasks;
   BlockMap term;
   if (level == c.lists.top) return term;
   Exchange ex(c.comm);
   for (int x : c.groups(level - 1))
     for (int b : {0, 1})
-      for (int s : {0, 1}) {
+      for (Side s : {kRow, kCol}) {
         const auto k = key(Kind::Aux, 2 * x + b, s);
         if (c.mine(x)) tasks.push_back({x, b, s, &term[k]});
         ex.add(k, c.owner.home(x), c.owner.home(2 * x + b));
@@ -151,18 +146,18 @@ Sides weights(Context& c, const H2& h, Sides gram) {
   for (int l = c.lists.top; l <= c.tree.depth; l++) {
     const BlockMap got = grams_at_owners(c, gram, l), remote = remote_terms(c, h, gram, got, l);
     const BlockMap parent = parent_terms(c, h, weight, l);
-    for_sides(c, l, [&](int x, int s) {
-      const int k = (s ? h.rv : h.ru)[x];
+    for_sides(c, l, [&](int x, Side s) {
+      const int k = h.rank(s)[x];
       Mat z(k, k);
       for (int y : c.lists.far[x]) {
-        const int i = s ? y : x, j = s ? x : y;  // coupling block C(i, j)
+        const int i = s == kRow ? x : y, j = s == kRow ? y : x;  // coupling block C(i, j)
         if (c.owner.own(i, j) == c.rank) z.add(0, 0, weight_term(c, h, gram, got, i, j, s));
-        else z.add(0, 0, at(remote, key(s ? Kind::WorkV : Kind::WorkU, i, j)));
+        else z.add(0, 0, at(remote, key(s == kRow ? Kind::WorkU : Kind::WorkV, i, j)));
       }
       if (l > c.lists.top) z.add(0, 0, at(parent, key(Kind::Aux, x, s)));
       weight[s][x] = std::move(z);
     });
-    for (int x : c.homes(l)) gram[0][x] = Mat(), gram[1][x] = Mat();
+    for (int x : c.homes(l)) gram[kRow][x] = Mat(), gram[kCol][x] = Mat();
   }
   return weight;
 }
@@ -175,8 +170,8 @@ Sides truncate(Context& c, H2& h, Sides weight) {
   Sides change = empty_sides(c.tree);
   for (int l = c.tree.depth; l >= c.lists.top; l--) {
     const BlockMap got = from_children(c, change, l);
-    for_sides(c, l, [&](int x, int s) {
-      Mat& u = (s ? h.v : h.u)[x];
+    for_sides(c, l, [&](int x, Side s) {
+      Mat& u = h.basis(s)[x];
       if (l < c.tree.depth)
         u = vcat(mul(pick(c, change, got, 2 * x, s), transfer(h, x, 0, s)),
                  mul(pick(c, change, got, 2 * x + 1, s), transfer(h, x, 1, s)));
@@ -211,7 +206,7 @@ void project_couplings(Context& c, H2& h, const Sides& change) {
   ex.run([&](std::uint64_t k) -> const Mat& { return change[y_of(k)][x_of(k)]; }, got, c.st.c_build);
   pfor_each(tasks, [&](const BlockTask& task) {
     const auto [x, y, m] = task;
-    *m = mul(mul(pick(c, change, got, x, 0), *m), pick(c, change, got, y, 1), 'N', 'C');
+    *m = mul(mul(pick(c, change, got, x, kRow), *m), pick(c, change, got, y, kCol), 'N', 'C');
   });
 }
 }  // namespace
