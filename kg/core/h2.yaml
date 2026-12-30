@@ -18,13 +18,13 @@
 - id: h2.equilibrate
   is: "D from near entries, 6 steps: largest entry of D A D about 1; a weak leaf reads all near blocks"
   doc: [sec:equilibrate, eq:maxscaling, prop:maxscaling, eq:weakleaf, tab:twofields, tab:tinydiagonal, eq:entryerror, eq:normD, tab:equilibrate]
-  src: [src/h2_build.cpp#equilibrate, src/context.hpp#equilibrate, src/context.hpp#d]
+  src: [src/h2_build.cpp#equilibrate, src/h2_build.cpp#scale_leaf, src/context.hpp#equilibrate, src/context.hpp#d]
   uses: [h2.entries, tree.cluster, tree.lists]
   tests: [test.scaling]
 - id: h2.scale
   is: "s: largest 2-norm of a leaf diagonal block of D A D; unit of all absolute thresholds"
   doc: [eq:scale, sec:buildorder]
-  src: [src/h2_build.cpp#build_h2, src/context.hpp#norm]
+  src: [src/h2_build.cpp#diagonal_blocks, src/context.hpp#norm]
   uses: [h2.equilibrate, dense.norm2]
 - id: h2.floor
   is: "absolute rank cuts 0.02 eps s (recompression) and 0.02 eps s / id_factor (ID)"
@@ -64,7 +64,7 @@
 - id: h2.coupling
   is: coupling block = matrix entries at row and column skeletons; only skeleton lists travel
   doc: [eq:coupling]
-  src: [src/h2_build.cpp#build_h2]
+  src: [src/h2_build.cpp#couplings]
   uses: [h2.id]
   tests: [test.h2]
 - id: h2.near
