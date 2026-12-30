@@ -200,6 +200,7 @@ std::vector<int> bit_reversed(int n, int count) {
 }
 
 namespace {
+// Adds `want` positions of the boxes g to out, or all if they have fewer: bit-reversed inside each box.
 void sample_group(const Tree& t, const std::vector<int>& g, int want, std::vector<int>& out) {
   std::int64_t total = 0;
   for (int c : g) total += t.size(c);
