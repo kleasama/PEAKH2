@@ -351,12 +351,13 @@ TEST(pfor_each_gives_each_element_one_time) {
 TEST(idle_threads_join_an_inner_loop) {
   const int before = omp_get_max_threads();
   omp_set_num_threads(2);
+  const std::vector<int> two(2);
   for (int outer : {1, 2}) {
     std::atomic<int> here{0};
     bool met = true;
     pfor(outer, [&](std::int64_t i) {
       if (i == 0 && outer == 2) return;
-      pfor(2, [&](std::int64_t) {
+      pfor_each(two, [&](int) {
         here++;
         const double t0 = omp_get_wtime();
         while (here < 2 && omp_get_wtime() - t0 < 5) {}
