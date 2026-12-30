@@ -4,29 +4,16 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <random>
 
 #include "check.hpp"
+#include "data.hpp"
 #include "dense.hpp"
 
 extern "C" int openblas_get_num_threads() __attribute__((weak));
-using namespace ph2;
+using namespace ref;
 
 namespace {
-Mat random(int m, int n, unsigned seed) {
-  std::mt19937 g(seed);
-  std::normal_distribution<double> d;
-  Mat a(m, n);
-  for (int j = 0; j < n; j++)
-    for (int i = 0; i < m; i++) a(i, j) = {d(g), d(g)};
-  return a;
-}
-double diff(Mat a, const Mat& b) {
-  if (a.rows() != b.rows() || a.cols() != b.cols()) return 1e300;
-  for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] -= b.data()[i];
-  return a.norm();
-}
-double off_unitary(const Mat& q) { return diff(mul(q, q, 'C'), Mat::identity(q.cols())); }
+double off_unitary(const Mat& q) { return abs_diff(mul(q, q, 'C'), Mat::identity(q.cols())); }
 // Singular values 10^(-j / 3), random bases.
 Mat decaying(int m, int n) {
   Mat u, v, r;
@@ -55,10 +42,10 @@ void same_for_any_threads(const std::function<Mat()>& f) {
   const Mat ref = f();
   for (int t : {2, 3, 4}) {
     omp_set_num_threads(t);
-    CHECK(diff(f(), ref) == 0);
+    CHECK(abs_diff(f(), ref) == 0);
     Mat in[2];
     pfor(2, [&](std::int64_t i) { in[i] = f(); });
-    CHECK(diff(in[0], ref) == 0 && diff(in[1], ref) == 0);
+    CHECK(abs_diff(in[0], ref) == 0 && abs_diff(in[1], ref) == 0);
   }
   omp_set_num_threads(before);
 }
@@ -80,7 +67,7 @@ TEST(gemm_against_the_triple_loop) {
             ref(i, j) = alpha * s + beta * c(i, j);
           }
         gemm(ta, tb, alpha, a, b, beta, c);
-        CHECK_LE(diff(c, ref) / ref.norm(), 5e-15);
+        CHECK_LE(rel_diff(c, ref), 5e-15);
       }
   }
 }
@@ -89,7 +76,7 @@ TEST(gemm_without_inner_dimension_scales_c) {
   Mat c = random(3, 2, 4), ref = c;
   for (std::int64_t i = 0; i < ref.size(); i++) ref.data()[i] *= cplx(0, 2);
   gemm('N', 'N', 1.0, Mat(3, 0), Mat(0, 2), cplx(0, 2), c);
-  CHECK(diff(c, ref) == 0);
+  CHECK(abs_diff(c, ref) == 0);
   CHECK(mul(Mat(0, 3), Mat(3, 2)).cols() == 2);
   CHECK_THROWS(mul(Mat(3, 2), Mat(3, 2)), std::logic_error);
   CHECK_THROWS(gemm('C', 'N', 1.0, Mat(3, 2), Mat(3, 2), 0.0, c), std::logic_error);
@@ -100,10 +87,10 @@ TEST(block_operations_agree_with_the_block_product) {
   Mat s = mul(a, c);
   s.add(0, 0, mul(b, d));
   const Mat ab = hcat(a, b), cd = vcat(c, d);
-  CHECK_LE(diff(mul(ab, cd), s), 1e-13);
-  CHECK(diff(ab.block(1, 3, 3, 2), b.block(1, 0, 3, 2)) == 0);
-  CHECK_LE(diff(mul(cd, ab, 'C', 'C'), s.adjoint()), 1e-13);
-  CHECK(diff(hcat(Mat(4, 0), b), b) == 0 && diff(vcat(c, Mat(0, 5)), c) == 0);
+  CHECK_LE(abs_diff(mul(ab, cd), s), 1e-13);
+  CHECK(abs_diff(ab.block(1, 3, 3, 2), b.block(1, 0, 3, 2)) == 0);
+  CHECK_LE(abs_diff(mul(cd, ab, 'C', 'C'), s.adjoint()), 1e-13);
+  CHECK(abs_diff(hcat(Mat(4, 0), b), b) == 0 && abs_diff(vcat(c, Mat(0, 5)), c) == 0);
 }
 
 TEST(matrix_data_start_at_a_cache_line) {
@@ -132,9 +119,9 @@ TEST(row_id_error_follows_the_tolerance) {
   for (double tol : {1e-2, 1e-5, 1e-8}) {
     const RowId id = row_id(a, tol);
     const int r = int(id.piv.size());
-    CHECK_LE(diff(mul(id.p, rows(a, id.piv)), a), 5 * tol);  // sigma_1 = 1
+    CHECK_LE(abs_diff(mul(id.p, rows(a, id.piv)), a), 5 * tol);  // sigma_1 = 1
     CHECK(r > last && r <= -3 * std::log10(tol) + 6);
-    CHECK(diff(rows(id.p, id.piv), Mat::identity(r)) == 0);
+    CHECK(abs_diff(rows(id.p, id.piv), Mat::identity(r)) == 0);
     last = r;
   }
 }
@@ -143,7 +130,7 @@ TEST(row_id_finds_the_exact_rank) {
   const Mat a = mul(random(30, 4, 1), random(4, 50, 2));
   const RowId id = row_id(a, 1e-10);
   CHECK(id.piv.size() == 4);
-  CHECK_LE(diff(mul(id.p, rows(a, id.piv)), a) / a.norm(), 1e-12);
+  CHECK_LE(rel_diff(mul(id.p, rows(a, id.piv)), a), 1e-12);
   CHECK(row_id(random(3, 9, 1), 0).piv.size() == 3);  // full row rank: p is a permutation
   for (const Mat& z : {Mat(6, 5), Mat(6, 0)}) {
     const RowId e = row_id(z, 1e-10);
@@ -156,7 +143,7 @@ TEST(row_id_floor_is_absolute) {
   const RowId low = row_id(a, 1e-8, 1e-3), all = row_id(a, 1e-8, 1e-12);
   CHECK(low.cut == 1e-3 && all.cut < 1.1e-8);
   CHECK(low.piv.size() + 10 < all.piv.size());
-  CHECK_LE(diff(mul(low.p, rows(a, low.piv)), a), 5e-3);
+  CHECK_LE(abs_diff(mul(low.p, rows(a, low.piv)), a), 5e-3);
   const RowId none = row_id(a, 1e-8, 2);  // sigma_1 = 1: all rows are below the floor
   CHECK(none.piv.empty() && none.p.rows() == 60 && none.p.cols() == 0);
 }
@@ -169,7 +156,7 @@ TEST(hermitian_eigenvectors) {
   Mat wl = w;
   for (int j = 0; j < 25; j++)
     for (int i = 0; i < 25; i++) wl(i, j) *= l[j];
-  CHECK_LE(diff(mul(a, w), wl) / a.norm(), 1e-13);
+  CHECK_LE(abs_diff(mul(a, w), wl) / a.norm(), 1e-13);
   CHECK_LE(off_unitary(w), 1e-12);
   CHECK(std::is_sorted(l.begin(), l.end()));
   herm_eig(Mat(0, 0), l, w);
@@ -189,7 +176,7 @@ TEST(singular_vectors_in_ascending_order) {
     CHECK_LE(std::abs(s.back() / sigma1(a) - 1), 1e-12);
     for (int j = 0; j < n; j++)
       for (int i = 0; i < n; i++) x(i, j) *= s[j];
-    CHECK_LE(diff(mul(x, y, 'N', 'C'), a) / a.norm(), 1e-13);
+    CHECK_LE(rel_diff(mul(x, y, 'N', 'C'), a), 1e-13);
   }
   std::vector<double> s;
   Mat x, y;
@@ -211,7 +198,7 @@ TEST(packed_triangle_of_a_hermitian_matrix) {
       for (int i = 0; i < j; i++) low(i, j) = 1e300;
     const Mat v = pack_herm(low);
     CHECK(v.size() == std::int64_t(n) * (n + 1) / 2);
-    CHECK(diff(unpack_herm(v), a) == 0);
+    CHECK(abs_diff(unpack_herm(v), a) == 0);
   }
 }
 
@@ -220,7 +207,7 @@ TEST(qr_and_complement) {
     const Mat a = random(20, n, 7);
     Mat q, r;
     qr_thin(a, q, r);
-    CHECK_LE(diff(mul(q, r), a) / a.norm(), 1e-14);
+    CHECK_LE(rel_diff(mul(q, r), a), 1e-14);
     CHECK_LE(off_unitary(q), 1e-13);
     double low = 0;
     for (int j = 0; j < n; j++)
@@ -230,7 +217,7 @@ TEST(qr_and_complement) {
     CHECK(c.cols() == 20 - n);
     CHECK_LE(off_unitary(hcat(q, c)), 1e-13);
   }
-  CHECK(diff(complement(Mat(5, 0)), Mat::identity(5)) == 0);
+  CHECK(abs_diff(complement(Mat(5, 0)), Mat::identity(5)) == 0);
   Mat q, r;
   qr_thin(random(260, 110, 7), q, r);
   CHECK_LE(off_unitary(hcat(q, complement(q))), 1e-12);
@@ -238,7 +225,7 @@ TEST(qr_and_complement) {
   const Mat wide = random(10, 14, 8);
   qr_thin(wide, q, r);
   CHECK(q.cols() == 10 && r.rows() == 10 && r.cols() == 14);
-  CHECK_LE(diff(mul(q, r), wide) / wide.norm(), 1e-14);
+  CHECK_LE(rel_diff(mul(q, r), wide), 1e-14);
   CHECK_LE(off_unitary(q), 1e-13);
 }
 
@@ -252,7 +239,7 @@ TEST(sum_of_hermitian_matrices) {
     const Mat p = pack_herm(b);
     for (int j = 0; j < n; j++)
       for (int i = 0; i < j; i++) a(i, j) = 1e300;
-    CHECK(diff(sum_herm(n, {&a, &p, &c}), ref) == 0);
+    CHECK(abs_diff(sum_herm(n, {&a, &p, &c}), ref) == 0);
     same_for_any_threads([&] { return sum_herm(n, {&a, &p, &c}); });
   }
   CHECK(sum_herm(3, {}).norm() == 0);
@@ -266,10 +253,10 @@ TEST(lu_factors_and_solutions) {
   std::vector<int> p;
   CHECK(lu(f, p));
   lu_solve(f, p, b);
-  CHECK_LE(diff(b, x) / x.norm(), 1e-11);
+  CHECK_LE(rel_diff(b, x), 1e-11);
   lu_left_lower(f, p, e);  // L^-1 P A U^-1 = I
   lu_right_upper(f, e);
-  CHECK_LE(diff(e, Mat::identity(30)), 1e-11);
+  CHECK_LE(abs_diff(e, Mat::identity(30)), 1e-11);
 }
 
 // Right-hand sides in parallel parts.
@@ -287,8 +274,8 @@ TEST(triangular_solves_of_a_large_block) {
     for (int j = 0; j < b.cols(); j++) std::swap(pb(i, j), pb(p[i] - 1, j));
   const auto left = [&] { Mat x = b; lu_left_lower(f, p, x); return x; };
   const auto right = [&] { Mat x = c; lu_right_upper(f, x); return x; };
-  CHECK_LE(diff(mul(l, left()), pb) / b.norm(), 1e-11);
-  CHECK_LE(diff(mul(right(), u), c) / c.norm(), 1e-11);
+  CHECK_LE(abs_diff(mul(l, left()), pb) / b.norm(), 1e-11);
+  CHECK_LE(rel_diff(mul(right(), u), c), 1e-11);
   same_for_any_threads(left);
   same_for_any_threads(right);
 }
@@ -303,7 +290,7 @@ TEST(lu_update_continues_a_panel) {
     std::vector<int> ip;
     CHECK(lu(pan, ip));
     lu_update(pan, ip, r, a);
-    CHECK(diff(a.block(0, 0, r, 9), a0.block(0, 0, r, 9)) == 0);
+    CHECK(abs_diff(a.block(0, 0, r, 9), a0.block(0, 0, r, 9)) == 0);
     // Undo: P (panel, a) = L (U, a').
     Mat l = Mat::identity(m), full = hcat(p0, a0.block(r, 0, m, 9)), u(m, w + 9);
     for (int j = 0; j < w; j++) {
@@ -313,12 +300,12 @@ TEST(lu_update_continues_a_panel) {
     u.set(0, w, a.block(r, 0, m, 9));
     for (int i = 0; i < w; i++)
       for (int j = 0; j < full.cols(); j++) std::swap(full(i, j), full(ip[i] - 1, j));
-    CHECK_LE(diff(mul(l, u), full) / full.norm(), 1e-13);
+    CHECK_LE(rel_diff(mul(l, u), full), 1e-13);
   }
   Mat a = random(4, 0, 1), b = random(4, 3, 1), c = b;
   lu_update(random(4, 2, 1), {1, 2}, 0, a);  // no columns, no panel
   lu_update(Mat(4, 0), {}, 0, b);
-  CHECK(diff(b, c) == 0);
+  CHECK(abs_diff(b, c) == 0);
 }
 
 TEST(lu_reports_a_zero_pivot) {

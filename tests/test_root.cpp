@@ -1,25 +1,13 @@
 // Root LU: against LAPACK, for each tile size and process count.
 #include <algorithm>
-#include <random>
 
 #include "check.hpp"
+#include "data.hpp"
 #include "root.hpp"
 
-using namespace ph2;
+using namespace ref;
 
 namespace {
-Mat random(int m, int n, unsigned seed) {
-  std::mt19937 g(seed);
-  std::normal_distribution<double> d;
-  Mat a(m, n);
-  for (int j = 0; j < n; j++)
-    for (int i = 0; i < m; i++) a(i, j) = {d(g), d(g)};
-  return a;
-}
-double diff(Mat a, const Mat& b) {
-  for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] -= b.data()[i];
-  return a.norm();
-}
 // Zero diagonal and rows of different size: the LU must exchange rows between the tiles.
 Mat matrix(int n) {
   Mat a = random(n, n, 1);
@@ -62,13 +50,13 @@ TEST(solution_agrees_with_lapack) {
     std::vector<int> p;
     lu(f, p);
     lu_solve(f, p, ref);
-    CHECK_LE(diff(solve(MPI_COMM_WORLD, a, b, tile), ref) / ref.norm(), 1e-11);
+    CHECK_LE(rel_diff(solve(MPI_COMM_WORLD, a, b, tile), ref), 1e-11);
   }
 }
 
 TEST(same_bits_as_one_process) {
   const Mat a = matrix(75), b = random(75, 2, 3);
-  for (int tile : {8, 20}) CHECK(diff(solve(MPI_COMM_WORLD, a, b, tile), solve(MPI_COMM_SELF, a, b, tile)) == 0);
+  for (int tile : {8, 20}) CHECK(abs_diff(solve(MPI_COMM_WORLD, a, b, tile), solve(MPI_COMM_SELF, a, b, tile)) == 0);
 }
 
 TEST(tiles_are_shared_evenly) {

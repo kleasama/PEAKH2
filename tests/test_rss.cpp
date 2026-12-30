@@ -33,7 +33,7 @@ Mat reference(const Kernel& a) { return dense_solve(dense(a), rhs(a.size(), 2));
 // Solution error against dense LU <= factor * eps.  ref: reference(a), for more than 1 run with the same matrix.
 Result check_solve(const std::string& name, const Kernel& a, const Options& o, double factor, const Mat& ref = {}) {
   Result r = run(a, o, rhs(a.size(), 2));
-  within(name, diff(r.x, ref.empty() ? reference(a) : ref), factor * o.eps);
+  within(name, rel_diff(r.x, ref.empty() ? reference(a) : ref), factor * o.eps);
   return r;
 }
 // Small case with 2 levels (16 leaves) for the tests of the structure.
@@ -79,8 +79,8 @@ TEST(small_elements_of_a_graded_mesh) {
     Options o = options(1e-4, 20);
     o.equilibrate = scaled;
     const Mat x = run(*a, o, b).x;
-    e[scaled] = diff(x.block(n - m, 0, m, 1), ref.block(n - m, 0, m, 1)) / o.eps;
-    if (scaled) CHECK_LE(diff(x, ref) / o.eps, 30);
+    e[scaled] = rel_diff(x.block(n - m, 0, m, 1), ref.block(n - m, 0, m, 1)) / o.eps;
+    if (scaled) CHECK_LE(rel_diff(x, ref) / o.eps, 30);
   }
   CHECK_LE(e[1], 30);
   CHECK(e[0] > 300);  // the case needs the scale
@@ -147,7 +147,7 @@ TEST(lu_without_truncation_solves_the_h2_system) {
     const Mat h = h2_dense(s), b = rhs(1000, 1);
     s.context().opt.eps = 1e-12;
     s.factor();
-    within("solve", diff(s.gather(s.solve(s.scatter(b))), dense_solve(h, b)), 3e-11);
+    within("solve", rel_diff(s.gather(s.solve(s.scatter(b))), dense_solve(h, b)), 3e-11);
   }
 }
 
@@ -266,7 +266,7 @@ TEST(screen_drops_updates_and_keeps_the_error) {
   CHECK(sum(double(off.st.skipped)) == 0);
   CHECK(sum(double(on.st.skipped)) > 0.1 * sum(double(off.st.updates)));
   CHECK(sum(double(on.st.updates + on.st.skipped)) == sum(double(off.st.updates)));
-  CHECK_LE(diff(on.x, off.x) / o.eps, 0.01);  // a screen at tau (not tau / 200) gives 0.3
+  CHECK_LE(rel_diff(on.x, off.x) / o.eps, 0.01);  // a screen at tau (not tau / 200) gives 0.3
 }
 
 // Each tile of the root is 1 message; narrow tiles also have more receivers.
@@ -333,15 +333,15 @@ TEST(keep_h2_allows_products_and_a_second_lu) {
     s.factor();
     x[keep] = s.solve(bl);
     if (keep) {
-      CHECK(diff(s.gather(s.apply(bl)), s.gather(y)) == 0);
+      CHECK(rel_diff(s.gather(s.apply(bl)), s.gather(y)) == 0);
       s.factor();
-      CHECK(diff(s.gather(s.solve(bl)), s.gather(x[1])) == 0);
+      CHECK(rel_diff(s.gather(s.solve(bl)), s.gather(x[1])) == 0);
     } else {
       CHECK_THROWS(s.apply(bl), std::logic_error);
       CHECK_THROWS(s.factor(), std::logic_error);
     }
   }
-  CHECK(x[0].rows() == x[1].rows() && (x[0].empty() || diff(x[0], x[1]) == 0));
+  CHECK(x[0].rows() == x[1].rows() && (x[0].empty() || rel_diff(x[0], x[1]) == 0));
 }
 
 // Plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
@@ -415,7 +415,7 @@ TEST(second_build_gives_the_same_bits) {
     count[i++] = q.entries + q.updates + q.c_build.bytes + q.c_factor.bytes;  // totals since build()
     y = s.gather(s.solve(s.scatter(b)));
   }
-  CHECK(diff(x[0], x[1]) == 0);
+  CHECK(rel_diff(x[0], x[1]) == 0);
   CHECK(count[0] > 0 && count[0] == count[1]);
 }
 
@@ -436,7 +436,7 @@ TEST(same_bits_for_any_thread_count) {
       const auto& act = s.rss().active();
       if (large) CHECK(*std::max_element(act.begin(), act.end()) > 100);  // these boxes split into tasks
     }
-    CHECK(diff(x[1], x[0]) == 0 && diff(y[1], y[0]) == 0);
+    CHECK(rel_diff(x[1], x[0]) == 0 && rel_diff(y[1], y[0]) == 0);
   }
   omp_set_num_threads(before);
 }
@@ -455,7 +455,7 @@ TEST(open_message_of_the_user) {
   Solver s(*a, levels2(1e-4), c);
   s.build();
   s.factor();
-  CHECK(diff(s.gather(s.solve(s.scatter(b))), ref) == 0);
+  CHECK(rel_diff(s.gather(s.solve(s.scatter(b))), ref) == 0);
   for (int q = 0; q < p; q++) {
     MPI_Recv(in, 3, MPI_C_DOUBLE_COMPLEX, q, 71, c, MPI_STATUS_IGNORE);
     CHECK(in[0] == 1.0 && in[1] == 2.0 && in[2] == double(q));
@@ -473,7 +473,7 @@ TEST(user_frees_its_communicator) {
   MPI_Comm_free(&c);
   s.build();
   s.factor();
-  CHECK(diff(s.gather(s.solve(s.scatter(b))), run(*a, levels2(1e-4), b).x) == 0);
+  CHECK(rel_diff(s.gather(s.solve(s.scatter(b))), run(*a, levels2(1e-4), b).x) == 0);
 }
 
 // A copy or a move breaks the references to the context.  A temporary kernel dies before the solver.
@@ -492,7 +492,7 @@ TEST(right_hand_sides_are_independent) {
   const Mat b = rhs(n2, 5), x = s.gather(s.solve(s.scatter(b)));
   CHECK(x.cols() == 5);
   for (int j = 0; j < 5; j++)
-    CHECK_LE(diff(s.gather(s.solve(s.scatter(b.block(0, j, n2, 1)))), x.block(0, j, n2, 1)), 1e-12);
+    CHECK_LE(rel_diff(s.gather(s.solve(s.scatter(b.block(0, j, n2, 1)))), x.block(0, j, n2, 1)), 1e-12);
   CHECK(s.gather(s.solve(s.scatter(Mat(n2, 2)))).norm() == 0);
 }
 
@@ -502,7 +502,7 @@ TEST(sampled_residual_is_the_residual) {
   s.build();
   s.factor();
   const Mat b = rhs(n2, 2), bl = s.scatter(b), xl = s.solve(bl);
-  const double r = minus(mul(dense(*a), s.gather(xl)), b).norm() / b.norm();
+  const double r = rel_diff(mul(dense(*a), s.gather(xl)), b);
   CHECK_LE(std::abs(s.sampled_residual(xl, bl, n2) / r - 1), 1e-9);
   CHECK_LE(std::abs(s.sampled_residual(xl, bl, 5000) / r - 1), 1e-9);  // more than N: all rows
   CHECK_LE(std::abs(std::log2(s.sampled_residual(xl, bl, n2 / 4) / r)), 1);
@@ -576,7 +576,7 @@ TEST(wrong_input_on_1_process) {
   k.p = k.x_;
   if (bad) k.p.resize(3 * n2 + 3);
   all("number of points", [&] { Solver z(k, o); });
-  CHECK_LE(diff(s.gather(s.apply(s.scatter(rhs(n2, 1)))), mul(dense(*a), rhs(n2, 1))), 1e-3);  // still usable
+  CHECK_LE(rel_diff(s.gather(s.apply(s.scatter(rhs(n2, 1)))), mul(dense(*a), rhs(n2, 1))), 1e-3);  // still usable
 }
 
 // The blocks of the first build() are gone when the second one fails.

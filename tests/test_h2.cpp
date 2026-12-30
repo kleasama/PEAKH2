@@ -69,7 +69,7 @@ double nested_defect(const Context& c, const H2& h) {
         const auto& r = s ? h.rv : h.ru;
         CHECK(u.cols() == r[x]);
         CHECK(u.rows() == (l == t.depth ? t.size(x) : r[2 * x] + r[2 * x + 1]));
-        e = std::max(e, minus(mul(u, u, 'C'), Mat::identity(u.cols())).norm());
+        e = std::max(e, abs_diff(mul(u, u, 'C'), Mat::identity(u.cols())));
       }
   return e;
 }
@@ -138,7 +138,7 @@ TEST(random_columns_find_a_fault_in_the_distant_field) {
   const auto product_error = [&] {
     Solver s(a, o);
     s.build();
-    return diff(s.gather(s.apply(s.scatter(b))), y) / o.eps;
+    return rel_diff(s.gather(s.apply(s.scatter(b))), y) / o.eps;
   };
   CHECK_LE(product_error(), 0.05);  // 0.009; 0.8 without the random columns
   o.check = 0;
@@ -233,7 +233,7 @@ TEST(product_on_a_graded_mesh) {
     Solver s(*a, o);
     s.build();
     const Mat h = s.gather(s.apply(s.scatter(Mat::identity(n))));
-    e[scaled] = diff(h.block(n - m, n - m, m, m), d.block(n - m, n - m, m, m)) / o.eps;
+    e[scaled] = rel_diff(h.block(n - m, n - m, m, m), d.block(n - m, n - m, m, m)) / o.eps;
   }
   CHECK_LE(e[1], 1);
   CHECK(e[0] > 10);  // the case needs the scale
@@ -262,7 +262,7 @@ TEST(weak_far_field_has_rank_0) {
   CHECK(c.lists.top < c.tree.depth && total(h.ru) == 0 && total(h.rv) == 0);
   const Mat d = tree_order(c, dense(*a));
   CHECK(error(c, h, d).far > 0);  // the far field is not 0
-  CHECK_LE(diff(as_dense(c, h), d), c.opt.eps);
+  CHECK_LE(rel_diff(as_dense(c, h), d), c.opt.eps);
 }
 
 namespace {
@@ -420,7 +420,7 @@ TEST(small_systems_have_no_far_field) {
     s.build();
     CHECK(s.context().lists.top > s.context().tree.depth);
     const Mat b = rhs(n, 2);
-    CHECK_LE(diff(s.gather(s.apply(s.scatter(b))), mul(dense(*a), b)), 1e-14);
+    CHECK_LE(rel_diff(s.gather(s.apply(s.scatter(b))), mul(dense(*a), b)), 1e-14);
   }
 }
 
@@ -475,7 +475,7 @@ TEST(product_has_the_same_bits_as_on_one_process) {
     s.build();
     y[i++] = s.gather(s.apply(s.scatter(b)));
   }
-  CHECK(diff(y[0], y[1]) == 0);
+  CHECK(rel_diff(y[0], y[1]) == 0);
 }
 
 TEST(options_are_checked) {
