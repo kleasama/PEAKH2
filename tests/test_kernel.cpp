@@ -14,6 +14,7 @@
 #include "kernel.hpp"
 #ifdef PEAKH2_WITH_PEAKMOM
 #include <dlfcn.h>
+#include <omp.h>
 #include <peakmom.h>
 
 #include "far_pairs.hpp"
@@ -546,9 +547,19 @@ bool common_vertex(const Call& c) {
 }
 std::vector<Call> calls;  // for triangles with a common vertex
 std::mutex calls_mutex;
+std::atomic<int> wave_calls{0};     // of the plane-wave moments
 std::atomic<int> inside{0};         // threads in PEAKMOM
 std::atomic<bool> met{false};       // 2 threads were in PEAKMOM at the same time
 std::atomic<double> wait_until{0};  // until this time a call waits for a second thread
+struct Inside {
+  Inside() {
+    inside++;
+    do {
+      if (inside > 1) met = true;
+    } while (!met && MPI_Wtime() < wait_until);
+  }
+  ~Inside() { inside--; }
+};
 std::vector<Call> touching_calls(const std::function<void()>& f) {
   calls.clear();
   f();
@@ -592,7 +603,7 @@ Mat in_parts(const Kernel& a) {
   return z;
 }
 }  // namespace
-// Takes the place of the function of the PEAKMOM library in this program, and calls it.
+// These 2 take the place of the functions of the PEAKMOM library in this program, and call them.
 extern "C" int peakmom_eval_tested_pair(const double* vt, const double* vs, double kr, double ki, int ft, int fs, int p,
                                         int nt, int ns, const double* a, const double* b, const double* c,
                                         const double* d, const double* e, const double* f, int ops, int order,
@@ -605,13 +616,37 @@ extern "C" int peakmom_eval_tested_pair(const double* vt, const double* vs, doub
     const std::lock_guard<std::mutex> lock(calls_mutex);
     calls.push_back(call);
   }
-  inside++;
-  do {
-    if (inside > 1) met = true;
-  } while (!met && MPI_Wtime() < wait_until);
-  const int st = library(vt, vs, kr, ki, ft, fs, p, nt, ns, a, b, c, d, e, f, ops, order, zl, znl, zk, znk, i4k, i4nk);
-  inside--;
-  return st;
+  const Inside here;
+  return library(vt, vs, kr, ki, ft, fs, p, nt, ns, a, b, c, d, e, f, ops, order, zl, znl, zk, znk, i4k, i4nk);
+}
+extern "C" int peakmom_eval_pw_moments(const double* v, double kr, double ki, int p, int nd, const double* dirs,
+                                       int order, peakmom_complex* mom) {
+  static const auto library = reinterpret_cast<decltype(&peakmom_eval_pw_moments)>(dlsym(RTLD_NEXT, __func__));
+  wave_calls++;
+  const Inside here;
+  return library(v, kr, ki, p, nd, dirs, order, mom);
+}
+
+// The E and the H part use the same calls.  Equal bits for 1 and 3 threads.
+TEST(waves_call_peakmom_once_for_each_triangle) {
+  const Mesh m = icosphere(6, {1, 0.6, 0.35});
+  const RwgKernel a(m, cplx(2, 0.5), 0.3);
+  const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
+  Mat b[2];
+  cplx far[2];
+  const auto check = [&](bool threads, const std::function<void()>& wave) {
+    wave_calls = 0, met = false, wait_until = threads ? MPI_Wtime() + 5 : 0;
+    wave();
+    CHECK(wave_calls == int(m.t.size() / 3) && met == threads);
+  };
+  const int before = omp_get_max_threads();
+  for (int q : {0, 1}) {
+    omp_set_num_threads(q ? 3 : 1);
+    check(q, [&] { b[q] = a.plane_wave(pol, dir); });
+    check(q, [&] { far[q] = a.far_moment(b[0], pol, dir); });
+  }
+  omp_set_num_threads(before);
+  CHECK(max_diff(b[0], b[1]) == 0 && far[0] == far[1]);
 }
 
 TEST(memory_computes_each_touching_pair_once) {

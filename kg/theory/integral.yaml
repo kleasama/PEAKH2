@@ -35,7 +35,8 @@
 - id: int.excitation
   is: tested plane wave with the same EFIE and MFIE combination as the matrix
   doc: [eq:planewave]
-  src: [src/kernel_rwg.cpp#RwgKernel::plane_wave, src/kernel_rwg.cpp#RwgKernel::moments]
+  src: [src/kernel_rwg.cpp#RwgKernel::plane_wave, src/kernel_rwg.cpp#RwgKernel::moments,
+        src/kernel_rwg.cpp#RwgKernel::tested]
   uses: [int.cfie]
   tests: [test.mie, test.rwg]
 - id: int.far_field
