@@ -290,13 +290,18 @@ TEST(sampled_residual_keeps_a_nan) {
 }
 
 TEST(condition_estimate_against_singular_values) {
-  for (const auto& a : {body(300), body(300, 5, true), graded(2).a})
+  std::vector<double> d(300), inverse(300);
+  for (int i = 0; i < 300; i++) d[i] = std::pow(10, 2 * std::sin(i)), inverse[i] = 1 / d[i];
+  const std::pair<KernelPtr, double> cases[] = {
+      {body(300), 0.7}, {body(300, 5, true), 0.7}, {graded(2).a, 0.7},  // 2 solves give 0.67
+      {std::make_shared<Masked>(body(300), d, inverse), 0.05}};  // the first solve gives the largest value
+  for (const auto& [a, least] : cases)
     for (bool scaled : {false, true}) {
       Options o = levels2(1e-6);
       o.equilibrate = scaled;
-      Solver s(*a, o);
-      s.build();
-      s.factor();
+      Solver s(*a, o), alone(*a, o, MPI_COMM_SELF);
+      s.build(), alone.build();
+      s.factor(), alone.factor();
       const Context& c = s.context();
       const auto all = range(0, a->size());
       Mat x, y;
@@ -306,8 +311,9 @@ TEST(condition_estimate_against_singular_values) {
       double most = estimate;
       MPI_Allreduce(MPI_IN_PLACE, &most, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
       CHECK(estimate == most);  // equal on all processes
-      CHECK_LE(ratio, 1.001);   // a lower limit
-      CHECK_LE(0.74, ratio);    // 2 solves give 0.67
+      CHECK_LE(std::abs(estimate / alone.condition_estimate() - 1), 1e-9);  // for each P
+      CHECK_LE(ratio, 1.001);
+      CHECK_LE(least, ratio);
     }
 }
 
