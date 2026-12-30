@@ -38,7 +38,8 @@ class Solver {
   const Rss& rss() const { return *f_; }
 
  private:
-  // Throws on all processes if 1 of them has a wrong row number, or if the column numbers differ.
+  // Throws on all processes if 1 of them has a wrong row number or a value that is not finite, or if the column
+  // numbers differ.
   void check(const Mat& x, std::int64_t rows) const;
   void scale(Mat& x) const;    // x <- D x
   void unscale(Mat& x) const;  // x <- D^-1 x

@@ -308,6 +308,28 @@ TEST(wrong_input_on_1_process) {
   CHECK_LE(rel_diff(s.gather(s.apply(s.scatter(rhs(n2, 1)))), mul(dense(*a), rhs(n2, 1))), 1e-3);  // still usable
 }
 
+// 1 value on 1 process, in the last column.
+TEST(vector_that_is_not_finite) {
+  const auto a = body(n2);
+  Options o = levels2(1e-4);
+  o.keep_h2 = true;
+  Solver s(*a, o);
+  s.build();
+  s.factor();
+  const Local good{Mat(int(s.dofs().size()), 2)};
+  for (const cplx v : {cplx(std::nan("")), cplx(0, HUGE_VAL)}) {
+    Local w = good;
+    Mat full(n2, 2);
+    if (check::rank() == check::procs() - 1) w.m(w.m.rows() - 1, 1) = full(n2 - 1, 1) = v;
+    CHECK_THROWS(s.solve(w), std::invalid_argument);
+    CHECK_THROWS(s.apply(w), std::invalid_argument);
+    CHECK_THROWS(s.gather(w), std::invalid_argument);
+    CHECK_THROWS(s.scatter(full), std::invalid_argument);
+    CHECK_THROWS(s.sampled_residual(w, good, 10), std::invalid_argument);
+    CHECK_THROWS(s.sampled_residual(good, w, 10), std::invalid_argument);
+  }
+}
+
 // All processes use the points of process 0; options and points that differ are an error on all.
 TEST(options_and_points_that_differ_between_processes) {
   const bool several = check::procs() > 1, other = several && check::rank() == check::procs() - 1;

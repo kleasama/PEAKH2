@@ -17,6 +17,10 @@ void Solver::check(const Mat& x, std::int64_t rows) const {
   });
   if (!equal_on_all(c_.comm, std::uint64_t(x.cols())))
     throw std::invalid_argument("Solver: the column numbers of the processes differ");
+  const auto finite = [](cplx v) { return std::isfinite(v.real()) && std::isfinite(v.imag()); };
+  std::vector<int> bad{!std::all_of(x.data(), x.data() + x.size(), finite)};
+  share_max(c_.comm, bad);
+  if (bad[0]) throw std::invalid_argument("Solver: a value of a vector is not finite");
 }
 void Solver::scale(Mat& x) const {
   const int a = c_.local_range().first;
