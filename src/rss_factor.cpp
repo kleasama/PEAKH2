@@ -99,8 +99,8 @@ class Elimination {
   // Level change, root.
   void assemble_parents(int level);
   BlockMap send_child_blocks(int level);
-  Mat parent_block(int x, int y, BlockMap& received);
-  Mat child_block(int x, int y);
+  Mat assemble_block(int x, int y, BlockMap& received);
+  Mat take_block(int x, int y);
   void assemble_root();
 
   bool owns(int x, int y) const { return c_.owner.own(x, y) == c_.rank; }
@@ -408,7 +408,7 @@ void Elimination::assemble_parents(int l) {
     for (int y : c_.lists.ring[x])
       if (owns(x, y)) tasks.push_back({x, y, &fill[key(Kind::Fill, x, y)]});
   }
-  pfor_each(tasks, [&](const BlockTask& t) { *t.out = parent_block(t.x, t.y, received); });
+  pfor_each(tasks, [&](const BlockTask& t) { *t.out = assemble_block(t.x, t.y, received); });
   near_ = std::move(near);
   fill_ = std::move(fill);
 }
@@ -430,18 +430,18 @@ BlockMap Elimination::send_child_blocks(int l) {
     for (int y : c_.lists.near[x]) add(x, y);
     for (int y : c_.lists.ring[x]) add(x, y);
   }
-  pfor_each(tasks, [&](const BlockTask& t) { *t.out = child_block(t.x, t.y); });
+  pfor_each(tasks, [&](const BlockTask& t) { *t.out = take_block(t.x, t.y); });
   ex.run(std::move(sent), received, c_.st.c_factor);
   return received;
 }
 
 // Block (x, y) from its 4 child blocks.  A fill block is empty if they are.  (eq:parentnear, eq:parentfill)
-Mat Elimination::parent_block(int x, int y, BlockMap& received) {
+Mat Elimination::assemble_block(int x, int y, BlockMap& received) {
   const std::vector<int>&n = f_.n, &k = f_.k;
   Mat m;
   if (c_.lists.is_near(x, y)) m = Mat(n[x], n[y]);
   for (const auto [a, b] : child_pairs(x, y)) {
-    const Mat part = owns(a, b) ? child_block(a, b) : std::move(at(received, key(Kind::Aux, a, b)));
+    const Mat part = owns(a, b) ? take_block(a, b) : std::move(at(received, key(Kind::Aux, a, b)));
     if (part.empty()) continue;
     if (m.empty()) m = Mat(n[x], n[y]);
     m.set(a == 2 * x ? 0 : k[2 * x], b == 2 * y ? 0 : k[2 * y], part);
@@ -449,9 +449,9 @@ Mat Elimination::parent_block(int x, int y, BlockMap& received) {
   return m;
 }
 
-// Block (x, y) in skeleton coordinates: the near block, or fill plus padded coupling, empty if both are 0.  It moves
-// out, because each child block has 1 reader.  (eq:pad)
-Mat Elimination::child_block(int x, int y) {
+// Moves out block (x, y) in skeleton coordinates: the near block, or fill plus padded coupling, empty if both are 0.
+// Each block has 1 reader.  (eq:pad)
+Mat Elimination::take_block(int x, int y) {
   if (c_.lists.is_near(x, y)) return std::move(at(near_, key(Kind::Near, x, y)));
   Mat m;
   const auto f = fill_.find(key(Kind::Fill, x, y));
@@ -488,7 +488,7 @@ void Elimination::assemble_root() {
       if (here) use[y - f].push_back(x);
     }
   }
-  pfor_each(tasks, [&](const BlockTask& t) { *t.out = child_block(t.x, t.y); });
+  pfor_each(tasks, [&](const BlockTask& t) { *t.out = take_block(t.x, t.y); });
   ex.run(block, block, c_.st.c_factor);
   pfor(f, [&](std::int64_t j) {
     for (int x : use[j]) {
