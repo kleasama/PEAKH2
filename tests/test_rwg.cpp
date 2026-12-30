@@ -391,6 +391,41 @@ TEST(far_rule_leaves_all_other_pairs_to_peakmom) {
       }
 }
 
+// Rule 12 in place of 16 gives an error below the limits of the comparisons with PEAKMOM.
+TEST(far_pairs_have_the_bits_of_their_rule) {
+  const Mesh m = icosphere(4, {1, 0.6, 0.35});
+  std::vector<Triangle> tri;
+  for (std::size_t t = 0; t < m.t.size(); t += 3) {
+    double v[9];
+    for (int i = 0; i < 9; i++) v[i] = m.v[3 * m.t[t + i / 3] + i % 3];
+    tri.push_back(triangle(v));
+  }
+  const int nt = int(tri.size());
+  std::map<int, int> pairs;
+  int wrong = 0;
+  for (double k : {2.0, 4.0})
+    for (int t = 0; t < nt; t += 24)
+      for (int first = 0; first < nt; first += kLanes) {
+        Triangles src;
+        for (int i = 0; i < kLanes; i++) set_lane(src, i, tri[first + i]);
+        const auto points = far_rule(tri[t], src, k);
+        const int n = 1 + first / kLanes % kLanes;
+        std::array<cplx, 9> z[kLanes];
+        const auto done = far_pairs(tri[t], src, n, k, 0.3, z);
+        for (int i = 0; i < kLanes; i++) {
+          wrong += done[i] != (i < n && points[i] != 0);
+          if (!done[i]) continue;
+          FarBlock f;
+          far_block(tri[t], src, k, 0.3, points[i], f);
+          for (int e = 0; e < 9; e++) wrong += z[i][e] != cplx(f.re[e][i], f.im[e][i]);
+          pairs[points[i]]++;
+        }
+      }
+  CHECK(wrong == 0);
+  CHECK(pairs[7] > 50);  // 907, 507 and 1954 pairs
+  if (wide_lanes()) CHECK(pairs[12] > 50 && pairs[16] > 50);
+}
+
 TEST(blocks_of_far_pairs_against_peakmom_alone) {
   // The smallest imaginary part of k sends each pair to PEAKMOM and does not change the integrals.
   const Mesh m = icosphere(4, {1, 0.6, 0.35});
