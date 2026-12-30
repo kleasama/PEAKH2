@@ -154,7 +154,7 @@ double Solver::sampled_residual(const Local& x, const Local& b, int count) const
     for (int j = 0; j < nr; j++) {
       const Mat rest = r.block(0, j, m, 1);
       const bool zero = std::all_of(rest.data(), rest.data() + m, [](cplx v) { return v == 0.0; });
-      worst = larger(worst, zero ? 0 : rest.norm() / std::sqrt(r(m, j).real() * m / double(c_.tree.n)));
+      worst = larger(worst, zero ? 0 : rest.norm() / std::sqrt(r(m, j).real() * (m / double(c_.tree.n))));
     }
   });
   return worst;
