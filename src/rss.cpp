@@ -565,9 +565,7 @@ void Rss::apply_panels(Level& lv, const std::vector<int>& boxes, bool fwd, std::
 // (alg:solve, eq:forward, eq:backward-sweep)
 void Rss::solve(Mat& b) {
   const Tree& t = c_.tree;
-  const Owner& o = c_.owner;
   const int nr = b.cols(), off = c_.local_range().first;
-  CommStats& cs = c_.st.c_solve;
   std::vector<Mat> x(t.nodes()), yr(t.nodes());  // current segment, redundant part; at home
   for (int p : c_.homes(t.depth)) x[p] = b.block(t.beg[p] - off, 0, t.size(p), nr);
   const auto my = [&](const std::vector<int>& boxes) {
@@ -577,15 +575,7 @@ void Rss::solve(Mat& b) {
   };
 
   for (Level& lv : levels_) {
-    if (lv.level < t.depth) {
-      Exchange ex(c_.comm);
-      BlockMap got;
-      for (int p : c_.groups(lv.level))
-        for (int ch : {2 * p, 2 * p + 1}) ex.add(key(Kind::Vec, ch), o.home(ch), o.home(p));
-      ex.run([&](std::uint64_t k) -> const Mat& { return x[x_of(k)]; }, got, cs);
-      const auto in = [&](int ch) -> const Mat& { return c_.mine(ch) ? x[ch] : at(got, key(Kind::Vec, ch)); };
-      for (int p : c_.homes(lv.level)) x[p] = vcat(in(2 * p), in(2 * p + 1));
-    }
+    if (lv.level < t.depth) stack_children(c_, lv.level, x);
     for (const auto& boxes : lv.colours) {
       pfor_each(my(boxes), [&](int box) {
         const Pivot& p = piv_[box];
@@ -603,7 +593,7 @@ void Rss::solve(Mat& b) {
   Mat rb(root_->size(), nr);
   for (int p : c_.homes(root_level_)) rb.set(root_off_[p - f], 0, x[p]);
   share_sum(c_.comm, rb);
-  root_->solve(rb, cs);
+  root_->solve(rb, c_.st.c_solve);
   for (int p : c_.homes(root_level_)) x[p] = rb.block(root_off_[p - f], 0, k_[p], nr);
 
   for (auto lv = levels_.rbegin(); lv != levels_.rend(); ++lv) {
@@ -618,17 +608,7 @@ void Rss::solve(Mat& b) {
         x[box] = std::move(s);
       });
     }
-    if (lv->level < t.depth) {
-      Exchange ex(c_.comm);
-      BlockMap src;
-      for (int p : c_.groups(lv->level))
-        for (int ch : {2 * p, 2 * p + 1}) {
-          if (c_.mine(p)) src[key(Kind::Vec, ch)] = x[p].block(ch & 1 ? k_[2 * p] : 0, 0, k_[ch], nr);
-          ex.add(key(Kind::Vec, ch), o.home(p), o.home(ch));
-        }
-      ex.run(src, src, cs);
-      for (int ch : c_.homes(lv->level + 1)) x[ch] = std::move(at(src, key(Kind::Vec, ch)));
-    }
+    if (lv->level < t.depth) split_to_children(c_, lv->level, k_, x);
   }
   for (int p : c_.homes(t.depth)) b.set(t.beg[p] - off, 0, x[p]);
 }

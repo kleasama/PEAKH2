@@ -112,6 +112,7 @@
 - id: h2.apply
   is: "H2 matrix-vector product: up, couple, down, near"
   doc: [sec:apply]
-  src: [src/h2_apply.cpp#h2_apply]
+  src: [src/h2_apply.cpp#h2_apply, src/h2_apply.cpp#segments_at_owners, src/context.cpp#stack_children,
+        src/context.cpp#split_to_children]
   uses: [h2.form, par.exchange]
   tests: [test.h2, test.bits]
