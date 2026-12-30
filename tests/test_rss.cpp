@@ -112,11 +112,13 @@ TEST(tiny_diagonal_blocks) {
   }
 }
 
-// N = 800: the smallest eigenvalues of the fill Grams are noise of both signs (51 eps without |lambda|).
+// N = 800: the smallest eigenvalues of the fill Grams are noise of both signs.  With lambda in place of |lambda|:
+// 51 eps at 1e-12 (threshold), 2 to 4.5 eps at 3e-11 (order).  Correct: 0.85 eps at 1e-9, below 0.42 eps at the others.
 TEST(small_tolerances_are_reached) {
   const auto a = body(800, 5, true);
   const Mat ref = reference(*a);
-  for (double eps : {1e-9, 1e-10, 1e-12}) check_solve("first kind, eps " + sci(eps), *a, options(eps), 1, ref);
+  for (const auto& [eps, factor] : {std::pair(1e-9, 2), {1e-10, 1}, {3e-11, 1}, {1e-12, 1}})
+    check_solve("first kind, eps " + sci(eps), *a, options(eps), factor, ref);
 }
 
 // The condition number is 1.4, but A_RR of some boxes is weak or only rounding noise (its pivots have equal size).
