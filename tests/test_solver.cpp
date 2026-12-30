@@ -395,7 +395,8 @@ TEST(wrong_input_on_1_process) {
   }
   all("scatter", [&] { s.scatter(full); });
   all("residual columns", [&] { s.sampled_residual(b, {Mat(hi - lo, 1)}, 10); });
-  all("residual count", [&] { s.sampled_residual(b, b, 0); });
+  for (int count : {-5, 0, 11, 20})
+    if (count < 1 || check::procs() > 1) all("residual count", [&] { s.sampled_residual(b, b, bad ? count : 10); });
   Options wrong = o;
   if (bad) wrong.eps = -1;
   all("options", [&] { Solver z(*a, wrong); });
