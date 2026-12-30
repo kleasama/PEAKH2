@@ -44,6 +44,9 @@ ph2_test(test_root PROCS 1 2 3 4)
 ph2_test(test_kernel)
 if(PEAKH2_PEAKMOM)
   ph2_test(test_rwg)
+  if(PEAKH2_MARCH)  # as the library: Lanes and wide_lanes() depend on it
+    target_compile_options(test_rwg PRIVATE -march=${PEAKH2_MARCH})
+  endif()
 endif()
 ph2_test(test_h2 PROCS 1 3 6)
 ph2_test(test_h2 THREADS 3)  # all cases with 3 threads, but not the 2 spheres
@@ -60,7 +63,9 @@ ph2_abort_test(build "bad entry")
 ph2_abort_test(residual "bad entry")
 ph2_abort_test(plain "unknown error")
 if(NOT PEAKH2_SANITIZE)  # the address sanitizer ends the process if there is no memory
-  ph2_abort_test(memory "std..bad_alloc")
+  ph2_abort_test(factor "std..bad_alloc")
+  ph2_abort_test(apply "std..bad_alloc")
+  ph2_abort_test(solve "std..bad_alloc")
 endif()
 # A suite that is not in the list is not built, and nobody sees it without this check.
 file(GLOB files test_*.cpp)

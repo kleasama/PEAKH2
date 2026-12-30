@@ -355,6 +355,9 @@ TEST(far_pairs_have_the_accuracy_of_peakmom) {
 }
 
 TEST(far_rule_leaves_all_other_pairs_to_peakmom) {
+#ifdef __AVX__
+  CHECK(wide_lanes());
+#endif
   const double v[9] = {1, 0, 0, 0, 1, 0, 0, 0, 0};  // diameter sqrt(2), radius sqrt(5) / 3 (vertices 0 and 1)
   const Triangle t = triangle(v);
   const double d = std::sqrt(2.0), rad = std::sqrt(5.0) / 3, nan = std::nan("");
@@ -428,6 +431,7 @@ bool common_vertex(const Call& c) {
 }
 std::vector<Call> calls;  // for triangles with a common vertex
 std::mutex calls_mutex;
+std::atomic<int> operators{0};      // PEAKMOM_OP_ bits of the pairs
 std::atomic<int> wave_calls{0};     // of the plane-wave moments
 std::atomic<int> inside{0};         // threads in PEAKMOM
 std::atomic<bool> met{false};       // 2 threads were in PEAKMOM at the same time
@@ -497,6 +501,7 @@ extern "C" int peakmom_eval_tested_pair(const double* vt, const double* vs, doub
     const std::lock_guard<std::mutex> lock(calls_mutex);
     calls.push_back(call);
   }
+  operators |= ops;
   const Inside here;
   return library(vt, vs, kr, ki, ft, fs, p, nt, ns, a, b, c, d, e, f, ops, order, zl, znl, zk, znk, i4k, i4nk);
 }
@@ -530,6 +535,16 @@ TEST(waves_call_peakmom_once_for_each_triangle) {
     CHECK(max_diff(b, first_b) == 0 && far == first_far);
   }
   omp_set_num_threads(before);
+}
+
+// The EFIE needs only the L integrals, the MFIE only the n x K integrals.
+TEST(entries_ask_only_for_their_operators) {
+  for (const auto& [alpha, want] : {std::pair(1.0, int(PEAKMOM_OP_L)), {0.0, int(PEAKMOM_OP_NK)}}) {
+    const RwgKernel a(icosphere(2, {1, 1, 1}), 2, alpha);
+    operators = 0;
+    full(a);
+    CHECK(operators == want);
+  }
 }
 
 TEST(memory_computes_each_touching_pair_once) {

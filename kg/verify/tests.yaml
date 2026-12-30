@@ -75,6 +75,7 @@
         tests/test_rwg.cpp#long_wave_gives_the_sign_of_each_rwg_function,
         tests/test_rwg.cpp#loop_currents_have_no_charge,
         tests/test_rwg.cpp#block_entries_do_not_depend_on_the_request,
+        tests/test_rwg.cpp#entries_ask_only_for_their_operators,
         tests/test_rwg.cpp#rwg_rejects_an_edge_with_3_triangles]
   uses: [test.harness]
 - id: test.farpairs
