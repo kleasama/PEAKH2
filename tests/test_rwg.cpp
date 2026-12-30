@@ -508,26 +508,28 @@ extern "C" int peakmom_eval_pw_moments(const double* v, double kr, double ki, in
   return library(v, kr, ki, p, nd, dirs, order, mom);
 }
 
-// The E and the H part use the same calls.  Equal bits for 1 and 3 threads.
+// The E and the H part use the same calls.  Equal bits for 1 and 3 threads; 1 run does not always show a data race.
 TEST(waves_call_peakmom_once_for_each_triangle) {
-  const Mesh m = icosphere(6, {1, 0.6, 0.35});
+  const Mesh m = icosphere(23, {1, 0.6, 0.35});  // the last task of each loop is not full
   const RwgKernel a(m, cplx(2, 0.5), 0.3);
   const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
-  Mat b[2];
-  cplx far[2];
   const auto check = [&](bool threads, const std::function<void()>& wave) {
     wave_calls = 0, met = false, wait_until = threads ? MPI_Wtime() + 5 : 0;
     wave();
     CHECK(wave_calls == int(m.t.size() / 3) && met == threads);
   };
   const int before = omp_get_max_threads();
-  for (int q : {0, 1}) {
-    omp_set_num_threads(q ? 3 : 1);
-    check(q, [&] { b[q] = a.plane_wave(pol, dir); });
-    check(q, [&] { far[q] = a.far_moment(b[0], pol, dir); });
+  Mat b, first_b;
+  cplx far, first_far;
+  for (int run = 0; run < 6; run++) {
+    omp_set_num_threads(run ? 3 : 1);
+    check(run, [&] { b = a.plane_wave(pol, dir); });
+    if (run == 0) first_b = b;
+    check(run, [&] { far = a.far_moment(first_b, pol, dir); });
+    if (run == 0) first_far = far;
+    CHECK(max_diff(b, first_b) == 0 && far == first_far);
   }
   omp_set_num_threads(before);
-  CHECK(max_diff(b[0], b[1]) == 0 && far[0] == far[1]);
 }
 
 TEST(memory_computes_each_touching_pair_once) {
