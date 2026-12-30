@@ -299,9 +299,12 @@ TEST(condition_estimate_against_singular_values) {
       Mat x, y;
       std::vector<double> sigma;
       svd(c.entries(all, all), x, sigma, y);
-      const double ratio = s.condition_estimate() * sigma[0] / c.norm;
-      CHECK_LE(ratio, 1.001);  // a lower limit
-      CHECK_LE(0.5, ratio);
+      const double estimate = s.condition_estimate(), ratio = estimate * sigma[0] / c.norm;
+      double most = estimate;
+      MPI_Allreduce(MPI_IN_PLACE, &most, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+      CHECK(estimate == most);  // equal on all processes
+      CHECK_LE(ratio, 1.001);   // a lower limit
+      CHECK_LE(0.74, ratio);    // 2 solves give 0.67
     }
 }
 
