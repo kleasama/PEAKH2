@@ -84,6 +84,7 @@
   doc: [tab:tests]
   src: [tests/test_rwg.cpp#far_pairs_have_the_accuracy_of_peakmom,
         tests/test_rwg.cpp#far_rule_leaves_all_other_pairs_to_peakmom,
+        tests/test_rwg.cpp#far_pairs_have_the_bits_of_their_rule,
         tests/test_rwg.cpp#blocks_of_far_pairs_against_peakmom_alone]
   uses: [test.harness]
 - id: test.nearpairs
