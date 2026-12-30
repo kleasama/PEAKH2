@@ -106,6 +106,7 @@ std::vector<Output> outputs(const Input& in, const Run& r) {
       {"MB_msg_build", q.c_build.bytes / MB, "%.2f", "messages of the build", MPI_SUM},
       {"MB_msg_factor", q.c_factor.bytes / MB, "%.2f", "messages of the LU", MPI_SUM},
       {"MB_msg_solve", q.c_solve.bytes / MB, "%.3f", "messages of the solve", MPI_SUM},
+      {"msgs_build", double(q.c_build.messages), "%.0f", "number of messages of the build", MPI_SUM},
       {"msgs_factor", double(q.c_factor.messages), "%.0f", "number of messages of the LU", MPI_SUM},
       {"s_comm_factor", q.c_factor.seconds, "%.3f", "time of the LU in messages, with the wait (s)"},
       {"updates", double(q.updates), "%.0f", "Schur updates", MPI_SUM},

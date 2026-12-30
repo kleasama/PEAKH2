@@ -1692,7 +1692,12 @@ $N$ & $\kappa$ & $P\times t$ & factors & \code{Mat} peak & before & after & befo
 
 \section{Replay model}
 \label{sec:replay}
-\code{ph2_replay} builds and factors a \code{case} of \code{ph2_run} 1 time with $P=1$, $t=1$ and \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen. The program then gives each task and each message of the build and of the LU a cost and follows the clock of each process for $P=1,2,4,\dots$ (a refined form of \eqref{eq:time}, with the owner map of $P$ processes).
+\code{ph2_replay} gives model times for $P$ processes with $t$ threads (a refined form of \eqref{eq:time}):
+\begin{enumerate}\setlength{\itemsep}{0pt}
+\item \code{record}: it builds and factors a \code{case} of \code{ph2_run} 1 time with $P=1$, $t=1$ and \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen.
+\item \code{fit}: the rate of a phase is its work (Table~\ref{tab:replaycost}) divided by its measured time.
+\item \code{Replay}: with the owner map of $P$ processes the program gives the tasks of the solver and the items of Tables~\ref{tab:messages} and \ref{tab:buildmessages} to the clocks of the processes. All items for 1 process are 1 message; equal items travel 1 time.
+\end{enumerate}
 \begin{table}[H]
 \centering
 \caption{Cost of the tasks in the replay model.}\label{tab:replaycost}
@@ -1707,8 +1712,9 @@ recompression & $8\,k^U_Xk^V_Y(k^U_X+k^V_Y)$; $100\,k^3$ & measured time; first 
 K0, K2, K3 & Table~\ref{tab:flops} & 1 rate from the time of the 3 steps\\
 K1 & $n_B^3$ & measured time\\
 level change & entries of the parent block & measured time\\
-root & $\frac83n_0^3/P$, panel $4n_0^2w$ & measured time\\
-message & bytes $\beta$ & $t_\text{lat}+t_\text{byte}\beta$; defaults 2\,$\mu$s and $10^{-10}$\,s (10\,GB/s)\\
+root & panel $4w^2(m-\frac w3)$; update of a tile $8w^2(m-\frac w2)$ & measured time; tile width $w$, $m$ rows from the diagonal down\\
+message & $\beta$ bytes, 16 more for each item & $t_\text{lat}+t_\text{byte}\beta$; defaults 2\,$\mu$s and $10^{-10}$\,s (10\,GB/s)\\
+broadcast & $\beta$ bytes to all, $q=\lceil\log_2P\rceil$ & $q\,t_\text{lat}+\min(q,2)\,t_\text{byte}\beta$; sum and maximum: 2 times this\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1718,6 +1724,8 @@ Task $j$ has the time $T_j$ and the chain $S_j=\sigma_jT_j$. With $t$ threads a 
 \label{eq:wave}
 \end{equation}
 Products: $\sigma=\min(1,F_0/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+37/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. Option \code{entry} sets the time of 1 matrix entry, for example $10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
+
+Test \code{ph2_replay.model} compares the model with runs. The number of messages and the bytes of the build are those of the counters (ellipsoid $N=2000$ and 4000, plates $N=3042$; $P=2$, 4, 8). The bytes of the LU are 8 to 20\,\% too large: a Gram below $\tau/20$ travels as an empty block, but the trace does not have its norm.
 
 %======================================================================================
 \chapter{Data structures}

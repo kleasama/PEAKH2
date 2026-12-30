@@ -74,18 +74,19 @@ function(ph2_bench_error name text)  # the program must end with an error
   set_tests_properties(${name} PROPERTIES FAIL_REGULAR_EXPRESSION "exit code 0")
 endfunction()
 if(PEAKH2_BENCH)
-  ph2_bench_test(ph2_replay.no_far_field "\"P\":2" $<TARGET_FILE:ph2_replay> n 60)
-  # Key root: 63; 36 for the default k 1.
-  ph2_bench_test(ph2_replay.case "\"N\":578.*\"eps\":0.001,.*\"root\":6[0-9],.*\"P\":2.*\"MB_factor\":[1-9]"
+  ph2_bench_test(ph2_replay.no_far_field "\"P\":2,.*\"msgs_factor\":2}" $<TARGET_FILE:ph2_replay> n 60)
+  # Key n_root: 63; 36 for the default k 1.
+  ph2_bench_test(ph2_replay.case "\"N\":578,\"k\":15,\"eps\":0.001,.*\"n_root\":6[0-9],.*\"P\":2,.*\"MB_msg_build\":[1-9]"
                  $<TARGET_FILE:ph2_replay> case plates n 600 k 15 eps 1e-3)
   ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9]" $<TARGET_FILE:ph2_run> n 600 dense 1)
   ph2_bench_error(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
   ph2_bench_error(ph2_run.not_a_number "alpha 0,5: not a number" $<TARGET_FILE:ph2_run> alpha 0,5)
   ph2_bench_error(ph2_run.fault "error on another process" $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
-  foreach(c wrong_values every_option same_hash)
-    add_test(NAME ph2_run.${c} COMMAND sh ${PROJECT_SOURCE_DIR}/bench/check.sh ${c} $<TARGET_FILE:ph2_run>
+  foreach(id ph2_run.wrong_values ph2_run.every_option ph2_run.same_hash ph2_replay.model)
+    string(REGEX REPLACE ".*[.]" "" check ${id})
+    add_test(NAME ${id} COMMAND sh ${PROJECT_SOURCE_DIR}/bench/check.sh ${check} $<TARGET_FILE:ph2_run>
              ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG})
-    set_tests_properties(ph2_run.${c} PROPERTIES PROCESSORS 4 TIMEOUT 60 ENVIRONMENT
+    set_tests_properties(${id} PROPERTIES PROCESSORS 4 TIMEOUT 60 ENVIRONMENT
       "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1;OMPI_MCA_rmaps_base_oversubscribe=1;OMPI_MCA_hwloc_base_binding_policy=none")
   endforeach()
 endif()
@@ -102,6 +103,6 @@ if(PEAKH2_BENCH AND PEAKH2_PEAKMOM)
   file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/inward.off  # tetrahedron
        "OFF\n4 4 0\n0 0 0\n1 0 0\n0 1 0\n0 0 1\n3 0 1 2\n3 0 3 1\n3 0 2 3\n3 1 3 2\n")
   ph2_bench_test(ph2_scatter.inward "warning: the volume is negative" $<TARGET_FILE:ph2_scatter> inward.off 1)
-  ph2_bench_test(ph2_scatter.wrong_k "k -1: not above 0" $<TARGET_FILE:ph2_scatter> ${sphere} -1)
-  ph2_bench_test(ph2_scatter.no_file "no.off: cannot open" $<TARGET_FILE:ph2_scatter> no.off 1)
+  ph2_bench_error(ph2_scatter.wrong_k "k -1: not above 0" $<TARGET_FILE:ph2_scatter> ${sphere} -1)
+  ph2_bench_error(ph2_scatter.no_file "no.off: cannot open" $<TARGET_FILE:ph2_scatter> no.off 1)
 endif()
