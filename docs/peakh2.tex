@@ -1745,10 +1745,26 @@ Task $j$ has the time $T_j$ and the chain $S_j=\sigma_jT_j$. With $t$ threads a 
 \end{equation}
 Products: $\sigma=\min(1,F_0/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+37/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
 
-Test \code{ph2_replay.model} compares the model with runs. The number of messages and the bytes of build and solve are those of the counters (ellipsoid $N=2000$ and 4000, plates $N=3042$; $P=2$, 4, 8). The bytes of the LU are 8 to 20\,\% too large: a Gram below $\tau/20$ travels as an empty block, but the trace does not have its norm.
+Model against the counters of \code{ph2_run}, $P=2$, 4, 8: the numbers of messages and the bytes of build and solve are equal. For other $P$ the build differs by up to 5\,\% in messages and 12\,\% in bytes, because the model has 1 mean sample size. The bytes of the LU are too large, because a Gram below $\tau/20$ travels as an empty block, but the trace does not have its norm. The excess is largest for small $\kappa$ and $P=2$ (Table~\ref{tab:replaybytes}).
 \begin{table}[H]
 \centering
-\caption{Speedup against $1\times1$, \textbf{model values}: \code{ph2_replay n 128000 k 10 pmax 1024 threads 64}. Rows ``measured'': \code{ph2_run} on the 4 cores of Table~\ref{tab:scaling}, shortest time of 3 runs in turn with the model.}\label{tab:replaypairs}
+\caption{Bytes of the LU in the model above those of the run. $\varepsilon=10^{-4}$.}\label{tab:replaybytes}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+problem & $N$ & $\kappa$ & $P$ & excess (\%)\\
+\midrule
+ellipsoid & 2000 to 16\,000 & 1 & 2, 4, 8 & 13 to 44\\
+ellipsoid & 2000 to 16\,000 & 10 & 2, 4, 8 & 5 to 14\\
+ellipsoid & 128\,000; 512\,000 & 10 & 4 & 16; 21\\
+plates & 3042 & 5; 10 & 2, 4, 8 & 6 to 36\\
+sphere, RWG & 750 & 3 & 2, 4, 8 & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+Test \code{ph2_replay.model} makes this comparison for the ellipsoid with $N=2000$, $\kappa=5$, $P=2$ and 3; limit for the bytes of the LU: 20\,\%. For $P=t=1$ it compares the times; limit: 10\,\%.
+\begin{table}[H]
+\centering
+\caption{Speedup against $1\times1$, \textbf{model values}: \code{ph2_replay n 128000 k 10 pmax 1024 threads 64}. Rows ``measured'': \code{ph2_run} on the same 4 cores (machine of Table~\ref{tab:scalingrwg}), shortest time of 3 runs in turn with the model.}\label{tab:replaypairs}
 \begin{tabular}{@{}rlrrr@{}}
 \toprule
 $P\,t$ & $P\times t$ & build & LU & solve\\
@@ -1781,7 +1797,8 @@ $P\,t$ & $P\times t$ & build & LU & solve\\
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item Processes, $4\times1$: the model time divided by the measured time is 0.96 (build), 1.09 (LU), 0.87 (solve).
-\item Threads, $1\times4$: 0.71, 0.54, 0.53. The threads of 1 process lose a factor of 1.4 to 1.9 that is not in the model. So the model prefers threads, but on 4 cores processes are faster. The best pair for a large node needs a measurement.
+\item Threads, $1\times4$: 0.71, 0.54, 0.53. The threads of 1 process lose a factor of 1.4 to 1.9 that is not in the model. So the model prefers threads, but on these 4 cores processes are faster. The best pair for a large node needs a measurement.
+\item Table~\ref{tab:scaling} is from another machine (2.6\,GHz). There the speedups for this problem are 2.4, 2.4, 2.7 with $4\times1$ and 2.8, 2.1, 2.3 with $1\times4$: threads are faster in the build, processes in LU and solve.
 \item In the model few processes with many threads have the fewest messages and the best balance: the LU with $16\times4$ is 1.6 times faster than with $64\times1$.
 \end{itemize}
 
@@ -1879,7 +1896,7 @@ file (\code{src/}) & content & chapter\\
 \midrule
 \code{bench/run.cpp} & driver \code{ph2_run}; 1 JSON line for each run; \code{ph2_run help}: options and keys & \ref{ch:verification}\\
 \code{bench/args.hpp}, \code{cases.hpp}, \code{mie.hpp} & command line, problems, Mie series & \ref{ch:verification}\\
-\code{bench/replay.cpp} & scaling model \code{ph2_replay} & \ref{ch:parallel}\\
+\code{bench/replay.cpp}, \code{clock.hpp} & scaling model \code{ph2_replay} & \ref{ch:parallel}\\
 \code{bench/blocks.cpp} & \code{ph2_blocks}: data of Figure~\ref{fig:blocks} & \ref{ch:h2}\\
 \code{examples/scatter.cpp} & \code{ph2_scatter}: OFF mesh to radar cross section & \ref{ch:notes}\\
 \bottomrule
@@ -2442,7 +2459,7 @@ $N$ & $\kappa$ & $P$ & $t$ & build & LU & solve & factors & sum & largest & larg
 
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item The times grow by 113 (build) and 133 (LU) from $N=4000$ to $512\,000$: 128 times more unknowns. The memory of the factors grows by 91.
-\item Speedup on 4 cores: $N=32\,000$: build 2.3 to 3.4, LU 2.2 to 2.6; $N=128\,000$: build 2.4 to 2.8, LU 2.1 to 2.4. 4 independent copies of 1 run need 1.3 times the build time of 1 copy, a speedup of 3.1 for the work of 4 cores.
+\item Speedup on 4 cores: $N=32\,000$: build 2.3 to 3.4, LU 2.2 to 2.6; $N=128\,000$: build 2.4 to 2.8, LU 2.1 to 2.4. The machine of Table~\ref{tab:replaypairs} gives 2.8 to 3.8 and 2.2 to 3.8. 4 independent copies of 1 run need 1.3 times the build time of 1 copy, a speedup of 3.1 for the work of 4 cores.
 \item The machine is virtual. For $N\ge32\,000$ the build and LU times of equal runs differ by up to 45\,\%, the solve times by up to 70\,\%.
 \item Weak scaling with 32\,000 unknowns for each process, $P=1,2,4$: build 5.38, 6.12, 8.04\,s; LU 2.88, 3.63, 4.35\,s.
 \item Processes against threads on 4 cores, $N=512\,000$: LU 15.7\,s with $P=4$ and 21.1\,s with $t=4$; build 28.2\,s and 27.9\,s.
@@ -2517,7 +2534,7 @@ $-1$ without the 3-point rule & 6.9 & 104 & $4.3\cdot10^{-5}$ & 46.5 & 45\\
 Table~\ref{tab:boxspeed} gives the LU time with the split of Section~\ref{sec:boxthreads}. The chain of all loops is their least time for any $t$.
 \begin{table}[H]
 \centering
-\caption{LU time with threads in 1 box. Rows with $t=32$: \textbf{model values}.}\label{tab:boxspeed}
+\caption{LU time with threads in 1 box, machine of Table~\ref{tab:scalingrwg}. Rows with $t=32$: \textbf{model values}.}\label{tab:boxspeed}
 \begin{tabular}{@{}lrrrl@{}}
 \toprule
 quantity & $N$ & $\kappa$ & $P\times t$ & time (s)\\
@@ -2554,15 +2571,15 @@ model & 128\,000 & 10 & $64\times32$ & 0.16\\
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$,{$N=128\,000$, $\kappa=44$}}
 \end{axis}
 \end{tikzpicture}
-\caption{\textbf{Replay model} (Section~\ref{sec:replay}), no measurement: parallel efficiency $T_1/(P\,T_P)$ with $t=1$, $t_\text{lat}=2$\,$\mu$s, 10\,GB/s. Ellipsoid, $\varepsilon=10^{-4}$, $\kappa=10$ if not given.}
+\caption{\textbf{Replay model} (Section~\ref{sec:replay}), no measurement: parallel efficiency $T_1/(P\,T_P)$ with $t=1$, rates of the machine of Table~\ref{tab:scalingrwg}, $t_\text{lat}=2$\,$\mu$s, 10\,GB/s. Ellipsoid, $\varepsilon=10^{-4}$, $\kappa=10$ if not given.}
 \label{fig:replay}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item Model against measurement, $N=512\,000$, $P=4$, same session (2 runs): build 13.1 against 13.6 to 16.3\,s, LU 9.1 against 9.1 to 9.4\,s, solve 0.49 against 0.55 to 0.60\,s. The model does not contain the memory bandwidth that 4 processes share.
+\item Model against measurement, $N=512\,000$, $P=4$, machine of Table~\ref{tab:scalingrwg} (2 runs): build 13.1 against 13.6 to 16.3\,s, LU 9.1 against 9.1 to 9.4\,s, solve 0.49 against 0.55 to 0.60\,s. The model does not contain the memory bandwidth that 4 processes share.
 \item The build scales to about $P=64$: its tasks are independent on each level, and a sample moves between the processes of 1 group only. Tree, lists and owner map need 0.03 to 0.05\,s on each process ($N=128\,000$), a third of the build time for $P=256$.
 \item With RWG entries (mean 1.0\,$\mu$s, Table~\ref{tab:scalingrwg}) the build efficiency for $N=32\,000$ is 0.94, 0.85, 0.64 for $P=16$, 64, 256. The model gives each entry the same time.
 \item The LU does not scale in the strong sense. A coarse level has fewer boxes than $P\,n_\text{col}$. For $N=128\,000$ the speedup does not go above 65, also with $t=64$ (Table~\ref{tab:replaypairs}). The chain of 1 box is the QR and the eigenvalue solver of K1.
-\item Weak scaling of the LU with $n$ unknowns for each process: $\frac{P\,T_1(n)}{T_1(Pn)}\,E_P(Pn)$, with the efficiency $E_P$ of Figure~\ref{fig:replay} and the measured time $T_1$ of 1 thread: 0.82, 2.88, 10.6, 43.9\,s for $N=8000$, $32\,000$, $128\,000$, $512\,000$ (best of 2 to 6 runs). $n=32\,000$: 0.94, 0.73 for $P=4$, 16. $n=8000$: 0.89, 0.69, 0.50 for $P=4$, 16, 64.
+\item Weak scaling of the LU with $n$ unknowns for each process: $\frac{P\,T_1(n)}{T_1(Pn)}\,E_P(Pn)$, with the efficiency $E_P$ of Figure~\ref{fig:replay} and the measured time $T_1$ of 1 thread (machine of Table~\ref{tab:scaling}): 0.82, 2.88, 10.6, 43.9\,s for $N=8000$, $32\,000$, $128\,000$, $512\,000$ (best of 2 to 6 runs). $n=32\,000$: 0.94, 0.73 for $P=4$, 16. $n=8000$: 0.89, 0.69, 0.50 for $P=4$, 16, 64.
 \end{itemize}
 
 %======================================================================================
