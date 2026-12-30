@@ -58,7 +58,7 @@ Mesh plate(int nx, int ny, double lx, double ly);                // z = 0, norma
 class RwgKernel final : public Kernel {
  public:
   RwgKernel(Mesh m, cplx k, double alpha, int order = 0);
-  int size() const override { return int(half_.size() / 2); }
+  int size() const override { return int(half_.size()); }
   std::vector<double> points() const override;
   void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override;
   std::unique_ptr<Kernel> with_memory() const override;  // keeps the pairs with a common vertex (alg:nearpairs)
@@ -70,7 +70,7 @@ class RwgKernel final : public Kernel {
  private:
   using Pair = std::array<cplx, 9>;  // [a + 3 b]: local functions a, b of a test and a source triangle
   struct Memory;
-  std::array<double, 9> corners(int t) const;  // 3 x 3 vertices
+  std::array<std::array<double, 3>, 3> corners(int t) const;
   bool common_vertex(int t, int s) const;
   Pair pair(int t, int s) const;  // 1 PEAKMOM call
   Pair near_pair(int t, int s, const Memory* memory) const;
@@ -80,7 +80,7 @@ class RwgKernel final : public Kernel {
   cplx k_;
   double alpha_;
   int order_;
-  std::vector<int> half_;  // 2 per DoF, + then -: 3 x triangle + local index of the vertex opposite the edge
+  std::vector<std::array<int, 2>> half_;  // DoF, + and -: 3 x triangle + local index of the vertex opposite the edge
 };
 #endif
 

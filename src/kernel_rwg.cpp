@@ -15,6 +15,17 @@
 namespace ph2 {
 
 namespace {
+using V3 = std::array<double, 3>;
+V3 operator-(const V3& a, const V3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+V3 cross(const V3& a, const V3& b) {
+  return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+double dot(const V3& a, const V3& b) {
+  double s = 0;
+  for (int c = 0; c < 3; c++) s += a[c] * b[c];
+  return s;
+}
+double length(const V3& a) { return std::hypot(a[0], a[1], a[2]); }
 void check(int st) {
   if (st != PEAKMOM_OK) throw std::runtime_error("peakmom: status " + std::to_string(st));
 }
@@ -24,18 +35,18 @@ struct Use {  // of a triangle by a DoF: position in the DoF list, local functio
 };
 using Uses = std::vector<std::pair<int, std::vector<Use>>>;  // by triangle number
 // Each triangle 1 time: its integrals serve all its DoFs in the list.
-Uses triangle_uses(const std::vector<int>& half, const std::vector<int>& dofs) {
+Uses triangle_uses(const std::vector<std::array<int, 2>>& half, const std::vector<int>& dofs) {
   std::map<int, std::vector<Use>> u;
   for (int pos = 0; pos < int(dofs.size()); pos++)
     for (int side : {0, 1}) {
-      const int h = half[2 * std::size_t(dofs[pos]) + side];
+      const int h = half[dofs[pos]][side];
       u[h / 3].push_back({pos, h % 3, side ? -1.0 : 1.0});
     }
   return Uses(u.begin(), u.end());
 }
 // The half functions + and - of each interior edge.  h = 3 t + a: triangle t, edge opposite its vertex a.
 // The triangle with the lower number has the +.  DoF order: ascending h of the -.
-std::vector<int> half_functions(const std::vector<int>& triangles) {
+std::vector<std::array<int, 2>> half_functions(const std::vector<int>& triangles) {
   const int n = int(triangles.size() / 3) * 3;
   std::vector<std::array<int, 3>> edges(n);  // 2 vertices in ascending order, h
   for (int h = 0; h < n; h++) {
@@ -51,10 +62,10 @@ std::vector<int> half_functions(const std::vector<int>& triangles) {
     if (i > 1 && equal(i - 2, i)) throw std::invalid_argument("RwgKernel: edge with more than 2 triangles");
     plus[edges[i][2]] = edges[i - 1][2];
   }
-  std::vector<int> half;
-  half.reserve(n);
+  std::vector<std::array<int, 2>> half;
+  half.reserve(n / 2);
   for (int h = 0; h < n; h++)
-    if (plus[h] >= 0) half.insert(half.end(), {plus[h], h});
+    if (plus[h] >= 0) half.push_back({plus[h], h});
   return half;
 }
 }  // namespace
@@ -62,19 +73,18 @@ std::vector<int> half_functions(const std::vector<int>& triangles) {
 RwgKernel::RwgKernel(Mesh m, cplx k, double alpha, int order)
     : m_(std::move(m)), k_(k), alpha_(alpha), order_(order), half_(half_functions(m_.t)) {}
 
-std::array<double, 9> RwgKernel::corners(int t) const {
-  std::array<double, 9> v;
-  for (int a = 0; a < 3; a++) std::copy_n(&m_.v[3 * std::size_t(m_.t[3 * std::size_t(t) + a])], 3, &v[3 * a]);
+std::array<V3, 3> RwgKernel::corners(int t) const {
+  std::array<V3, 3> v;
+  for (int a = 0; a < 3; a++) std::copy_n(&m_.v[3 * std::size_t(m_.t[3 * std::size_t(t) + a])], 3, v[a].begin());
   return v;
 }
 
 std::vector<double> RwgKernel::points() const {
   std::vector<double> x;
-  x.reserve(3 * std::size_t(size()));
-  for (int i = 0; i < size(); i++) {
-    const int h = half_[2 * std::size_t(i)];
+  x.reserve(3 * half_.size());
+  for (const auto& [h, minus] : half_) {
     const auto v = corners(h / 3);
-    for (int c = 0; c < 3; c++) x.push_back(0.5 * (v[3 * ((h + 1) % 3) + c] + v[3 * ((h + 2) % 3) + c]));
+    for (int c = 0; c < 3; c++) x.push_back(0.5 * (v[(h + 1) % 3][c] + v[(h + 2) % 3][c]));
   }
   return x;
 }
@@ -89,7 +99,7 @@ RwgKernel::Pair RwgKernel::pair(int t, int s) const {
   const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
   Pair zl = {}, znk = {}, z;
   double i4[9] = {};
-  check(peakmom_eval_tested_pair(corners(t).data(), corners(s).data(), k_.real(), k_.imag(), PEAKMOM_RWG,
+  check(peakmom_eval_tested_pair(corners(t)[0].data(), corners(s)[0].data(), k_.real(), k_.imag(), PEAKMOM_RWG,
                                  PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops,
                                  order_, l ? zl.data() : nullptr, nullptr, nullptr, nk ? znk.data() : nullptr,
                                  nullptr, nk ? i4 : nullptr));
@@ -155,7 +165,7 @@ RwgKernel::Pair RwgKernel::near_pair(int t, int s, const Memory* memory) const {
 void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const {
   const Uses ur = triangle_uses(half_, rows), uc = triangle_uses(half_, cols);
   const int nr = int(ur.size()), nc = int(uc.size());
-  const auto geometry = [&](int t) { return test_tri(corners(t).data()); };
+  const auto geometry = [&](int t) { return test_tri(corners(t)[0].data()); };
   std::vector<TestTri> test;
   for (const auto& u : ur) test.push_back(geometry(u.first));
   const bool simd = order_ == 0 && k_.imag() == 0 && k_.real() > 1e-150;  // 1 / k^2 must be finite
@@ -181,45 +191,39 @@ void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols,
 }
 
 // int_S f_n . u exp(i k d.r) dS, or with n x f_n in place of f_n (rot).
-std::vector<cplx> RwgKernel::moments(const std::array<double, 3>& u, const std::array<double, 3>& d, bool rot) const {
+std::vector<cplx> RwgKernel::moments(const V3& u, const V3& d, bool rot) const {
   std::vector<cplx> out(size());
-  for (std::size_t q = 0; q < half_.size(); q++) {
-    const int loc = half_[q] % 3;
-    const auto v = corners(half_[q] / 3);
-    double e1[3], e2[3], n[3];
-    for (int c = 0; c < 3; c++) e1[c] = v[3 + c] - v[c], e2[c] = v[6 + c] - v[c];
-    for (int c = 0; c < 3; c++) n[c] = e1[(c + 1) % 3] * e2[(c + 2) % 3] - e1[(c + 2) % 3] * e2[(c + 1) % 3];
-    const double a2 = std::hypot(n[0], n[1], n[2]);
-    const double *p = &v[3 * ((loc + 1) % 3)], *r = &v[3 * ((loc + 2) % 3)];
-    const double len = std::hypot(p[0] - r[0], p[1] - r[1], p[2] - r[2]);
-    cplx mom[3];
-    check(peakmom_eval_pw_moments(v.data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, mom));
-    for (int j = 0; j < 3; j++) {
-      double f[3];
-      for (int c = 0; c < 3; c++) f[c] = len / a2 * (v[3 * j + c] - v[3 * loc + c]);
-      double s = 0;
-      for (int c = 0; c < 3; c++) {
-        const double g = rot ? (n[(c + 1) % 3] * f[(c + 2) % 3] - n[(c + 2) % 3] * f[(c + 1) % 3]) / a2 : f[c];
-        s += g * u[c];
+  for (int i = 0; i < size(); i++)
+    for (int side : {0, 1}) {
+      const int a = half_[i][side] % 3;
+      const auto v = corners(half_[i][side] / 3);
+      const V3 n = cross(v[1] - v[0], v[2] - v[0]);
+      const double a2 = length(n), len = length(v[(a + 1) % 3] - v[(a + 2) % 3]);
+      cplx mom[3];
+      check(peakmom_eval_pw_moments(v[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, mom));
+      for (int j = 0; j < 3; j++) {
+        V3 f = v[j] - v[a];
+        for (double& x : f) x *= len / a2;
+        if (rot) {
+          f = cross(n, f);
+          for (double& x : f) x /= a2;
+        }
+        out[i] += (side ? -1.0 : 1.0) * dot(f, u) * mom[j];
       }
-      out[q / 2] += (q % 2 ? -1.0 : 1.0) * s * mom[j];
     }
-  }
   return out;
 }
 
-Mat RwgKernel::plane_wave(const std::array<double, 3>& pol, const std::array<double, 3>& dir) const {
+Mat RwgKernel::plane_wave(const V3& pol, const V3& dir) const {
   // EFIE: <f, E> / zeta.  MFIE: <f, n x H> = -<n x f, zeta H> / zeta, zeta H = dir x E.  (eq:planewave)
   constexpr double zeta = 376.730313668;
-  const std::array<double, 3> h = {dir[1] * pol[2] - dir[2] * pol[1], dir[2] * pol[0] - dir[0] * pol[2],
-                                   dir[0] * pol[1] - dir[1] * pol[0]};
-  const auto e = moments(pol, dir, false), m = moments(h, dir, true);
+  const auto e = moments(pol, dir, false), m = moments(cross(dir, pol), dir, true);
   Mat b(size(), 1);
   for (int i = 0; i < size(); i++) b(i, 0) = (alpha_ * e[i] - (1 - alpha_) * m[i]) / zeta;
   return b;
 }
 
-cplx RwgKernel::far_moment(const Mat& x, const std::array<double, 3>& pol, const std::array<double, 3>& dir) const {
+cplx RwgKernel::far_moment(const Mat& x, const V3& pol, const V3& dir) const {
   const auto f = moments(pol, {-dir[0], -dir[1], -dir[2]}, false);
   cplx s = 0;
   for (int i = 0; i < size(); i++) s += x(i, 0) * f[i];
