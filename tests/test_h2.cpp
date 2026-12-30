@@ -382,6 +382,32 @@ TEST(build_uses_the_kernel_with_memory) {
   CHECK(a.alive == 0);
 }
 
+// Each near entry is computed 1 time; up to 6 blocks with the same rows are 1 kernel call.
+TEST(near_blocks_are_computed_once_in_groups) {
+  struct Counts : Derived {
+    using Derived::Derived;
+    mutable std::atomic<int> calls{0};
+    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
+      calls++;
+      g_->block(r, c, m);
+    }
+  } a(body(1000));
+  Context c(a, options(1e-4), MPI_COMM_WORLD);
+  H2 h = build_h2(c);
+  const auto before = c.st.entries;
+  a.calls = 0;
+  build_near(c, h);
+  std::int64_t entries = 0;
+  int calls = 0;
+  for (int x : c.homes(c.tree.depth)) {
+    for (int y : c.lists.near[x])
+      if (y != x) entries += std::int64_t(c.tree.size(x)) * c.tree.size(y);  // the diagonal blocks are in build_h2
+    calls += (int(c.lists.near[x].size()) - 1 + 5) / 6;
+  }
+  CHECK(c.st.entries - before == entries);
+  CHECK(a.calls == calls);
+}
+
 TEST(small_systems_have_no_far_field) {
   for (int n : {1, 2, 20, 60}) {
     const auto a = body(n);

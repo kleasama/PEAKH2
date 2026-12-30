@@ -68,7 +68,8 @@ TEST(same_bits_as_one_process) {
 }
 
 TEST(tiles_are_shared_evenly) {
-  RootLu f(MPI_COMM_WORLD, 100, 6);  // 17 tiles, the last tile has 4 columns
+  RootLu f(MPI_COMM_WORLD, 100, 6);  // the last tile has 4 columns
+  CHECK(f.tiles() == 17);
   std::int64_t sum = f.bytes(), top = sum;
   MPI_Allreduce(MPI_IN_PLACE, &sum, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(MPI_IN_PLACE, &top, 1, MPI_INT64_T, MPI_MAX, MPI_COMM_WORLD);
