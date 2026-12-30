@@ -146,6 +146,7 @@ void split_to_children(Context& c, int level, const std::vector<int>& rows, std:
     const auto [p, ch, out] = task;
     *out = x[p].block(ch % 2 ? rows[2 * p] : 0, 0, rows[ch], x[p].cols());
   });
+  for (int p : c.homes(level)) x[p] = Mat();
   ex.run(part, part, c.st.c_solve);
   for (int ch : c.homes(level + 1)) x[ch] = std::move(at(part, key(Kind::Vec, ch)));
 }
