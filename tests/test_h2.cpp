@@ -100,7 +100,8 @@ TEST(product_of_two_plates) {
   check_product("gap split", *plates(1152), o, 4);
 }
 
-#ifdef PEAKH2_WITH_PEAKMOM
+// Not with the address sanitizer, which needs minutes for these meshes: there test_rss has the RWG kernel.
+#if defined(PEAKH2_WITH_PEAKMOM) && !defined(__SANITIZE_ADDRESS__)
 TEST(product_of_the_rwg_cfie) { check_product("cfie", *cfie_sphere(4, 2), options(1e-3, 20), 1); }
 // Large and small boxes at 1 level.  With the smaller diameter in the admissibility: 78 eps.
 // Only with 1 process and 1 thread: 5 s, and the bits do not depend on them.

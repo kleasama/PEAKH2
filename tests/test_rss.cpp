@@ -626,7 +626,8 @@ TEST(entries_that_are_not_finite) {
   fails("2 equal points", PointKernel(c, 5));  // 1 / 0
 }
 
-#ifdef PEAKH2_WITH_PEAKMOM
+// Not with the address sanitizer, which needs minutes for these meshes: there the Mie case has the RWG kernel.
+#if defined(PEAKH2_WITH_PEAKMOM) && !defined(__SANITIZE_ADDRESS__)
 TEST(rwg_systems_against_dense_lu) {
   const Result r = check_solve("cfie", *cfie_sphere(5, 2), options(1e-3, 30), 1);
   CHECK(r.lists.top < r.tree.depth);
@@ -638,7 +639,9 @@ TEST(rwg_systems_against_dense_lu) {
   check_solve("efie", RwgKernel(icosphere(5, {1, 1, 1}), 2, 1), options(1e-4, 30), 3);
   check_solve("efie, open plate", RwgKernel(plate(12, 12, 1, 1), 6, 1), options(1e-3, 30), 6);
 }
+#endif
 
+#ifdef PEAKH2_WITH_PEAKMOM
 namespace {
 // Far-field amplitudes {S1, S2}(cos t) of a PEC sphere with size parameter z, time factor exp(-i w t).
 // a_n = psi_n'/xi_n', b_n = psi_n/xi_n;  psi_n = z j_n, xi_n = z h_n^(1) (Bohren, Huffman: m -> infinity).
