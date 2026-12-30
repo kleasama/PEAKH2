@@ -28,7 +28,7 @@ struct Round {  // the blocks of 1 colour round
   std::vector<Box> boxes;        // pivot boxes that touch this process
   std::vector<Slot> ring, near;  // partners x in D2(b); in N(b) without b
 };
-struct Panel {  // of a near slot; no matrix if no target of the panel is here
+struct Panel {  // of a near slot; no matrix if this process does not have the panel
   const Mat* m = nullptr;
   double norm = 0;
 };
