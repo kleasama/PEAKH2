@@ -104,6 +104,9 @@ TEST(gap_split_keeps_sheets_apart) {
   CHECK(split(74, 0.1) == 100 && split(126, 0.1) == 100);
   CHECK(split(80, 0) == 100);     // option off
   CHECK(split(80, 0.5) == 100);   // gap below the threshold
+  std::vector<double> x;  // 2 gaps: the largest one, not the last one
+  for (int i = 0; i < 200; i++) x.insert(x.end(), {i / 200.0 + (i < 90 ? 0 : 0.5) + (i < 110 ? 0 : 0.3), 0, 0});
+  CHECK(tree(x, 50, 0.1).size(2) == 90);
 }
 
 TEST(tree_rejects_empty_input) {

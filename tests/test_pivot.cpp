@@ -94,6 +94,14 @@ TEST(only_directions_below_2_guards_are_weak) {
   CHECK_LE(std::abs(p.ratio / (10 * g) - 1), 1e-12);
 }
 
+// Without the 2 zeros, all pivots are small against the reference 1.
+TEST(second_try_has_the_same_reference) {
+  Mat a = diagonal({0, 0, 1e-3, 1e-3, 1e-3, 1e-3});
+  const Pivot p = eliminate_box(a, split(Mat(6, 0)), split(Mat(6, 0)), 1, 1e-5);
+  CHECK(p.guarded && p.us.cols() == 2);
+  CHECK_LE(std::abs(p.ratio / 1e-3 - 1), 1e-12);
+}
+
 // 1 large, 1 zero and 98 small singular values: without the zero the ratio is again below the guard.
 TEST(second_failure_keeps_all_directions) {
   const int n = 100;

@@ -37,6 +37,7 @@ Mat solve(MPI_Comm c, const Mat& a, const Mat& b, int tile) {
   MPI_Allreduce(MPI_IN_PLACE, sent, 2, MPI_INT64_T, MPI_SUM, c);
   for (int k = 0; k < f.tiles() && procs > 1; k++) panels += 16LL * f.width(k) * (n - f.begin(k));
   CHECK(sent[0] == panels && sent[1] == (procs > 1 ? f.tiles() : 0));
+  CHECK((st.seconds > 0) == (procs > 1));
   Mat x = b;
   f.solve(x, st);
   return x;
@@ -104,17 +105,19 @@ TEST(singular_matrix_throws_on_all_processes) {
 
 // No pivot is exactly 0: only the ratio shows the fault.
 TEST(pivot_ratio_shows_a_nearly_singular_matrix) {
-  for (double v : {1e-3, 1e-17}) {
-    Mat a = Mat::identity(20);
-    a(7, 7) = v;
-    a(12, 7) = v / 2;
-    a(3, 3) = 4;  // largest pivot
-    RootLu f(MPI_COMM_WORLD, 20, 5);
-    f.add(0, 0, a);
-    CommStats st;
-    f.factor(st);
-    CHECK_LE(std::abs(4 * f.pivot_ratio() / v - 1), 1e-12);
-  }
+  for (double size : {1.0, 1e-3})
+    for (double v : {1e-3, 1e-17}) {
+      Mat a(20, 20);
+      for (int i = 0; i < 20; i++) a(i, i) = size;
+      a(7, 7) = v * size;
+      a(12, 7) = v * size / 2;
+      a(3, 3) = 4 * size;  // largest pivot
+      RootLu f(MPI_COMM_WORLD, 20, 5);
+      f.add(0, 0, a);
+      CommStats st;
+      f.factor(st);
+      CHECK_LE(std::abs(4 * f.pivot_ratio() / v - 1), 1e-12);
+    }
 }
 
 TEST(empty_root) {
