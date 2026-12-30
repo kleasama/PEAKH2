@@ -17,17 +17,17 @@
 - id: rss.slots
   is: "slot = (pivot box, partner, side): 1 array per colour round, 1 parallel loop per step"
   doc: [sec:round]
-  src: [src/rss_factor.cpp#Slot, src/rss_factor.cpp#Range, src/rss_factor.cpp#Elimination::make_round]
+  src: [src/rss_factor.cpp#Slot, src/rss_factor.cpp#Range, src/rss_factor.cpp#Elimination::open_round]
   uses: [rss.open_level, dense.pfor]
 - id: rss.closure
   is: each update goes to a near or fill block; the parent pair is again in N or D2
   doc: [prop:closure, sec:closure]
-  src: [src/rss_factor.cpp#Elimination::assemble_parent]
+  src: [src/rss_factor.cpp#Elimination::assemble_parents]
   uses: [rss.fill]
 - id: rss.extend
   is: "basis extension: eigenvectors of the fill Gram in the complement with |eigenvalue| > tau^2"
   doc: [sec:extension, eq:fillgram, eq:dropped, tab:smalleps]
-  src: [src/pivot.cpp#extend, src/rss_factor.cpp#Elimination::fill_grams,
+  src: [src/pivot.cpp#extend, src/rss_factor.cpp#Elimination::form_grams, src/rss_factor.cpp#take_sum,
         src/rss_factor.cpp#Elimination::extend_and_pivot]
   uses: [rss.scale, rss.fill, dense.eig, dense.qr]
   tests: [test.pivot, test.rss, test.small_eps]
@@ -66,17 +66,18 @@
 - id: rss.panel
   is: panels H = T^r A_BY and G = A_XB T^c; projection of row and column B to the skeleton
   doc: [eq:panels]
-  src: [src/rss_factor.cpp#Elimination::panels, src/rss.hpp#Level]
+  src: [src/rss_factor.cpp#Elimination::form_panels, src/rss_factor.cpp#Elimination::project_near,
+        src/rss_factor.cpp#Elimination::project_fill, src/rss.hpp#Level]
   uses: [rss.generators, rss.slots]
 - id: rss.update
   is: Schur update A_XY -= G_X H_Y into a near or fill block
   doc: [eq:schur]
-  src: [src/rss_factor.cpp#Elimination::updates]
+  src: [src/rss_factor.cpp#Elimination::schur_update, src/rss_factor.cpp#Elimination::update_row]
   uses: [rss.panel, dense.gemm, dense.tiles]
 - id: rss.screen
   is: skip an update with |G| |H| <= tau / screen
   doc: [eq:screen]
-  src: [src/rss_factor.cpp#skipped, src/context.hpp#screen]
+  src: [src/rss_factor.cpp#cut_, src/context.hpp#screen]
   uses: [rss.update, rss.scale]
   tests: [test.rss]
 - id: rss.order
@@ -88,7 +89,8 @@
 - id: rss.level
   is: parent block = child near blocks, fill and padded coupling; child blocks move out
   doc: [sec:level, eq:parentnear, eq:parentfill]
-  src: [src/rss_factor.cpp#Elimination::assemble_parent, src/rss_factor.cpp#Elimination::child_block]
+  src: [src/rss_factor.cpp#Elimination::assemble_parents, src/rss_factor.cpp#Elimination::parent_block,
+        src/rss_factor.cpp#Elimination::child_block]
   uses: [rss.coordinates, rss.closure, h2.coupling]
 - id: rss.root
   is: remaining skeleton system at level top, dense LU
