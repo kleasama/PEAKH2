@@ -20,6 +20,14 @@ void add(Vec& s, const Lanes& w, const Vec& a) { s.x += w * a.x, s.y += w * a.y,
 Lanes dot(const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 Vec cross(const Vec& a, const Vec& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
+// 1 / sqrt(x) for x in the range of float: from the float value 1 step of third order.
+Lanes inv_sqrt(const Lanes& x) {
+  using std::experimental::static_simd_cast;
+  using Floats = std::experimental::fixed_size_simd<float, kLanes>;
+  const Lanes y = static_simd_cast<Lanes>(1.0f / sqrt(static_simd_cast<Floats>(x))), e = 1.0 - x * y * y;
+  return y + y * e * (0.5 + 0.375 * e);
+}
+
 // 0 <= x < 1e6: x = q pi/2 + r, |r| <= pi/4; pi/2 in 3 parts, polynomials of fdlibm.
 void sincos(const Lanes& x, Lanes& s, Lanes& c) {
   const Lanes n = round(x * (2 / std::numbers::pi)), q = n - 4.0 * floor(0.25 * n);
@@ -100,10 +108,11 @@ bool wide_lanes() { return std::experimental::native_simd<double>::size() >= 4; 
 
 std::array<int, kLanes> far_rule(const Triangle& t, const Triangles& s, double k) {
   const Vec e = vec(t.c) - vec(s.c);
-  const Lanes d = max(Lanes(t.diam), s.diam), gap = (sqrt(dot(e, e)) - t.rad - s.rad) / d, kd = k * d;
+  const Lanes d = max(Lanes(t.diam), s.diam), r = sqrt(dot(e, e)), gap = (r - t.rad - s.rad) / d, kd = k * d;
   std::array<int, kLanes> out;
   for (int i = 0; i < kLanes; i++) {
-    const bool far = gap[i] >= 1.5 && kd[i] <= 2;  // false for NaN
+    // False for NaN.  With this gap R is 0.5 r to 1.5 r, and R^2 is in the range of float.
+    const bool far = gap[i] >= 1.5 && kd[i] <= 2 && r[i] > 1e-18 && r[i] < 1e18;
     out[i] = !far ? 0 : gap[i] < 3 ? 16 : kd[i] > 1 ? 12 : 7;
     if (out[i] != 7 && !wide_lanes()) out[i] = 0;
   }
@@ -126,11 +135,11 @@ void far_block(const Triangle& t, const Triangles& s, double k, double alpha, in
     const Vec x = ru[i][0] * vec(t.p[0]) + ru[i][1] * vec(t.p[1]) + ru[i][2] * vec(t.p[2]), z = d + x, nx = cross(n, x);
     Lanes g[2] = {o, o}, h[2] = {o, o};
     Vec gy[2] = {v0, v0}, hy[2] = {v0, v0};
-    // Short loops: only then the square roots, divisions and sines of several points overlap in the processor.
+    // Short loops: only then the square roots and the sines of several points overlap in the processor.
     for (int j = 0; j < points; j++) {
       const Vec e = z - y[j];
       const Lanes r2 = dot(e, e);
-      ri[j] = 1.0 / sqrt(r2), ph[j] = k * (r2 * ri[j]);
+      ri[j] = inv_sqrt(r2), ph[j] = k * (r2 * ri[j]);
     }
     for (int j = 0; j < points; j++) sincos(ph[j], sn[j], cs[j]);
     for (int j = 0; j < points; j++) {

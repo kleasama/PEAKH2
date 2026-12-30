@@ -80,11 +80,12 @@
         tests/test_rwg.cpp#rwg_rejects_an_edge_with_3_triangles]
   uses: [test.harness]
 - id: test.farpairs
-  is: far-pair blocks against order 32 of PEAKMOM, choice of the rule, full matrix against PEAKMOM alone
+  is: far-pair blocks against order 32 of PEAKMOM and against PEAKMOM alone, choice of the rule, mesh size
   doc: [tab:tests]
   src: [tests/test_rwg.cpp#far_pairs_have_the_accuracy_of_peakmom,
         tests/test_rwg.cpp#far_rule_leaves_all_other_pairs_to_peakmom,
         tests/test_rwg.cpp#far_pairs_have_the_bits_of_their_rule,
+        tests/test_rwg.cpp#entries_follow_the_size_of_the_mesh,
         tests/test_rwg.cpp#blocks_of_far_pairs_against_peakmom_alone]
   uses: [test.harness]
 - id: test.nearpairs

@@ -426,6 +426,23 @@ TEST(far_pairs_have_the_bits_of_their_rule) {
   if (wide_lanes()) CHECK(pairs[12] > 50 && pairs[16] > 50);
 }
 
+// 1 / R starts from a float: PEAKMOM must do the far pairs whose R^2 is not in the range of float.
+TEST(entries_follow_the_size_of_the_mesh) {
+  std::vector<int> rows(20);
+  for (int i = 0; i < 20; i++) rows[i] = 24 * i;
+  const auto part = [&](int p) {  // lengths times 2^p, wave number times 2^-p: entries times 4^p
+    Mesh m = icosphere(4, {1, 0.6, 0.35});
+    for (double& x : m.v) x = std::ldexp(x, p);
+    Mat z(20, 480);
+    RwgKernel(m, std::ldexp(3.0, -p), 0.5).block(rows, ref::range(0, 480), z);
+    for (std::int64_t i = 0; i < z.size(); i++) z.data()[i] *= std::ldexp(1.0, -2 * p);
+    return z;
+  };
+  const Mat unit = part(0);
+  for (int p : {-80, -70, -60, 60, 70, 80})
+    CHECK_LE(max_diff(part(p), unit), 1e-8 * max_abs(unit));
+}
+
 TEST(blocks_of_far_pairs_against_peakmom_alone) {
   // The smallest imaginary part of k sends each pair to PEAKMOM and does not change the integrals.
   const Mesh m = icosphere(4, {1, 0.6, 0.35});
