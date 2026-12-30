@@ -4,11 +4,10 @@ Parallel direct solver for electromagnetic surface integral equations. The matri
 
 | step | method |
 |---|---|
-| compress | H2-matrix: nested interpolative decomposition, then Gram recompression |
-| factor | RS-S LU (recursive strong skeletonisation), colour by colour |
-| solve | forward and backward sweep, many right-hand sides |
-| parallel | MPI + OpenMP, 1 owner per block; equal bits for any process and thread count on 1 CPU type |
-| entries | RWG functions on perfect conductors (no dielectrics): EFIE, MFIE, CFIE; integrals from the library [PEAKMOM](https://github.com/kleasama/peakmom), far triangle pairs in SIMD blocks of 8; in the build each process computes a pair with a common vertex only 1 time. Or synthetic point kernels, or your own matrix |
+| entries | RWG (Rao-Wilton-Glisson) functions on perfect conductors: electric (EFIE), magnetic (MFIE) or combined (CFIE) field integral equation, integrals from [PEAKMOM](https://github.com/kleasama/peakmom); or your own matrix |
+| compress | H2-matrix: nested interpolative decomposition (ID), then Gram recompression |
+| factor, solve | RS-S LU (recursive skeletonisation with strong admissibility), colour by colour; many right-hand sides |
+| parallel | MPI + OpenMP; equal bits for any process and thread count on 1 CPU type |
 
 ## Build
 
@@ -22,96 +21,50 @@ Ubuntu 24.04: `apt install g++ gfortran cmake ninja-build libopenmpi-dev openmpi
 
 | CMake option | default | use |
 |---|---|---|
-| `PEAKH2_MARCH` | `native` | CPU type of the program. If a compute node has an older CPU than the build machine: the type of the oldest node, for example `x86-64-v3` |
+| `PEAKH2_MARCH` | `native` | CPU type. If a compute node has an older CPU than the build machine: the type of the oldest node, for example `x86-64-v3` |
 | `PEAKH2_PEAKMOM` | `ON` | `OFF`: no RWG kernel; needs no Fortran and no `make deps` |
 
-Set them 1 time before `make build`: `cmake --preset release -DPEAKH2_MARCH=x86-64-v3`.
+Set them before `make build`: `cmake --preset release -DPEAKH2_MARCH=x86-64-v3`.
 
 ## Run
 
 ```sh
 export OMP_NUM_THREADS=1
 # as root in a container: export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
-mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4     # 2 s
-mpirun -n 4 build/release/ph2_run case rwg n 5 k 3 alpha 0.5 dense 1     # CFIE sphere, N = 750, error against dense LU: 3 s
+mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4     # point kernel, 2 s
+mpirun -n 4 build/release/ph2_run case rwg n 5 k 3 alpha 0.5 dense 1     # CFIE sphere, N = 750, error against dense LU
+mpirun -n 4 build/release/ph2_scatter examples/sphere.off 1              # OFF file, k = 1: radar cross section
 ```
 
-`build/release/ph2_run help` prints all options with their defaults and the meaning of each output key.
+The point kernel is a synthetic Nystrom matrix on an ellipsoid with cheap entries, for tests and scaling.
+`ph2_run help` prints all cases, options and output keys. Output: 1 JSON line for each run; the main keys are `t_build`,
+`t_factor`, `t_solve` (s), `residual` (200 rows; about `eps`, larger for the EFIE on a fine mesh), `MB_factor`
+(all processes) and `MB_rss_max` (largest process).
+`python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table of these lines.
 
-| option | default | meaning |
-|---|---|---|
-| `case` | ellipsoid | point kernels: `ellipsoid`, `sphere`, `plates` (second kind), `first` (first kind); RWG: `rwg` (sphere), `rwg_plate` (EFIE) |
-| `n` | 8000 | points; `rwg`: edge divisions (30 n^2 unknowns); `rwg_plate`: n x n cells |
-| `k` | 1 | wave number (1/m); the bodies have a length of 2 m, the plates a side of 1 m |
-| `alpha` | 0.5 | `rwg`: 1 EFIE, 0 MFIE, between: CFIE |
-| `nrhs` | 1 | right-hand sides |
-| `dense` | 0 | 1: also the error against dense LU |
-
-The other options set `ph2::Options` (handbook, section "Options"): `eps`, `eta`, ...; `id` sets `id_factor`, `root` sets
-`root_tile`. Output: 1 JSON line for each run.
-
-| key | meaning |
-|---|---|
-| `t_build`, `t_factor`, `t_solve` | wall time (s) |
-| `residual` | relative residual on 200 rows; about `eps` |
-| `MB_factor` | factors, sum over the processes |
-| `MB_rss_max` | memory of the largest process |
-
-`python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table from these lines: 1 row for the
-repetitions of a run, with the least and the largest value.
-`make bench` runs the pairs P x t of `RUNS`, `REPEAT` times, and the replay model (`ph2_replay`).
-
-`ph2_replay` takes `case`, `n`, `k` and the solver options, runs with 1 process and 1 thread and prints model times and
-speedups for the pairs P x t (P = 1, 2, 4, ..., `pmax`; t = 1, 2, 4, ..., `threads`):
-
-```sh
-build/release/ph2_replay n 32000 k 10 pmax 64 threads 16 > model.jsonl     # 15 s
-python3 scripts/show.py model,P,t,t_build,t_factor,t_solve,speedup_build,speedup_factor,speedup_solve < model.jsonl
-```
+`make bench` runs the pairs P x t of `RUNS`, `REPEAT` times, and the replay model. The model (`ph2_replay help`) needs
+1 process and gives the times for more processes and threads than the machine has.
 
 ## Processes and threads
 
-Processes x threads <= cores. Open MPI binds each process to 1 core if P <= 2, so give `--bind-to none`:
-
-```sh
-OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 32000 k 10
-```
+Processes x threads <= cores. Both work; try the pairs with `make bench`. Open MPI binds each process to 1 core if
+P <= 2, so give `--bind-to none`: `OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run n 32000 k 10`.
 
 | case | setting |
 |---|---|
-| several nodes | 1 process for each CPU socket or node, threads on its cores: each process keeps 80 bytes x N of geometry and tree |
-| more processes x threads than cores (tests only) | `--oversubscribe` and `OMP_WAIT_POLICY=passive`; without the second one, waiting threads block the working threads |
+| large node, several nodes | 1 process for each CPU socket, threads on its cores: each process keeps 80 bytes x N of geometry and tree |
+| cores shared with other programs | `GOMP_SPINCOUNT=1000` (GCC): without it the LU can be 10 times slower; no cost on a quiet node |
+| more processes x threads than cores (tests only) | `--oversubscribe` and `OMP_WAIT_POLICY=passive` |
 
 ## C++ use
+
+CMake: `add_subdirectory(peakh2)`, `target_link_libraries(app peakh2)`.
 
 ```cpp
 #include "solver.hpp"
 
-int main(int argc, char** argv) {
-  int level;
-  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
-  {
-    const ph2::PointKernel a(ph2::ellipsoid(8000, {1, 0.6, 0.35}), 5);  // or ph2::RwgKernel, or your own ph2::Kernel
-    ph2::Options o;
-    o.eps = 1e-4;
-    ph2::Solver s(a, o);
-    s.build();
-    s.factor();
-    ph2::Mat b(a.size(), 1);
-    for (int i = 0; i < b.rows(); i++) b(i, 0) = 1.0;
-    const ph2::Mat x = s.solve(s.scatter(b));  // rows of this process
-    const ph2::Mat full = s.gather(x);         // all rows on each process: small problems
-  }  // the solver ends before MPI_Finalize
-  MPI_Finalize();
-}
-```
-
-RWG functions on your own mesh: `examples/scatter.cpp` reads an OFF file and prints the radar cross section
-(`build/release/ph2_scatter examples/sphere.off 1`). Your own matrix (`entry` is your function):
-
-```cpp
-struct MyKernel : ph2::Kernel {
-  std::vector<double> p;  // 3 x N: 1 point for each unknown
+struct MyKernel : ph2::Kernel {  // your own matrix; entry is your function
+  std::vector<double> p;         // 3 x N: 1 point for each unknown
   int size() const override { return int(p.size() / 3); }
   std::vector<double> points() const override { return p; }
   void block(const std::vector<int>& rows, const std::vector<int>& cols, ph2::Mat& out) const override {
@@ -119,34 +72,48 @@ struct MyKernel : ph2::Kernel {
       for (std::size_t i = 0; i < rows.size(); i++) out(int(i), int(j)) = entry(rows[i], cols[j]);
   }
 };
+
+void run(const ph2::Kernel& a, const ph2::Mat& b) {  // after MPI_Init_thread with MPI_THREAD_FUNNELED
+  ph2::Options o;
+  o.eps = 1e-4;
+  ph2::Solver s(a, o);                         // must end before MPI_Finalize
+  s.build();
+  s.factor();
+  const ph2::Mat x = s.solve(s.scatter(b));    // rows of this process
+  const ph2::Mat full = s.gather(x);           // all rows on each process: small problems
+}
 ```
 
-CMake: `add_subdirectory(peakh2)`, `target_link_libraries(app peakh2)`.
+RWG functions on your mesh: `ph2::RwgKernel a(mesh, k, alpha)`; alpha is 1 for the EFIE, 0 for the MFIE, between for
+the CFIE. Complete program: `examples/scatter.cpp`.
 
 | item | rule |
 |---|---|
-| mesh | vertices in m, each vertex once: neighbour triangles share it; normals outward; closed for MFIE and CFIE; edges at most 0.1 wavelengths |
-| kernel | threads call `block` at the same time: it writes to `out` only, no work arrays in the class; an entry has the same bits in each call; entries finite; relative noise below `eps` / 20, else the build is slow |
-| wrong input on 1 of several processes; options or points that differ between the processes | exception on all; the points can differ by rounding; the entries must be equal, without a check |
+| convention | time factor exp(-i omega t), SI units, wave number `k` in rad/m |
+| mesh of `RwgKernel` | vertices in m; neighbour triangles share vertex numbers, a seam of double vertices is an open edge; MFIE and CFIE: closed surface, normals outward. The only check: no edge has more than 2 triangles. Another fault of the mesh gives a wrong result with a good residual |
+| edges | at most 0.1 wavelengths. `eps` does not contain the error of the mesh. On a fine mesh the error of the solution is above `eps`: EFIE with more than 10 edges for each wavelength, CFIE with more than about 20, where it is smaller (handbook, "Accuracy"). Then use the CFIE on closed bodies, or a smaller `eps` |
+| 2 close sheets, thin body, a fine and a coarse half | `gap` 0.2: else the number of rounds of the LU grows with N |
+| leaf size | RWG: `nleaf` 90 can make the build 10 to 20 % faster |
+| your `block` | threads call it at the same time: it writes to `out` only; an entry has the same bits in each call; entries finite, relative noise below `eps` / 20, else the build is slow |
+| all processes | equal options, points and entries; the points can differ by rounding; no check of the entries |
+| wrong input on 1 of several processes; options or points that differ | exception on all |
 | later error on 1 of several processes | 1 line on `stderr`, then the MPI job ends; on 1 process: exception |
-| singular matrix | exception on all if a pivot of the root is 0; else `s.context().st.root_pivot` below 1e-9 after `factor()` |
+| singular matrix | exception on all if a pivot of the root is 0; else no message: `sampled_residual` is above 10 `eps` (runs with `eps` <= 1e-4) |
 
 ## Results
 
-4 cores of a virtual Xeon, 2.6 GHz; best of 2 runs or more (handbook, section "Scaling"). Ellipsoid, `k` 10, `eps` 1e-4;
-P processes, t threads:
+4 cores of a virtual machine, `eps` 1e-4: point kernel at 2.6 GHz, RWG on another machine at 2.1 GHz. P processes,
+t threads. The largest process has the given memory.
 
-| N | P | t | build (s) | LU (s) | solve (s) | residual | largest memory of 1 process (MB) |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 32 000 | 1 | 1 | 5.4 | 2.9 | 0.09 | 8e-5 | 475 |
-| 32 000 | 1 | 4 | 1.6 | 1.2 | 0.04 | 8e-5 | 483 |
-| 128 000 | 1 | 4 | 6.7 | 5.0 | 0.20 | 9e-5 | 1686 |
-| 128 000 | 4 | 1 | 8.0 | 4.4 | 0.17 | 9e-5 | 436 |
-| 512 000 | 1 | 4 | 27.9 | 21.1 | 1.04 | 6e-5 | 5872 |
-| 512 000 | 4 | 1 | 28.2 | 15.7 | 0.90 | 6e-5 | 1524 |
+| kernel | N | k (1/m) | P x t | build (s) | LU (s) | solve (s) | residual | memory (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| point kernel | 128 000 | 10 | 1 x 4 | 6.7 | 5.0 | 0.20 | 9e-5 | 1686 |
+| point kernel | 128 000 | 10 | 4 x 1 | 8.0 | 4.4 | 0.17 | 9e-5 | 436 |
+| point kernel | 512 000 | 10 | 4 x 1 | 28.2 | 15.7 | 0.90 | 6e-5 | 1524 |
+| RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 11.2 | 2.2 | 0.04 | 7e-5 | 758 |
+| RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 46.6 | 10.5 | 0.58 | 1e-4 | 2444 |
 
-Sphere against the Mie series (`ph2_run case rwg n 20 k 10`: CFIE, N = 12 000): far-field error 0.6 % (key `mie`).
-
-No run on more than 1 node exists. The replay model shows the limit of the LU with many processes: handbook, section "Scaling".
+Plan 50 to 65 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
+with N = 12 000 agrees with the Mie series to 0.6 %. No run on more than 1 node or 4 cores exists: handbook, "All limits".
 
 Handbook: `docs/peakh2.pdf`. Contributors: `CONTRIBUTING.md`. AI sessions: `CLAUDE.md`.

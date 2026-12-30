@@ -2,7 +2,7 @@
 - id: bench.run
   is: "ph2_run: build, factor, solve 1 case; 1 JSON line; ph2_run help prints the options and keys"
   src: [bench/run.cpp]
-  doc: [tab:build, tab:accuracy, tab:scaling, fig:cost]
+  doc: [tab:accuracy, tab:scaling, fig:cost]
   uses: [solver.facade, solver.residual, bench.args, bench.cases, bench.mie]
   tests: [test.bench]
 - id: bench.args
@@ -14,7 +14,7 @@
 - id: bench.cases
   is: "problems of the benchmark programs: point kernels on ellipsoids and plates, RWG sphere and plate"
   src: [bench/cases.hpp#make_kernel]
-  doc: [tab:build]
+  doc: [sec:pointkernel, sec:accuracy]
   uses: [kernel.point, kernel.rwg]
   tests: [test.bench]
 - id: bench.mie
@@ -32,7 +32,7 @@
 - id: bench.replay
   is: "ph2_replay: 1 run with P = 1, a rate for each phase, times and speedups for pairs P x t"
   src: [bench/replay.cpp#record, bench/replay.cpp#fit, bench/replay.cpp#pairs]
-  doc: [sec:replay, tab:replayoptions, tab:replaybytes, tab:replaypairs, fig:replay, tab:boxspeed]
+  doc: [sec:replay, tab:replaypairs, fig:replay]
   uses: [par.model, bench.args, bench.cases]
   tests: [test.bench]
 - id: bench.show

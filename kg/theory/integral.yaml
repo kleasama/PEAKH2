@@ -10,8 +10,8 @@
   src: [src/tree.hpp#perm, src/context.hpp#entries]
   uses: [tree.cluster]
 - id: int.rwg
-  is: "RWG function per interior edge: + on the first triangle, - on the second; point = edge centre"
-  doc: [sec:rwg, eq:rwg]
+  is: "RWG function per interior edge: + on the lower triangle number; order by the - side; at the centre"
+  doc: [sec:rwg, eq:rwg, fig:rwg]
   src: [src/kernel_rwg.cpp#half_functions, src/kernel_rwg.cpp#RwgKernel::points]
   tests: [test.rwg]
 - id: int.efie
@@ -40,7 +40,8 @@
   uses: [int.cfie]
   tests: [test.mie, test.rwg]
 - id: int.far_field
-  is: far-field moment of the RWG solution for 1 polarisation and 1 direction
+  is: far-field moment of the RWG solution for a polarisation and a direction; radar cross section
+  doc: [sec:scattered, eq:farmoment, eq:rcs]
   src: [src/kernel_rwg.cpp#RwgKernel::far_moment]
   uses: [int.rwg]
   tests: [test.mie, test.rwg]

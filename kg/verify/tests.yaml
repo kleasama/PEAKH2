@@ -23,7 +23,7 @@
   uses: [test.harness]
 - id: test.heap
   is: process memory after the LU <= 1.16 factors + 4 MB on 1 process, <= 1.3 factors + 4 MB on more
-  doc: [tab:tests, tab:heap]
+  doc: [tab:tests, sec:cost]
   src: [tests/test_solver.cpp#factor_gives_the_free_memory_back]
   uses: [test.harness]
 - id: test.dense
@@ -117,7 +117,7 @@
   uses: [test.harness, test.reference]
 - id: test.scaling
   is: "scaling: rows and columns about 1; zero, tiny or empty diagonal; tiny diagonal blocks; graded mesh"
-  doc: [tab:tests, eq:maxscaling, tab:twofields]
+  doc: [tab:tests, eq:maxscaling, sec:accuracy]
   src: [tests/test_h2.cpp#scale_makes_each_row_and_column_about_1, tests/test_h2.cpp#product_on_a_graded_mesh,
         tests/test_rss.cpp#small_elements_of_a_graded_mesh, tests/test_rss.cpp#tiny_diagonal_entry,
         tests/test_rss.cpp#tiny_diagonal_blocks]
