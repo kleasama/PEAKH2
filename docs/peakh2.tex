@@ -1658,11 +1658,12 @@ half functions & $2N$ integers & $8N$\\
 mesh & vertices, triangles & $16N$\\
 boxes, $n_\text{leaf}=50$ & $0.08N\times548$, \eqref{eq:leaves} & $44N$\\
 \midrule
+during \code{build_tree} only & points, points with DoF numbers & $24N+32N$\\
 during the ID only & coordinates in tree order & $24N$\\
 \bottomrule
 \end{tabular}
 \end{table}
-A box has 548 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 240 of headers and sizes in \code{H2}, \code{Elimination} and \code{Factors}. The sum without the last row is
+A box has 548 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 240 of headers and sizes in \code{H2}, \code{Elimination} and \code{Factors}. The sum without the last 2 rows is
 \begin{equation}
 \mathcal M_\text{rep}\approx80\,N\ \text{bytes for each process}.
 \label{eq:replicated}
