@@ -29,7 +29,7 @@
   doc: [sec:extension, eq:fillgram, eq:dropped, tab:smalleps]
   src: [src/pivot.cpp#extend, src/rss.cpp#Rss::fill_grams, src/rss.cpp#Rss::extend_and_pivot]
   uses: [rss.scale, rss.fill, dense.eig, dense.qr]
-  tests: [test.rss, test.small_eps]
+  tests: [test.pivot, test.rss, test.small_eps]
 - id: rss.pad
   is: row and column skeletons get equal size with the next complement columns
   doc: [sec:extension]
@@ -45,7 +45,7 @@
   doc: [sec:guard, eq:guard, eq:guardbound, tab:twofields]
   src: [src/pivot.cpp#factor_redundant, src/pivot.cpp#move_weak, src/context.hpp#guard]
   uses: [rss.extend, dense.svd, h2.scale]
-  tests: [test.rss, test.scaling]
+  tests: [test.pivot, test.rss, test.scaling]
 - id: rss.two_sided
   is: "A_BB in the new coordinates: 1 product per side for all 4 blocks, 16 n^3 flops"
   doc: [eq:twosided, tab:flops]
@@ -56,7 +56,7 @@
   doc: [alg:pivot, eq:schur-skeleton]
   src: [src/pivot.cpp#eliminate_box, src/rss.cpp#Rss::extend_and_pivot]
   uses: [rss.two_sided, rss.pad, rss.guard, rss.generators, dense.lu, dense.tiles]
-  tests: [test.rss]
+  tests: [test.pivot, test.rss]
 - id: rss.generators
   is: "record of box B: T^r, U, G_S for rows and T^c, V, H_S for columns"
   doc: [eq:records, tab:data]
