@@ -52,6 +52,7 @@ ph2_test(test_h2 PROCS 1 3 6)
 ph2_test(test_h2 THREADS 3)  # all cases with 3 threads, but not the 2 spheres
 ph2_test(test_rss PROCS 1 3 6)
 ph2_test(test_loops PROCS 3)  # 3: also the loops over messages
+ph2_test(test_clock)          # of bench/
 # Passes only if the job ends with the message of the failed process.  TIMEOUT is below the alarm of test_abort:
 # ctest ignores the exit code, so a job that hangs and ends by the alarm would pass.
 function(ph2_abort_test fault text)
@@ -98,9 +99,10 @@ if(PEAKH2_BENCH)
                  "\"P\":1,\"t\":2147483647,.*\"P\":2,\"t\":2147483647,.*\"msgs_factor\":2,\"msgs_solve\":2}"
                  $<TARGET_FILE:ph2_replay> n 60 pmax 2147483647 threads 2147483647)
   set(large "[1-9][0-9][0-9][0-9][0-9][0-9]")  # above 10^5
+  set(c1 "\"c1\":[1-9][0-9]?[0-9]?[0-9]?}")  # rate of K1, about 130
   # Key n_root: 63; 36 for the default k 1.  1 s for each byte: large time of the LU.
   ph2_bench_test(ph2_replay.case
-    "\"N\":578,\"k\":15,\"eps\":0.001,.*\"n_root\":6[0-9],.*\"P\":2,.*\"t_factor\":${large}.*\"MB_msg_build\":[1-9]"
+    "\"N\":578,\"k\":15,\"eps\":0.001,.*_root\":6[0-9],.*${c1}.*\"P\":2,.*_factor\":${large}.*\"MB_msg_build\":[1-9]"
     $<TARGET_FILE:ph2_replay> case plates n 600 k 15 eps 1e-3 beta 1)
   # No far field, free entries and messages: the build is only tree, lists and owner map, not divided by P.
   ph2_bench_test(ph2_replay.tree "\"P\":2,\"t\":1,\"t_build\":[0-9.]*[1-9][0-9]*,.*\"speedup_build\":1[.]00"
@@ -120,7 +122,13 @@ if(PEAKH2_BENCH)
   ph2_bench_error(ph2_run.not_a_number "alpha 0,5: not a number" $<TARGET_FILE:ph2_run> alpha 0,5)
   ph2_bench_error(ph2_run.fault "error on another process"
                   $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
-  foreach(id ph2_run.wrong_values ph2_run.every_option ph2_run.same_hash ph2_replay.model)
+  # x = 2 + 0 i: FNV-1a of the 16 bytes by another program.
+  ph2_bench_test(ph2_run.hash "\"x_hash\":\"62b5771e87bce925\"" $<TARGET_FILE:ph2_run> n 1 equilibrate 0)
+  set(checks ph2_run.wrong_values ph2_run.every_option ph2_run.same_hash ph2_replay.model ph2_blocks.figure)
+  if(PEAKH2_PEAKMOM)
+    list(APPEND checks ph2_run.open_plate)
+  endif()
+  foreach(id ${checks})
     string(REGEX REPLACE ".*[.]" "" check ${id})
     add_test(NAME ${id} COMMAND sh ${PROJECT_SOURCE_DIR}/bench/check.sh ${check} $<TARGET_FILE:ph2_run>
              ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG})

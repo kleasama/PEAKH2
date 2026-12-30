@@ -105,4 +105,4 @@
   doc: [sec:replay, tab:replaycost, eq:wave, fig:replay]
   src: [bench/replay.cpp#Replay, bench/clock.hpp#Clock, bench/clock.hpp#Phase, src/rss.hpp#trace, src/context.hpp#trace]
   uses: [par.round, par.root_lu, par.cost, dense.tiles]
-  tests: [test.rss, test.bench]
+  tests: [test.rss, test.bench, test.clock]
