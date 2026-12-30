@@ -1,5 +1,7 @@
 // H2-matrix: nested bases, near and coupling blocks; build by nested ID, Gram recompression, product.
 #pragma once
+#include <mpi.h>
+
 #include <cstdint>
 #include <vector>
 
@@ -13,6 +15,7 @@ struct H2 {
   std::vector<int> ru, rv;                // ranks, on all processes
   BlockMap near, coup;                    // at the block owner
   std::int64_t bytes() const;
+  void share_ranks(MPI_Comm comm);        // ru, rv from the columns of u, v
 };
 
 H2 build_h2(Context& c);                 // nested bases, couplings, diagonal near blocks

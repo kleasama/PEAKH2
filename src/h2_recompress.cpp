@@ -224,9 +224,7 @@ void recompress(Context& c, H2& h) {
   Sides weight = weights(c, h, std::move(gram));
   const Sides change = truncate(c, h, std::move(weight));
   project_couplings(c, h, change);
-  for (int x = 1; x < c.tree.nodes(); x++) h.ru[x] = h.u[x].cols(), h.rv[x] = h.v[x].cols();
-  share_max(c.comm, h.ru);
-  share_max(c.comm, h.rv);
+  h.share_ranks(c.comm);
 }
 
 }  // namespace ph2

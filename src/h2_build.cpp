@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <numeric>
+#include <utility>
 
 #include "h2.hpp"
 #include "threads.hpp"
@@ -14,79 +16,97 @@ std::int64_t H2::bytes() const {
   for (const auto* v : {&near, &coup}) for (const auto& e : *v) b += e.second.size();
   return b * std::int64_t(sizeof(cplx));
 }
+void H2::share_ranks(MPI_Comm comm) {
+  for (const auto& [rank, basis] : {std::pair(&ru, &u), std::pair(&rv, &v)}) {
+    rank->clear();
+    for (const Mat& m : *basis) rank->push_back(m.cols());
+    share_max(comm, *rank);
+  }
+}
 
 namespace {
-std::vector<int> range(int a, int b) {
-  std::vector<int> v(b - a);
-  for (int i = a; i < b; i++) v[i - a] = i;
+// Tree positions of the DoFs of box x.
+std::vector<int> dofs(const Tree& t, int x) {
+  std::vector<int> v(t.size(x));
+  std::iota(v.begin(), v.end(), t.beg[x]);
   return v;
+}
+
+// What the scaling reads from the row and the column of a leaf x, apart from A_xx.
+struct NearView {
+  std::vector<int> at;  // DoFs of other near leaves
+  Mat row, col;         // A(x, at), A(at, x)
+  bool weak = true;     // shows a larger entry than A_xx  (eq:weakleaf)
+};
+// 1 DoF of each other near leaf, or (all) all its DoFs.
+NearView view_near(const Context& c, int x, bool all) {
+  const Tree& t = c.tree;
+  NearView v;
+  for (int y : c.lists.near[x]) {
+    const int count = y == x ? 0 : all ? t.size(y) : 1;
+    for (int j = 0; j < count; j++) v.at.push_back(t.beg[y] + (x + j) % t.size(y));
+  }
+  v.row = c.entries(dofs(t, x), v.at, false);
+  v.col = c.entries(v.at, dofs(t, x), false);
+  return v;
+}
+
+// Next d of the leaf x: d_i / sqrt(max_j d_i b_ij d_j), or 0 if the row and the column are empty.  Sets v.weak.
+void scale_leaf(const Context& c, int x, const Mat& diagonal, NearView& v, std::vector<double>& next) {
+  const std::vector<double>& d = c.d;
+  const int beg = c.tree.beg[x], n = diagonal.rows();
+  const auto larger = [](cplx a, cplx b) { return std::max(std::abs(a), std::abs(b)); };
+  v.weak = false;
+  for (int i = 0; i < n; i++) {
+    double in = 0, out = 0;  // largest b_ij d_j in A_xx, in the view
+    for (int j = 0; j < n; j++) in = std::max(in, d[beg + j] * larger(diagonal(i, j), diagonal(j, i)));
+    for (int j = 0; j < v.row.cols(); j++) out = std::max(out, d[v.at[j]] * larger(v.row(i, j), v.col(j, i)));
+    v.weak = v.weak || in < 0.5 * out;
+    const double largest = d[beg + i] * std::max(in, out);
+    next[beg + i] = largest > 0 ? d[beg + i] / std::sqrt(largest) : 0;
+  }
+}
+
+// 1 step of eq:maxscaling for all leaves.
+void scaling_step(Context& c, const std::vector<int>& leaves, const BlockMap& near, std::vector<NearView>& view) {
+  std::vector<double> next(c.tree.n, 0.0);
+  pfor(std::int64_t(leaves.size()), [&](std::int64_t i) {
+    const int x = leaves[i];
+    scale_leaf(c, x, at(near, key(Kind::Near, x, x)), view[i], next);
+  });
+  // At most 1 term of each sum is not 0: exact.
+  MPI_Allreduce(MPI_IN_PLACE, next.data(), int(c.tree.n), MPI_DOUBLE, MPI_SUM, c.comm);
+  double least = 0;  // an empty row and column gets the factor of the largest entry
+  for (double v : next)
+    if (v > 0) least = least > 0 ? std::min(least, v) : v;
+  for (double& v : next)
+    if (v == 0) v = least > 0 ? least : 1;
+  c.d.swap(next);
 }
 
 // D: the largest near entry of each row and column of D A D is about 1.  The rule sees the leaf diagonal blocks
 // (`near`) and, for each other near leaf, 1 row and 1 column.  If these show a larger entry than the diagonal
 // block (blocks of field pairs can be 0 or tiny), the leaf reads its near blocks in full.  (eq:maxscaling, eq:weakleaf)
-void equilibrate(Context& c, const std::vector<int>& leaves, BlockMap& near, std::atomic<std::int64_t>& count) {
-  const Tree& t = c.tree;
-  const std::int64_t nb = std::int64_t(leaves.size());
-  struct Side {
-    std::vector<int> at;  // DoFs of the other near leaves
-    Mat row, col;         // A(x, at), A(at, x)
-    bool weak = true;
-  };
-  std::vector<Side> side(leaves.size());
-  const auto block = [&](std::int64_t b) -> Mat& { return at(near, key(Kind::Near, leaves[b], leaves[b])); };
-  std::vector<double> d;
-  for (int full : {0, 1}) {
-    pfor(nb, [&](std::int64_t b) {
-      const int x = leaves[b];
-      Side& s = side[b];
-      if (!s.weak) return;
-      s.at.clear();
-      for (int y : c.lists.near[x])
-        for (int j = 0; j < (y == x ? 0 : full ? t.size(y) : 1); j++) s.at.push_back(t.beg[y] + (x + j) % t.size(y));
-      const auto q = range(t.beg[x], t.end[x]);
-      s.row = c.entries(q, s.at, false);
-      s.col = c.entries(s.at, q, false);
-      count += s.row.size() + s.col.size();
+void equilibrate(Context& c, BlockMap& near, std::atomic<std::int64_t>& count) {
+  const auto leaves = c.homes(c.tree.depth);
+  std::vector<NearView> view(leaves.size());
+  for (bool all : {false, true}) {
+    pfor(std::int64_t(leaves.size()), [&](std::int64_t i) {
+      if (!view[i].weak) return;
+      view[i] = view_near(c, leaves[i], all);
+      count += view[i].row.size() + view[i].col.size();
     });
-    d.assign(t.n, 1.0);
-    for (int step = 0; step < 6; step++) {
-      std::vector<double> g(t.n, 0.0);
-      pfor(nb, [&](std::int64_t b) {
-        const int a = t.beg[leaves[b]], n = t.size(leaves[b]);
-        const Mat& m = block(b);
-        Side& s = side[b];
-        s.weak = false;
-        for (int i = 0; i < n; i++) {
-          double in = 0, out = 0;
-          for (int j = 0; j < n; j++) in = std::max(in, d[a + j] * std::max(std::abs(m(i, j)), std::abs(m(j, i))));
-          for (int j = 0; j < s.row.cols(); j++)
-            out = std::max(out, d[s.at[j]] * std::max(std::abs(s.row(i, j)), std::abs(s.col(j, i))));
-          s.weak = s.weak || in < 0.5 * out;
-          const double v = d[a + i] * std::max(in, out);
-          g[a + i] = v > 0 ? d[a + i] / std::sqrt(v) : 0;
-        }
-      });
-      MPI_Allreduce(MPI_IN_PLACE, g.data(), int(t.n), MPI_DOUBLE, MPI_SUM, c.comm);
-      // An empty row and column gets the factor of the largest entry.
-      double lo = 0;
-      for (double v : g)
-        if (v > 0) lo = lo > 0 ? std::min(lo, v) : v;
-      for (double& v : g)
-        if (v == 0) v = lo > 0 ? lo : 1;
-      d.swap(g);
-    }
-    int weak = 0;
-    for (const Side& s : side) weak = weak || s.weak;
+    c.d.assign(c.tree.n, 1.0);
+    for (int step = 0; step < 6; step++) scaling_step(c, leaves, near, view);
+    int weak = std::any_of(view.begin(), view.end(), [](const NearView& v) { return v.weak; });
     MPI_Allreduce(MPI_IN_PLACE, &weak, 1, MPI_INT, MPI_MAX, c.comm);
     if (!weak) break;
   }
-  c.d = d;
-  pfor(nb, [&](std::int64_t b) {
-    Mat& m = block(b);
-    const double* s = &d[t.beg[leaves[b]]];
-    for (int j = 0; j < m.cols(); j++)
-      for (int i = 0; i < m.rows(); i++) m(i, j) *= s[i] * s[j];
+  pfor_each(leaves, [&](int x) {
+    Mat& a = at(near, key(Kind::Near, x, x));
+    const double* d = &c.d[c.tree.beg[x]];
+    for (int j = 0; j < a.cols(); j++)
+      for (int i = 0; i < a.rows(); i++) a(i, j) *= d[i] * d[j];
   });
 }
 
@@ -94,7 +114,8 @@ void equilibrate(Context& c, const std::vector<int>& leaves, BlockMap& near, std
 std::vector<double> tree_points(const Context& c) {
   const auto p = c.a.points();
   std::vector<double> x(p.size());
-  for (std::int64_t i = 0; i < c.tree.n; i++) std::copy_n(&p[3 * std::size_t(c.tree.perm[i])], 3, &x[3 * std::size_t(i)]);
+  for (std::size_t i = 0; i < c.tree.perm.size(); i++)
+    std::copy_n(&p[3 * std::size_t(c.tree.perm[i])], 3, &x[3 * i]);
   return x;
 }
 
@@ -135,7 +156,7 @@ std::vector<IdSide> id_sides(Context& c, const H2& h2, int level) {
   for (int s : boxes)
     for (bool col : {false, true}) {
       std::vector<int> cand;
-      if (leaf) cand = range(t.beg[s], t.end[s]);
+      if (leaf) cand = dofs(t, s);
       else
         for (int ch : {2 * s, 2 * s + 1})
           for (int j : unpack_ints(at(got, key(col ? Kind::SkelV : Kind::SkelU, ch)))) cand.push_back(j);
@@ -272,84 +293,87 @@ void fill_blocks(const Context& c, const std::vector<BlockTask>& tasks, const Ro
     }
   });
 }
+// Near blocks: all entries of 2 leaves.
+void fill_near(const Context& c, const std::vector<BlockTask>& tasks, std::atomic<std::int64_t>& count) {
+  const auto of = [&](int x) { return dofs(c.tree, x); };
+  fill_blocks(c, tasks, of, of, count);
+}
+
+// Leaf blocks A_xx, then D, then s: the absolute thresholds of the next steps need s.
+void diagonal_blocks(Context& c, H2& h, std::atomic<std::int64_t>& count) {
+  const Timer timer{c.st.t_near};
+  std::vector<BlockTask> tasks;
+  for (int x : c.homes(c.tree.depth)) tasks.push_back({x, x, &h.near[key(Kind::Near, x, x)]});
+  c.d.assign(c.tree.n, 1.0);  // blocks of A; equilibrate() sets D and scales them
+  fill_near(c, tasks, count);
+  if (c.opt.equilibrate) equilibrate(c, h.near, count);
+  std::vector<double> norm(tasks.size());
+  pfor(std::int64_t(tasks.size()), [&](std::int64_t i) { norm[i] = norm2(*tasks[i].out); });
+  c.norm = 0;
+  for (double v : norm) c.norm = std::max(c.norm, v);
+  MPI_Allreduce(MPI_IN_PLACE, &c.norm, 1, MPI_DOUBLE, MPI_MAX, c.comm);
+}
+
+// Bases and skeletons, leaves first.
+void nested_bases(Context& c, H2& h, std::atomic<std::int64_t>& count) {
+  for (auto* v : {&h.u, &h.v}) v->resize(c.tree.nodes());
+  for (auto* v : {&h.su, &h.sv}) v->resize(c.tree.nodes());
+  const auto xyz = tree_points(c);  // 24 N bytes: during the ID only
+  for (int l = c.tree.depth; l >= c.lists.top; l--) id_level(c, h, l, xyz, count);
+  h.share_ranks(c.comm);
+}
+
+// Coupling blocks A(row skeleton of x, column skeleton of y): only skeleton lists travel.  (eq:coupling)
+void couplings(Context& c, H2& h, std::atomic<std::int64_t>& count) {
+  const Timer timer{c.st.t_coup};
+  const Owner& o = c.owner;
+  Exchange ex(c.comm);
+  BlockMap own, skel;
+  std::vector<BlockTask> tasks;
+  for (int l = c.lists.top; l <= c.tree.depth; l++) {
+    for (int x : c.homes(l)) {
+      own[key(Kind::SkelU, x)] = pack_ints(h.su[x]);
+      own[key(Kind::SkelV, x)] = pack_ints(h.sv[x]);
+      for (int y : c.lists.far[x]) {
+        ex.add(key(Kind::SkelU, x), c.rank, o.own(x, y));
+        ex.add(key(Kind::SkelV, x), c.rank, o.own(y, x));
+      }
+    }
+    for (int x : c.groups(l))
+      for (int y : c.lists.far[x]) {
+        if (o.own(x, y) != c.rank) continue;
+        tasks.push_back({x, y, &h.coup[key(Kind::Coup, x, y)]});
+        ex.add(key(Kind::SkelU, x), o.home(x), c.rank);
+        ex.add(key(Kind::SkelV, y), o.home(y), c.rank);
+      }
+  }
+  ex.run(own, skel, c.st.c_build);
+  skel.merge(own);
+  const auto rows = [&](int x) { return unpack_ints(at(skel, key(Kind::SkelU, x))); };
+  const auto cols = [&](int y) { return unpack_ints(at(skel, key(Kind::SkelV, y))); };
+  fill_blocks(c, tasks, rows, cols, count);
+}
 }  // namespace
 
 // (sec:buildorder)
 H2 build_h2(Context& c) {
-  const Tree& t = c.tree;
   H2 h;
-  h.u.resize(t.nodes());
-  h.v.resize(t.nodes());
-  h.su.resize(t.nodes());
-  h.sv.resize(t.nodes());
   std::atomic<std::int64_t> count{0};
-  // Diagonal blocks first: their norm is the unit of the absolute thresholds.
-  double t0 = MPI_Wtime();
-  const auto leaves = c.homes(t.depth);
-  std::vector<BlockTask> tasks;
-  for (int x : leaves) tasks.push_back({x, x, &h.near[key(Kind::Near, x, x)]});
-  const auto dofs = [&](int x) { return range(t.beg[x], t.end[x]); };
-  std::fill(c.d.begin(), c.d.end(), 1.0);  // blocks of A; equilibrate() sets D and scales them
-  fill_blocks(c, tasks, dofs, dofs, count);
-  std::vector<double> nrm(leaves.size());
-  if (c.opt.equilibrate) equilibrate(c, leaves, h.near, count);
-  pfor(std::int64_t(leaves.size()), [&](std::int64_t i) { nrm[i] = norm2(*tasks[i].out); });
-  c.norm = 0;
-  for (double v : nrm) c.norm = std::max(c.norm, v);
-  MPI_Allreduce(MPI_IN_PLACE, &c.norm, 1, MPI_DOUBLE, MPI_MAX, c.comm);
-  c.st.t_near += MPI_Wtime() - t0;
-  tasks.clear();
-  {
-    const auto xyz = tree_points(c);  // 24 N bytes: during the ID only
-    for (int l = t.depth; l >= c.lists.top; l--) id_level(c, h, l, xyz, count);
-  }
-  h.ru.assign(t.nodes(), 0);
-  h.rv.assign(t.nodes(), 0);
-  for (int x = 1; x < t.nodes(); x++) h.ru[x] = int(h.su[x].size()), h.rv[x] = int(h.sv[x].size());
-  share_max(c.comm, h.ru);
-  share_max(c.comm, h.rv);
-
-  // Coupling blocks: only skeleton lists travel.  (eq:coupling)
-  t0 = MPI_Wtime();
-  Exchange ex(c.comm);
-  BlockMap sk, got;
-  for (int l = c.lists.top; l <= t.depth; l++) {
-    for (int x : c.homes(l)) {
-      sk[key(Kind::SkelU, x)] = pack_ints(h.su[x]);
-      sk[key(Kind::SkelV, x)] = pack_ints(h.sv[x]);
-      for (int y : c.lists.far[x]) {
-        ex.add(key(Kind::SkelU, x), c.rank, c.owner.own(x, y));
-        ex.add(key(Kind::SkelV, x), c.rank, c.owner.own(y, x));
-      }
-    }
-    for (int x : c.groups(l))
-      for (int y : c.lists.far[x])
-        if (c.owner.own(x, y) == c.rank) {
-          tasks.push_back({x, y, &h.coup[key(Kind::Coup, x, y)]});
-          ex.add(key(Kind::SkelU, x), c.owner.home(x), c.rank);
-          ex.add(key(Kind::SkelV, y), c.owner.home(y), c.rank);
-        }
-  }
-  ex.run(sk, got, c.st.c_build);
-  got.merge(sk);
-  fill_blocks(
-      c, tasks, [&](int x) { return unpack_ints(at(got, key(Kind::SkelU, x))); },
-      [&](int y) { return unpack_ints(at(got, key(Kind::SkelV, y))); }, count);
-  c.st.t_coup += MPI_Wtime() - t0;
+  diagonal_blocks(c, h, count);
+  nested_bases(c, h, count);
+  couplings(c, h, count);
   c.st.entries += count;
   return h;
 }
 
 void build_near(Context& c, H2& h) {
-  const Tree& t = c.tree;
   const Timer timer{c.st.t_near};
   std::atomic<std::int64_t> count{0};
   std::vector<BlockTask> tasks;
-  for (int x : c.homes(t.depth))
+  for (int x : c.homes(c.tree.depth))
     for (int y : c.lists.near[x])
       if (y != x) tasks.push_back({x, y, &h.near[key(Kind::Near, x, y)]});
-  const auto dofs = [&](int x) { return range(t.beg[x], t.end[x]); };
-  fill_blocks(c, tasks, dofs, dofs, count);
+  fill_near(c, tasks, count);
   c.st.entries += count;
 }
 
