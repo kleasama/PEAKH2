@@ -193,6 +193,7 @@ TEST(rwg_reports_a_peakmom_error) {
   CHECK(mem::current() == base);
   for (int c = 0; c < 3; c++) m.v[9 + c] = m.v[3 + c];                      // triangle without area
   CHECK_THROWS(RwgKernel(m, 1, 0).block({0}, {0}, z), std::runtime_error);
+  CHECK_THROWS(RwgKernel(m, 1, 0).plane_wave({1, 0, 0}, {0, 0, 1}), std::runtime_error);
   // A bad triangle far from the other DoF: also no block of far pairs.
   const double inf = std::numeric_limits<double>::infinity();
   for (int bad = 0; bad < 3; bad++) {
@@ -205,6 +206,22 @@ TEST(rwg_reports_a_peakmom_error) {
     const RwgKernel a(p, 0.5, 0.5);
     CHECK_THROWS(a.block({0}, {1}, z), std::runtime_error);
     CHECK_THROWS(a.block({1}, {0}, z), std::runtime_error);
+  }
+}
+
+// A triangle that is a point, at 0 or at infinity: PEAKMOM gives an error for it, but no DoF needs it.
+TEST(waves_skip_a_triangle_without_a_function) {
+  const Mesh m = plate(3, 3, 1, 1);
+  const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
+  const RwgKernel a(m, 2, 0.5);
+  const Mat b = a.plane_wave(pol, dir);
+  for (double x : {0.0, std::numeric_limits<double>::infinity()}) {
+    Mesh more = m;
+    more.v.insert(more.v.end(), 9, x);
+    for (int i = 0; i < 3; i++) more.t.push_back(int(m.v.size() / 3) + i);
+    const RwgKernel c(more, 2, 0.5);
+    CHECK(max_diff(c.plane_wave(pol, dir), b) == 0);
+    CHECK(c.far_moment(b, pol, dir) == a.far_moment(b, pol, dir));
   }
 }
 

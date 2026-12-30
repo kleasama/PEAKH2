@@ -202,9 +202,13 @@ void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols,
 }
 
 // [t][j] = int_t b_j exp(i k d.r) dS, b_j: barycentric coordinate of the vertex j.
+// 0 for a triangle without a DoF: PEAKMOM can give an error for it (no area).
 RwgKernel::Moments RwgKernel::moments(const V3& d) const {
   Moments mom(m_.t.size() / 3);
+  std::vector<char> used(mom.size());
+  for (const auto& [plus, minus] : half_) used[plus / 3] = used[minus / 3] = 1;
   short_tasks(int(mom.size()), [&](int t) {
+    if (!used[t]) return;
     check(peakmom_eval_pw_moments(corners(t)[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, mom[t].data()));
   });
   return mom;
