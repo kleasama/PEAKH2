@@ -417,6 +417,10 @@ TEST(rwg_rejects_2_vertices_for_1_point) {
   }
   for (const V3& d : {V3{1.001, 0, 0}, {0, 1.001, 0}, {0, 0, 1.001}})  // 2 cubes with a gap
     CHECK(RwgKernel(joined(box(1), mapped(box(1), [&](V3 x) { return x + d; })), 1, 0.5).size() == 36);
+  // Shortest edge 1e-3 at each place of a triangle: 2 plates with a gap of 1e-8 are legal.
+  const Mesh plates = joined(plate(1, 1, 1, 1), mapped(plate(1, 1, 1, 1), [](V3 x) { return x + V3{0, 0, 1e-8}; }));
+  for (const std::vector<int>& t : {std::vector{0, 1, 2}, {1, 2, 0}, {2, 0, 1}})
+    CHECK(RwgKernel(joined({{0, 0, 5, 1e-3, 0, 5, 0, 1, 5}, t}, plates), 1, 1).size() == 2);
 }
 
 // A strip along an axis: rows of 20001 vertices with 2 equal coordinates.  A search of near vertices that compares all
