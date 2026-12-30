@@ -2,7 +2,9 @@
 #include <omp.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <set>
 
 #include "solver_ref.hpp"
 
@@ -288,7 +290,9 @@ int check_ranks(const KernelPtr& a) {
       Mat w;
       herm_eig(mul(f, f, 'N', 'C'), lam, w);
       const double cut = std::max(1e-8 * lam.back(), std::pow(0.02 * c.opt.eps * c.norm, 2));
-      const auto above = [&](double v) { return int(std::count_if(lam.begin(), lam.end(), [&](double q) { return q > v; })); };
+      const auto above = [&](double v) {
+        return int(std::count_if(lam.begin(), lam.end(), [&](double q) { return q > v; }));
+      };
       const int r = (s ? h.rv : h.ru)[x];
       CHECK(above(1.0001 * cut) <= r && r <= above(0.9999 * cut));
       floor += r < above(1.0001 * 1e-8 * lam.back());
@@ -424,7 +428,7 @@ TEST(small_systems_have_no_far_field) {
   }
 }
 
-TEST(more_processes_than_boxes) {
+TEST(product_with_more_processes_than_boxes) {
   const auto a = needle(128);
   Context c(*a, options(1e-6), MPI_COMM_WORLD);
   CHECK(c.tree.depth == 2 && c.lists.top == 2);
@@ -433,7 +437,7 @@ TEST(more_processes_than_boxes) {
   CHECK_LE(error(c, h, tree_order(c, dense(*a))).far, 3e-6);
 }
 
-TEST(far_blocks_of_rank_0) {
+TEST(product_with_far_blocks_of_rank_0) {
   const auto g = body(1000);
   const Options o = options(1e-4);
   const std::vector<double> half = lower_half(*g, o), one(1000, 1.0);
@@ -476,6 +480,42 @@ TEST(product_has_the_same_bits_as_on_one_process) {
     y[i++] = s.gather(s.apply(s.scatter(b)));
   }
   CHECK(rel_diff(y[0], y[1]) == 0);
+}
+
+// Each segment and each product travels 1 time, each wave has 1 message for each pair of processes.  (sec:apply)
+TEST(product_sends_only_the_segments) {
+  const auto a = body(1000);
+  Solver s(*a, options(1e-4));
+  s.build();
+  const Context& c = s.context();
+  const Lists& l = c.lists;
+  const Owner& o = c.owner;
+  constexpr int nr = 3;
+  std::set<std::array<int, 3>> messages;  // wave, from, to
+  std::set<std::array<int, 5>> items;     // the same, box and partner
+  double bytes = 0;
+  const auto add = [&](int wave, int from, int to, int x, int y, int rows) {
+    if (from == to || !items.insert({wave, from, to, x, y}).second) return;
+    messages.insert({wave, from, to});
+    bytes += sizeof(cplx) * (1 + double(rows) * nr);  // 1 word for the header
+  };
+  enum { up, segments = 100, products, down };  // up and down: 1 wave for each level
+  for (int x = c.tree.first(l.top); x < c.tree.nodes(); x++) {
+    const int level = level_of(x), home = o.home(x);
+    if (level > l.top) {
+      add(up + level, home, o.home(x / 2), x, 0, s.h2().rv[x]);
+      add(down + level, o.home(x / 2), home, x, 0, s.h2().ru[x]);
+    }
+    for (int y : l.far[x]) {
+      add(segments, o.home(y), o.own(x, y), y, 0, s.h2().rv[y]);
+      add(products, o.own(x, y), home, x, y, s.h2().ru[x]);
+    }
+    if (level == c.tree.depth)
+      for (int y : l.near[x]) add(segments, o.home(y), home, y, 1, c.tree.size(y));
+  }
+  s.apply(s.scatter(rhs(1000, nr)));
+  CHECK(sum(double(c.st.c_solve.messages)) == double(messages.size()));
+  CHECK(sum(double(c.st.c_solve.bytes)) == bytes);
 }
 
 TEST(options_are_checked) {
@@ -527,7 +567,7 @@ TEST(eta_and_id_factor_have_their_effect) {
   CHECK_LE(1.1 * id_ranks(20), id_ranks(200));  // 1276, 1545
 }
 
-TEST(errors) {
+TEST(empty_input_and_a_lost_near_block) {
   const auto a = body(100);
   CHECK_THROWS(Context(PointKernel(PointCloud{}, 1), options(1e-4), MPI_COMM_WORLD), std::invalid_argument);
   // A lost near block is an error, not a wrong product.

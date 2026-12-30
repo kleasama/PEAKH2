@@ -124,9 +124,9 @@ TEST(rwg_entries_against_point_moments) {
     const auto f = functions(m);
     CHECK(efie.size() == 120 && f.size() == 120);
     Mat z[3] = {Mat(3, 120), Mat(3, 120), Mat(3, 120)}, ref[3] = {z[0], z[0], z[0]};
-    efie.block(rows, range(120), z[0]);
-    mfie.block(rows, range(120), z[1]);
-    cfie.block(rows, range(120), z[2]);
+    efie.block(rows, ref::range(0, 120), z[0]);
+    mfie.block(rows, ref::range(0, 120), z[1]);
+    cfie.block(rows, ref::range(0, 120), z[2]);
     for (int i = 0; i < 3; i++)
       for (int j = 0; j < 120; j++) {
         const auto e = reference(m, f[rows[i]], f[j], k, r);
@@ -395,7 +395,7 @@ TEST(blocks_of_far_pairs_against_peakmom_alone) {
   for (int i = 0; i < 20; i++) rows[i] = 24 * i;
   const auto part = [&](cplx k, double alpha, int order) {
     Mat z(20, 480);
-    RwgKernel(m, k, alpha, order).block(rows, range(480), z);
+    RwgKernel(m, k, alpha, order).block(rows, ref::range(0, 480), z);
     return z;
   };
   const auto check = [&](double k, double alpha, int order, double tol) {

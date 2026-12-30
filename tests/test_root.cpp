@@ -54,7 +54,7 @@ TEST(solution_agrees_with_lapack) {
   }
 }
 
-TEST(same_bits_as_one_process) {
+TEST(root_lu_has_the_same_bits_as_on_one_process) {
   const Mat a = matrix(75), b = random(75, 2, 3);
   for (int tile : {8, 20}) CHECK(abs_diff(solve(MPI_COMM_WORLD, a, b, tile), solve(MPI_COMM_SELF, a, b, tile)) == 0);
 }

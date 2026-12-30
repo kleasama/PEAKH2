@@ -39,8 +39,15 @@ void check_lost(Kind kind, const std::string& name, int x, int y, const Kernel& 
   check_fault<std::logic_error>(
       a, o, lose, "block " + name + " (" + std::to_string(x) + ", " + std::to_string(y) + ") is missing");
 }
-// The H2 matrix as a dense matrix in DoF order.
-Mat h2_dense(Solver& s) { return s.gather(s.apply(s.scatter(Mat::identity(int(s.context().tree.n))))); }
+// Error of the LU alone: tolerance eps for the H2 matrix, tau / s for the LU; reference: dense LU of the H2 matrix.
+double lu_error(const Kernel& a, double eps, double tau) {
+  Solver s(a, options(eps));
+  s.build();
+  const Mat h = s.gather(s.apply(s.scatter(Mat::identity(a.size())))), b = rhs(a.size(), 1);
+  s.context().opt.eps = tau;
+  s.factor();
+  return rel_diff(s.gather(s.solve(s.scatter(b))), dense_solve(h, b));
+}
 }  // namespace
 
 TEST(error_against_dense_lu) {
@@ -140,15 +147,14 @@ TEST(weak_pivots_go_to_the_skeleton) {
 // Fill threshold far below the H2 error: the LU must solve the H2 system itself.
 // Measured on 3 CPU types: at most 3e-12.  Without |lambda| in the extension: at least 8e-11.
 TEST(lu_without_truncation_solves_the_h2_system) {
-  for (bool first : {false, true}) {
-    const auto a = body(1000, 5, first);
-    Solver s(*a, options(1e-2));
-    s.build();
-    const Mat h = h2_dense(s), b = rhs(1000, 1);
-    s.context().opt.eps = 1e-12;
-    s.factor();
-    within("solve", rel_diff(s.gather(s.solve(s.scatter(b))), dense_solve(h, b)), 3e-11);
-  }
+  for (bool first : {false, true}) within("solve", lu_error(*body(1000, 5, first), 1e-2, 1e-12), 3e-11);
+}
+
+// Fill threshold tau far above the H2 error: the fill that the LU drops gives 0.4 and 0.6 tau.  If the Grams omit
+// blocks up to 20 tau in place of tau / 20: 1.8 and 3.4 tau.  (eq:fillgram, eq:dropped)
+TEST(dropped_fill_is_below_the_tolerance) {
+  within("ellipsoid", lu_error(*body(1000, 5, true), 1e-6, 1e-3), 1e-3);
+  within("plates", lu_error(*plates(1152, true), 1e-8, 1e-5), 1e-5);
 }
 
 TEST(skeletons_hold_the_h2_bases_and_the_fill) {
@@ -204,7 +210,7 @@ TEST(a_block_that_is_not_finite_is_an_error_with_its_box) {
                                   "RS-S: entries of box " + std::to_string(x) + " are not finite");
 }
 
-TEST(more_processes_than_boxes) {
+TEST(lu_with_more_processes_than_boxes) {
   const Result r = check_solve("4 leaves", *needle(128), options(1e-6), 5);
   CHECK(r.tree.depth == 2 && r.lists.top == 2);
   // Processes without a box report the missing H2 matrix too.
@@ -216,7 +222,7 @@ TEST(more_processes_than_boxes) {
   CHECK_THROWS(s.factor(), std::logic_error);
 }
 
-TEST(far_blocks_of_rank_0) {
+TEST(lu_with_far_blocks_of_rank_0) {
   const auto g = body(1000);
   const Options o = options(1e-4);
   const std::vector<double> half = lower_half(*g, o), one(1000, 1.0);

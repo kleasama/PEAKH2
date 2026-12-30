@@ -1,4 +1,4 @@
-// Vectors of 3, index lists, full matrices and mesh edges for test_kernel and test_rwg.
+// Vectors of 3, full matrices and mesh edges for test_kernel and test_rwg.
 #pragma once
 #include <array>
 #include <cmath>
@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "data.hpp"
 #include "kernel.hpp"
 
 namespace geometry {
@@ -21,14 +22,10 @@ inline V3 cross(V3 a, V3 b) {
 }
 inline double len(V3 a) { return std::sqrt(dot(a, a)); }
 
-inline std::vector<int> range(int n) {
-  std::vector<int> v(n);
-  for (int i = 0; i < n; i++) v[i] = i;
-  return v;
-}
 inline Mat full(const Kernel& a) {
   Mat m(a.size(), a.size());
-  a.block(range(a.size()), range(a.size()), m);
+  const auto all = ref::range(0, a.size());
+  a.block(all, all, m);
   return m;
 }
 // Directed edges; a surface with one orientation has each of them at most 1 time.
