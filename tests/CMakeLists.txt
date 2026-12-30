@@ -90,6 +90,14 @@ endif()
 if(PEAKH2_BENCH AND PEAKH2_PEAKMOM)
   ph2_bench_test(ph2_run.mie "\"mie\":[34]\\.[0-9]*e-02" $<TARGET_FILE:ph2_run> case rwg n 4 k 2)
   ph2_bench_test(ph2_run.negative_k "\"mie\":-1" $<TARGET_FILE:ph2_run> case rwg n 2 k -1)  # no Mie series
-  # Unit sphere, 180 triangles, k 1.  Back scatter of the Mie series: 10.58 dBsm.
-  ph2_bench_test(ph2_scatter.mie " 180 +10\\.[3-8]" $<TARGET_FILE:ph2_scatter> ${PROJECT_SOURCE_DIR}/examples/sphere.off 1)
+  # Unit sphere, 180 triangles.  Back scatter of the Mie series: 10.58 dBsm for k 1, 2.14 dBsm for k 3.
+  set(sphere ${PROJECT_SOURCE_DIR}/examples/sphere.off)
+  ph2_bench_test(ph2_scatter.mie "edge 0\\.066 .* 180 +10\\.[3-8]" $<TARGET_FILE:ph2_scatter> ${sphere} 1)
+  ph2_bench_test(ph2_scatter.arguments "volume 3\\.941 m.3.N 270, eps 0\\.001,.* 180 +(1\\.9|2\\.[0-2])"
+                 $<TARGET_FILE:ph2_scatter> ${sphere} 3 1 1e-3)
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/inward.off  # tetrahedron
+       "OFF\n4 4 0\n0 0 0\n1 0 0\n0 1 0\n0 0 1\n3 0 1 2\n3 0 3 1\n3 0 2 3\n3 1 3 2\n")
+  ph2_bench_test(ph2_scatter.inward "warning: the volume is negative" $<TARGET_FILE:ph2_scatter> inward.off 1)
+  ph2_bench_test(ph2_scatter.wrong_k "k -1: not above 0" $<TARGET_FILE:ph2_scatter> ${sphere} -1)
+  ph2_bench_test(ph2_scatter.no_file "no.off: cannot open" $<TARGET_FILE:ph2_scatter> no.off 1)
 endif()
