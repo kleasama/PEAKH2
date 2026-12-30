@@ -418,9 +418,9 @@ std::map<int, FarError> far_errors(double k, double dist, double thin, int q) {
         if (points[i] != p) continue;
         cplx r[2][9];
         double i4[9], top[2] = {}, err[2] = {};
-        CHECK(peakmom_eval_tested_pair(vt.data(), vs[i].data(), k, 0, PEAKMOM_RWG, PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr,
-                                       nullptr, nullptr, nullptr, nullptr, PEAKMOM_OP_L | PEAKMOM_OP_NK, 32, r[0], nullptr,
-                                       nullptr, r[1], nullptr, i4) == PEAKMOM_OK);
+        CHECK(peakmom_eval_tested_pair(vt.data(), vs[i].data(), k, 0, PEAKMOM_RWG, PEAKMOM_RWG, 1, 3, 3, nullptr,
+                                       nullptr, nullptr, nullptr, nullptr, nullptr, PEAKMOM_OP_L | PEAKMOM_OP_NK, 32,
+                                       r[0], nullptr, nullptr, r[1], nullptr, i4) == PEAKMOM_OK);
         for (int op : {0, 1})
           for (int e = 0; e < 9; e++) {
             top[op] = std::max(top[op], std::abs(r[op][e]));
@@ -487,7 +487,8 @@ TEST(far_rule_leaves_all_other_pairs_to_peakmom) {
           for (int i = c; i < 9; i += 3) w[i] += (1 - h) / 3;
         SourceTris s;
         for (int i = 0; i < kLanes; i++) set_lane(s, i, test_tri(swap ? v : w));
-        const int far = far_rule(test_tri(swap ? w : v), s, 0.99 / big)[0], coarse = far_rule(test_tri(swap ? w : v), s, 1.01 / big)[0];
+        const TestTri u = test_tri(swap ? w : v);
+        const int far = far_rule(u, s, 0.99 / big)[0], coarse = far_rule(u, s, 1.01 / big)[0];
         CHECK(far == (gap < 3 ? q16 : 7) && coarse == (gap < 3 ? q16 : q12));
       }
 }
@@ -580,10 +581,10 @@ Mat in_parts(const Kernel& a) {
 }  // namespace
 // Takes the place of the function of the PEAKMOM library in this program, and calls it.
 extern "C" int peakmom_eval_tested_pair(const double* vt, const double* vs, double kr, double ki, int ft, int fs, int p,
-                                        int nt, int ns, const double* a, const double* b, const double* c, const double* d,
-                                        const double* e, const double* f, int ops, int order, peakmom_complex* zl,
-                                        peakmom_complex* znl, peakmom_complex* zk, peakmom_complex* znk, double* i4k,
-                                        double* i4nk) {
+                                        int nt, int ns, const double* a, const double* b, const double* c,
+                                        const double* d, const double* e, const double* f, int ops, int order,
+                                        peakmom_complex* zl, peakmom_complex* znl, peakmom_complex* zk,
+                                        peakmom_complex* znk, double* i4k, double* i4nk) {
   static const auto library = reinterpret_cast<decltype(&peakmom_eval_tested_pair)>(dlsym(RTLD_NEXT, __func__));
   Call call;
   std::copy_n(vt, 9, call[0].begin()), std::copy_n(vs, 9, call[1].begin());
