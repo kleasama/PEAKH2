@@ -56,7 +56,7 @@ bool same(const Mat& a, const Mat& b) {
 
 TEST(partition_is_contiguous_and_optimal) {
   const Setup s(900, 8);
-  for (int p : {1, 2, 3, 5, 7, 12, 16}) {
+  for (int p : {1, 2, 3, 5, 7, 12, 16, 61}) {  // 61: some runs end early, 1 box for each later process
     const Owner o = build_owner(s.t, s.l, p);
     CHECK(o.cut_rank.front() == 0 && o.cut_rank.back() == p - 1);
     const auto w = weights(s, o.cut);
@@ -109,7 +109,11 @@ TEST(keys_are_unique) {
   const std::vector<int> v = {0, 1, 2, 1 << 14, (1 << 29) - 1};
   for (int i = int(Kind::Near); i <= int(Kind::Aux); i++)
     for (int x : v)
-      for (int y : v) k.insert(key(Kind(i), x, y));
+      for (int y : v) {
+        const std::uint64_t q = key(Kind(i), x, y);
+        CHECK(kind_of(q) == Kind(i) && x_of(q) == x && y_of(q) == y);
+        k.insert(q);
+      }
   CHECK(k.size() == (std::size_t(Kind::Aux) + 1) * v.size() * v.size());
 }
 
