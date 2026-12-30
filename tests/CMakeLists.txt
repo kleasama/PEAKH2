@@ -74,7 +74,10 @@ function(ph2_bench_error name text)  # the program must end with an error
   set_tests_properties(${name} PROPERTIES FAIL_REGULAR_EXPRESSION "exit code 0")
 endfunction()
 if(PEAKH2_BENCH)
-  ph2_bench_test(ph2_replay.no_far_field "\"P\":2,.*\"msgs_factor\":2,\"msgs_solve\":2}" $<TARGET_FILE:ph2_replay> n 60)
+  # 2 leaves; the largest int does not stop the powers of 2, nor the order of the pairs.
+  ph2_bench_test(ph2_replay.no_far_field
+                 "\"P\":1,\"t\":2147483647,.*\"P\":2,\"t\":2147483647,.*\"msgs_factor\":2,\"msgs_solve\":2}"
+                 $<TARGET_FILE:ph2_replay> n 60 pmax 2147483647 threads 2147483647)
   # Key n_root: 63; 36 for the default k 1. 1 s for each byte: LU above 10^5 s.
   ph2_bench_test(ph2_replay.case "\"N\":578,\"k\":15,\"eps\":0.001,.*\"n_root\":6[0-9],.*\"P\":2,.*\"t_factor\":[0-9][0-9][0-9][0-9][0-9][0-9]+[.].*\"MB_msg_build\":[1-9]"
                  $<TARGET_FILE:ph2_replay> case plates n 600 k 15 eps 1e-3 beta 1)

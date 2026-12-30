@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -492,7 +493,7 @@ PerPhase fit(Record& r) {
 // 1, 2, 4, ..., last; also if last is no power of 2.
 std::vector<int> powers(int last) {
   std::vector<int> v;
-  for (int i = 1; i < last; i *= 2) v.push_back(i);
+  for (std::int64_t i = 1; i < last; i *= 2) v.push_back(int(i));
   v.push_back(last);
   return v;
 }
@@ -502,7 +503,8 @@ std::vector<std::array<int, 2>> pairs(int pmax, int tmax) {
   std::vector<std::array<int, 2>> v;
   for (int p : powers(pmax))
     for (int t : powers(tmax)) v.push_back({p, t});
-  std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a[0] * a[1] < b[0] * b[1]; });
+  const auto cores = [](const std::array<int, 2>& a) { return std::int64_t{a[0]} * a[1]; };
+  std::stable_sort(v.begin(), v.end(), [&](const auto& a, const auto& b) { return cores(a) < cores(b); });
   return v;
 }
 
