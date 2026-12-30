@@ -4,8 +4,6 @@
 
 namespace ph2 {
 
-constexpr int kSplit = 64;  // a box with more rows than this is split into parallel tasks
-
 struct Split {  // orthonormal basis of a box: skeleton part s = U, redundant part r = U_perp  (eq:split)
   Mat s, r;
   int added = 0;     // columns of s that hold the fill
@@ -15,8 +13,14 @@ struct Split {  // orthonormal basis of a box: skeleton part s = U, redundant pa
 // gram: fill Gram of the box, empty without fill.  (sec:extension)
 Split extend(Mat u, const Mat& gram, double tau);
 
-struct Pivot {  // factors of 1 box  (eq:records)
-  Mat tr, us, gs, tc, vs, hs;
+// Factors of 1 box; P A_RR = L_R U_R with A_RR = U_perp^* A_BB V_perp.  (eq:records, eq:panels)
+struct Pivot {
+  Mat tr;                // T^r = L_R^-1 P U_perp^*
+  Mat us;                // U: skeleton basis of the rows
+  Mat gs;                // G_SB = U^* A_BB T^c
+  Mat tc;                // T^c = V_perp U_R^-1
+  Mat vs;                // V: skeleton basis of the columns
+  Mat hs;                // H_BS = T^r A_BB V
   int added = 0;         // directions added for the fill, both sides
   bool guarded = false;  // weak directions of A_RR are in the skeleton
   double ratio = 1;      // smallest pivot of A_RR, relative; 1 without a redundant part  (eq:guard)

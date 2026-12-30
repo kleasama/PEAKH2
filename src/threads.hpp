@@ -14,8 +14,8 @@ template <class V, class F>
 void pfor_each(V&& v, const F& f) {
   pfor(std::int64_t(v.size()), [&](std::int64_t i) { f(v[std::size_t(i)]); });
 }
-// Independent statements: in parallel if split, else in order.
-void pdo(bool split, const std::vector<std::function<void()>>& f);
+// Independent statements on a box: in parallel if it has more than 64 rows, else in order.
+void pdo(int rows, const std::vector<std::function<void()>>& f);
 
 // OpenBLAS only.  The solver uses 1: the tasks of pfor hold all threads.
 void set_blas_threads(int n);
