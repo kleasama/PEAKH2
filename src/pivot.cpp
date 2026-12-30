@@ -1,0 +1,123 @@
+#include "pivot.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+
+#include "threads.hpp"
+
+namespace ph2 {
+
+void Split::move(int n) {
+  s = hcat(s, r.block(0, 0, r.rows(), n));
+  r = r.block(0, n, r.rows(), r.cols() - n);
+}
+
+Split extend(Mat u, const Mat& gram, double tau) {
+  Split q;
+  q.r = complement(u);
+  q.s = std::move(u);
+  const int m = q.r.cols();
+  if (gram.empty() || m == 0) return q;
+  const Mat g = mul(q.r, mul(gram, q.r), 'C');
+  if (g.norm() <= tau * tau) return q;
+  std::vector<double> lam;
+  Mat w;
+  herm_eig(g, lam, w);
+  // Below 1e-16 of the largest eigenvalue the rest is noise of both signs: the size decides.
+  std::vector<int> order(m);
+  std::iota(order.begin(), order.end(), 0);
+  std::stable_sort(order.begin(), order.end(), [&](int i, int j) { return std::abs(lam[i]) > std::abs(lam[j]); });
+  Mat d(m, m, false);
+  for (int j = 0; j < m; j++) {
+    d.set(0, j, w.block(0, order[j], m, 1));
+    q.added += std::abs(lam[order[j]]) > tau * tau;
+  }
+  q.r = mul(q.r, d);
+  q.move(q.added);
+  return q;
+}
+
+namespace {
+struct RedundantLu {
+  Mat ar, f;            // A_BB V_perp; LU of A_RR = U_perp^* A_BB V_perp  (eq:twosided)
+  std::vector<int> ip;  // row swaps of f
+  double largest = 0;   // largest pivot, at least the reference
+  double ratio = 1;     // smallest pivot / largest
+};
+RedundantLu factor_redundant(const Mat& a, const Split& u, const Split& v, double reference) {
+  RedundantLu q;
+  q.ar = mul(a, v.r);
+  q.f = mul(u.r, q.ar, 'C');
+  lu(q.f, q.ip);
+  q.largest = reference;
+  if (q.f.empty()) return q;
+  double least = 1e300;
+  for (int i = 0; i < q.f.rows(); i++) {
+    least = std::min(least, std::abs(q.f(i, i)));
+    q.largest = std::max(q.largest, std::abs(q.f(i, i)));
+  }
+  q.ratio = q.largest > 0 ? least / q.largest : 0;
+  return q;
+}
+
+// The singular directions of A_RR below the limit go to the skeleton of both sides.  (sec:guard)
+void move_weak(const Mat& ar, double limit, Split& u, Split& v) {
+  std::vector<double> sigma;  // ascending
+  Mat x, y;
+  svd(mul(u.r, ar, 'C'), x, sigma, y);
+  const int weak = int(std::lower_bound(sigma.begin(), sigma.end(), limit) - sigma.begin());
+  u.r = mul(u.r, x);
+  v.r = mul(v.r, y);
+  u.move(weak);
+  v.move(weak);
+}
+}  // namespace
+
+Pivot eliminate_box(Mat& a, Split u, Split v, double scale, double guard) {
+  const int n = a.rows();
+  Pivot p;
+  p.added = u.added + v.added;
+  // Order of the S coordinates: basis, extension, pad.  Couplings then need no write.
+  const int k0 = std::max(u.s.cols(), v.s.cols());
+  u.move(k0 - u.s.cols());
+  v.move(k0 - v.s.cols());
+  // The rounding error of A_RR is relative to the full block, and the fill of the other blocks is relative to
+  // the matrix scale (a diagonal block can be tiny): so is the pivot ratio.  (eq:guard)
+  const double reference = std::max(a.norm() / std::sqrt(std::max(1.0, double(n))), scale);
+  RedundantLu q = factor_redundant(a, u, v, reference);
+  p.guarded = q.ratio < guard;
+  if (p.guarded) {
+    move_weak(q.ar, std::max(2 * guard * q.largest, 1e-300), u, v);
+    q = factor_redundant(a, u, v, reference);
+  }
+  if (q.ratio < guard) {  // the second failure: no redundant part
+    u.move(u.r.cols());
+    v.move(v.r.cols());
+    q = factor_redundant(a, u, v, reference);
+  }
+  p.ratio = q.ratio;
+  // Factors and Schur complement of A_SS.  (eq:records, eq:twosided)
+  const Mat as = mul(a, v.s);  // A_BB V
+  Mat ss;
+  p.tr = u.r.adjoint();
+  p.tc = std::move(v.r);
+  pdo(n > kSplit, {[&] { ss = mul(u.s, as, 'C'); },
+                   [&] {
+                     p.hs = mul(u.r, as, 'C');
+                     lu_left_lower(q.f, q.ip, p.hs);
+                   },
+                   [&] {
+                     p.gs = mul(u.s, q.ar, 'C');
+                     lu_right_upper(q.f, p.gs);
+                   },
+                   [&] { lu_left_lower(q.f, q.ip, p.tr); },
+                   [&] { lu_right_upper(q.f, p.tc); }});
+  gemm('N', 'N', -1.0, p.gs, p.hs, 1.0, ss);
+  a = std::move(ss);
+  p.us = std::move(u.s);
+  p.vs = std::move(v.s);
+  return p;
+}
+
+}  // namespace ph2

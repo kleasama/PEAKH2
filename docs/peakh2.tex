@@ -1234,7 +1234,7 @@ SVD $A_{RR}=\Omega^\rr\operatorname{diag}(\sigma_i)\Omega^{\cc*}$. Set $\Up_B\ge
 \end{equation}
 With \eqref{eq:amplify} the rounding error of an update is about $2.5\cdot10^4u=2.8\cdot10^{-12}$ times $\norm{A_{XB}}_2\norm{A_{BY}}_2/\chi_B$ or less. The second test passes if $\max\sigma_i\le2\chi_B$. If it fails, all columns go to the skeleton: $r_B=0$, no elimination of this box on this level. The SVD runs only for a box that fails. \code{Stats::guarded} counts these boxes; \code{Stats::min_pivot} is the smallest $\varrho_B$ that passed.
 \begin{algorithm}[H]
-\caption{Pivot of box $B$ (\code{Rss::pivot})}\label{alg:pivot}
+\caption{Pivot of box $B$ (\code{eliminate_box})}\label{alg:pivot}
 \begin{algorithmic}[1]
 \State extend both sides and pad to the common size $k_B$, Section~\ref{sec:extension}
 \For{$i=1,2$ \textbf{while} $r_B>0$}
@@ -1530,9 +1530,9 @@ In each compute step each block has at most 1 writer task. This task runs at the
 K0: the Grams are temporary; each has 1 task.
 K1 writes $A_{BB}$ at $\own(B,B)=\home(B)$, 1 task for each $B$. The inner tasks of 1 box write different tiles or different matrices (Section~\ref{sec:boxthreads}).
 K2 writes $A_{BY}$, $A_{XB}$, $\Phi_{BM}$, $\Phi_{MB}$ and the panels with the same indices, at their owners. The targets are in $\mathcal W(B)$. By Proposition~\ref{prop:disjoint} no other box of the colour writes them.
-K3 writes $(X,Y)$, $X,Y\in\Near(B)\setminus\{B\}$, at $\own(X,Y)$. By \eqref{eq:disjoint} $(X,Y)$ belongs to 1 box $B$ of the colour. So the target gets exactly 1 product in this round.
+K3 writes $(X,Y)$, $X,Y\in\Near(B)\setminus\{B\}$, at $\own(X,Y)$. By \eqref{eq:disjoint} $(X,Y)$ belongs to 1 box $B$ of the colour. So the target gets at most 1 product in this round; the screen \eqref{eq:screen} can skip it.
 \end{proof}
-So the solver needs no lock, no reduction of blocks and no ghost copy with a write-back. Received blocks are read-only. They are freed at the end of the round.
+So no block needs a lock, a reduction or a ghost copy with a write-back. The counters of a box are in its \code{Pivot}; the LU adds them up after its last loop. Received blocks are read-only. They are freed at the end of the round.
 
 \section{Equal bits}
 \label{sec:bits}
@@ -1554,7 +1554,7 @@ scaling $D$ & $d_i$ is a function of 1 leaf block, computed by 1 task; the sum o
 sample matrix, near blocks & an entry does not depend on the tile or on the kernel call (Section~\ref{sec:peakmom})\\
 test of the sample & the test columns are a function of the tree, the box, the side and $m$; the failures are shared with the maximum\\
 sums of Grams and weights & 1 process adds complete blocks in ascending order of the partner box\\
-Schur updates & 1 product for each target and round (Proposition~\ref{prop:writer}); rounds are ordered\\
+Schur updates & at most 1 product for each target and round (Proposition~\ref{prop:writer}); rounds are ordered\\
 scale $s$, sizes $k_X$ & reduction with the maximum: exact\\
 root assembly & 1 contribution for each entry\\
 root LU & the calls are fixed by the tile width; swaps and updates of a tile use the tile only\\
@@ -1892,6 +1892,7 @@ file (\code{src/}) & content & chapter\\
 \code{context} & options and their checks, counters, data that all modules share, matrix entries, vector segments between 2 levels & \ref{ch:conventions}, \ref{ch:h2}\\
 \code{h2.hpp}, \code{h2_build} & \code{H2}; scaling, nested ID and its test, coupling and near blocks & \ref{ch:h2}\\
 \code{h2_recompress}, \code{h2_apply} & Gram recompression; product & \ref{sec:recompress}, \ref{sec:apply}\\
+\code{pivot} & work on 1 box: basis extension, guarded LU, generators; no MPI & \ref{ch:rss}\\
 \code{rss} & RS-S LU and solve & \ref{ch:rss}, \ref{ch:parallel}\\
 \code{root} & distributed dense LU & \ref{ch:rss}\\
 \code{solver} & facade, scaling and size check of vectors, scatter, gather, sampled residual & \ref{ch:notes}\\
@@ -1932,7 +1933,7 @@ Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contra
 \item \code{pfor} inside \code{pfor}: the inner tasks go to the threads that have no work (Section~\ref{sec:boxthreads}).
 \item BLAS has 1 thread: \code{set_blas_threads(1)} in the constructor of \code{Solver}. Threaded BLAS inside \code{pfor} would use more threads than cores, and its bits depend on the number of threads.
 \item Only the main thread calls MPI: \code{MPI_THREAD_FUNNELED} is sufficient.
-\item No loop changes a map of blocks. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid. The memory of touching pairs is the only data that tasks share: it has 1 lock for each of its 1024 maps (Algorithm~\ref{alg:nearpairs}).
+\item No loop changes a map of blocks. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid. Tasks share only atomic counters (bytes, entries) and the memory of touching pairs, which has 1 lock for each of its 1024 maps (Algorithm~\ref{alg:nearpairs}).
 \item The first exception of a loop is thrown again after the loop, on the main thread.
 \end{itemize}
 

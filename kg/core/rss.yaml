@@ -27,13 +27,13 @@
 - id: rss.extend
   is: "basis extension: eigenvectors of the fill Gram in the complement with |eigenvalue| > tau^2"
   doc: [sec:extension, eq:fillgram, eq:dropped, tab:smalleps]
-  src: [src/rss.cpp#Rss::extend, src/rss.cpp#Rss::fill_grams, src/rss.cpp#Rss::extend_and_pivot]
+  src: [src/pivot.cpp#extend, src/rss.cpp#Rss::fill_grams, src/rss.cpp#Rss::extend_and_pivot]
   uses: [rss.scale, rss.fill, dense.eig, dense.qr]
   tests: [test.rss, test.small_eps]
 - id: rss.pad
   is: row and column skeletons get equal size with the next complement columns
   doc: [sec:extension]
-  src: [src/rss.cpp#Split, src/rss.cpp#Rss::pivot]
+  src: [src/pivot.cpp#Split::move, src/pivot.cpp#eliminate_box]
   uses: [rss.extend]
 - id: rss.coordinates
   is: "skeleton order: basis, extension, pad, weak directions; a coupling block needs zeros only"
@@ -43,24 +43,24 @@
 - id: rss.guard
   is: "pivots below guard x max(A_RR, A_BB, s): weak directions go to the skeleton; 2nd try: all"
   doc: [sec:guard, eq:guard, eq:guardbound, tab:twofields]
-  src: [src/rss.cpp#Rss::pivot, src/context.hpp#guard]
+  src: [src/pivot.cpp#factor_redundant, src/pivot.cpp#move_weak, src/context.hpp#guard]
   uses: [rss.extend, dense.svd, h2.scale]
   tests: [test.rss, test.scaling]
 - id: rss.two_sided
   is: "A_BB in the new coordinates: 1 product per side for all 4 blocks, 16 n^3 flops"
   doc: [eq:twosided, tab:flops]
-  src: [src/rss.cpp#Rss::pivot]
+  src: [src/pivot.cpp#eliminate_box]
   uses: [rss.unitary, dense.gemm]
 - id: rss.pivot
   is: "local work of box B: extend, pad, LU of A_RR, generators, Schur complement of A_SS"
   doc: [alg:pivot, eq:schur-skeleton]
-  src: [src/rss.cpp#Rss::pivot]
+  src: [src/pivot.cpp#eliminate_box, src/rss.cpp#Rss::extend_and_pivot]
   uses: [rss.two_sided, rss.pad, rss.guard, rss.generators, dense.lu, dense.tiles]
   tests: [test.rss]
 - id: rss.generators
   is: "record of box B: T^r, U, G_S for rows and T^c, V, H_S for columns"
   doc: [eq:records, tab:data]
-  src: [src/rss.hpp#Pivot]
+  src: [src/pivot.hpp#Pivot, src/rss.cpp#record]
   uses: [dense.mat]
 - id: rss.panel
   is: panels H = T^r A_BY and G = A_XB T^c; projection of row and column B to the skeleton
@@ -111,7 +111,7 @@
 - id: rss.unitary
   is: change of B to redundant and skeleton unknowns with unitary matrices per side
   doc: [sec:unitary, eq:split]
-  src: [src/rss.cpp#Split]
+  src: [src/pivot.hpp#Split]
   uses: [dense.qr]
 - id: rss.error
   is: "backward error of the LU: dropped fill and skipped updates; no growth factor"
