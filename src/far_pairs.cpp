@@ -112,6 +112,7 @@ std::array<int, kLanes> far_rule(const TestTri& t, const SourceTris& s, double k
 
 void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, int points, FarBlock& out) {
   const Rule& ru = rule(points);
+  const bool mfie = alpha != 1;  // else the sums of h stay 0
   const Vec d = vec(t.c) - vec(s.c), n = vec(t.n), sp[3] = {vec(s.p[0]), vec(s.p[1]), vec(s.p[2])};
   Vec y[kMaxPoints];
   Lanes ri[kMaxPoints], ph[kMaxPoints], gr[kMaxPoints], gi[kMaxPoints];  // 1 / R, k R, w g
@@ -137,14 +138,16 @@ void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, in
       const Lanes w = ru[j][3] * ri[j];
       gr[j] = w * cs, gi[j] = w * sn;
     }
-    for (int j = 0; j < points; j++) {
+    for (int j = 0; j < points; j++)
+      g[0] += gr[j], g[1] += gi[j], add(gy[0], gr[j], y[j]), add(gy[1], gi[j], y[j]);
+    for (int j = 0; mfie && j < points; j++) {
       const Lanes v = ri[j] * ri[j], hr = -v * (gr[j] + ph[j] * gi[j]), hi = v * (ph[j] * gr[j] - gi[j]);
-      g[0] += gr[j], g[1] += gi[j], h[0] += hr, h[1] += hi;
-      add(gy[0], gr[j], y[j]), add(gy[1], gi[j], y[j]), add(hy[0], hr, y[j]), add(hy[1], hi, y[j]);
+      h[0] += hr, h[1] += hi, add(hy[0], hr, y[j]), add(hy[1], hi, y[j]);
     }
     const Lanes w(ru[i][3]);
     for (int q = 0; q < 2; q++) {
       a0[q] += w * g[q], add(a1[q], w, gy[q]), add(a2[q], w * g[q], x), a3[q] += w * dot(x, gy[q]);
+      if (!mfie) continue;
       const Vec p = cross(z, hy[q]), e = h[q] * z - hy[q];
       b0[q] += w * dot(nx, p), add(b1[q], w, p), add(b2[q], w, cross(e, nx)), add(b3[q], w, e);
     }

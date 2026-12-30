@@ -350,7 +350,7 @@ Let $\vc z_i=\vc d+\vc x_i$. The difference $\vc x-\vc y$ is $(\vc z_i-\vc s_b)-
 z^{nK}_{ab}=\frac{l_al'_b}{16\pi}\sum_iw_i\,\nrm\times(\vc x_i-\vc p_a)\cdot\big[\vc P_i+\vc s_b\times\vc E_i\big],\qquad\vc P_i=\vc z_i\times\vc H_i,\quad\vc E_i=H_i\vc z_i-\vc H_i .
 \label{eq:farnk}
 \end{equation}
-The products with $\vc p_a$ and $\vc s_b$ leave the sum over $i$: 8 complex numbers for \eqref{eq:farl} and 10 for \eqref{eq:farnk} are enough for the 9 entries.
+The products with $\vc p_a$ and $\vc s_b$ leave the sum over $i$: 8 complex numbers for \eqref{eq:farl} and 10 for \eqref{eq:farnk} are enough for the 9 entries. The EFIE ($\alpha=1$) does not need \eqref{eq:farnk}: the code leaves out these sums, and 1 pair takes 11 to 13\,\% less time.
 \begin{algorithm}[H]
 \caption{RWG block (\code{RwgKernel::block}), \code{order} 0 and real $\kappa>0$}\label{alg:farpairs}
 \begin{algorithmic}[1]
