@@ -102,6 +102,8 @@
   src: [tests/test_rwg.cpp#cube_against_direct_calls_of_peakmom, tests/test_rwg.cpp#peakmom_gets_a_turned_cube,
         tests/test_rwg.cpp#triangles_in_one_plane_need_no_operator_k,
         tests/test_rwg.cpp#small_fold_keeps_the_operator_k,
+        tests/test_rwg.cpp#crossed_planes_keep_the_operator_k,
+        tests/test_rwg.cpp#small_tilt_of_a_small_triangle_keeps_the_operator_k,
         tests/test_rwg.cpp#plates_with_different_cells_and_a_common_line]
   uses: [test.harness]
 - id: test.nearpairs

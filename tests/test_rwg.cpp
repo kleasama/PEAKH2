@@ -197,10 +197,8 @@ TEST(waves_with_loss_follow_a_shift_of_the_mesh) {
   const cplx k(2, 0.5);
   const V3 pol = {0, 1, 0}, dir = {0.6, 0, 0.8}, c = {0.7, -0.4, 0.5};
   const Mesh m = icosphere(2, {1, 0.6, 0.35});
-  Mesh moved = m;
-  for (std::size_t i = 0; i < m.v.size(); i++) moved.v[i] += c[i % 3];
   const cplx phase = std::exp(cplx(0, dot(dir, c)) * k);
-  const RwgKernel a(m, k, 0.3), b(moved, k, 0.3);
+  const RwgKernel a(m, k, 0.3), b(mapped(m, [&](V3 x) { return x + c; }), k, 0.3);
   Mat x = a.plane_wave(pol, dir);
   const cplx far = a.far_field(x, pol, dir);
   CHECK_LE(std::abs(b.far_field(x, pol, dir) * phase - far) / std::abs(far), 1e-13);
@@ -360,9 +358,7 @@ TEST(rwg_accepts_each_legal_orientation) {
   const cplx mixed = form(changed(good, [](Mesh& m) { for (int t : {0, 7, 8, 41}) flip(m, t); }));
   CHECK_LE(std::abs(mixed - form(good)), 1e-6 * std::abs(mixed));
 
-  Mesh two = good;  // 80 triangles, and 20 of a small body far from 0
-  for (std::size_t i = 0; i < small.v.size(); i++) two.v.push_back(small.v[i] + 1e6 * double(1 + i % 3));
-  for (int v : small.t) two.t.push_back(42 + v);
+  Mesh two = joined(good, mapped(small, [](V3 x) { return x + V3{1e6, 2e6, 3e6}; }));  // 80 and 20 triangles
   CHECK(RwgKernel(two, 1, 0.5).plane_wave(pol, dir).rows() == 150);
   for (int t = 80; t < 100; t++) flip(two, t);
   const RwgKernel inward(two, 1, 0.5);
@@ -868,11 +864,9 @@ TEST(peakmom_gets_a_turned_cube) {
 // Triangles in 1 plane, parallel to the axes or not: no operator K, and no call for the MFIE.
 TEST(triangles_in_one_plane_need_no_operator_k) {
   const V3 u = {0.48, 0.6, -0.64};
-  Mesh m = box(2), turned = m;
-  for (int i = 0; i < int(m.v.size() / 3); i++) {
-    const V3 x = at(m.v, i), y = std::cos(0.7) * x + std::sin(0.7) * cross(u, x) + (1 - std::cos(0.7)) * dot(u, x) * u;
-    for (int c = 0; c < 3; c++) turned.v[3 * i + c] = y[c] + 5;
-  }
+  const Mesh m = box(2), turned = mapped(m, [&](V3 x) {
+    return std::cos(0.7) * x + std::sin(0.7) * cross(u, x) + (1 - std::cos(0.7)) * dot(u, x) * u + V3{5, 5, 5};
+  });
   const int pairs = touching_pairs(m), flat = 6 * (touching_pairs(plate(2, 2, 1, 1)) - 8);  // 8 triangles on a face
   for (const Mesh& c : {m, turned})
     for (double alpha : {0.0, 0.5}) {
@@ -913,6 +907,29 @@ TEST(plates_with_different_cells_and_a_common_line) {
     CHECK(z.rows() == 3 + 7);
     CHECK_LE(max_diff(z, r) / max_abs(r), 1e-6);
   }
+}
+
+// The centroid of a triangle of 1 cube is in the plane of a face of the other cube, its vertices are not.
+TEST(crossed_planes_keep_the_operator_k) {
+  const Mesh m = joined(box(1), mapped(box(1), [](V3 x) { return x + V3{1.5, 0.2, 1. / 3}; }));
+  const Mat z = full(RwgKernel(m, 2, 0)), r = direct(m, 2, 0)[1];
+  double top = 0;  // of the entries between the cubes
+  for (int j = 18; j < 36; j++)
+    for (int i = 0; i < 18; i++) top = std::max(top, std::abs(r(i, j)));
+  CHECK_LE(max_diff(z, r), 1e-6 * top);
+}
+
+// Bottom of the unit cube and of a small cube: only the smaller edge shows that they are not in 1 plane.
+TEST(small_tilt_of_a_small_triangle_keeps_the_operator_k) {
+  const Mesh m = joined(box(1), mapped(box(1), [](V3 x) {
+    return V3{1.2 + 1e-4 * x[0], 0.3 + 1e-4 * x[1], 1e-4 * x[2] + 3e-12 * x[0]};
+  }));
+  const RwgKernel a(m, 2, 0);
+  const auto x = a.points();
+  int i = 0;  // the diagonal of the bottom
+  while (at(x, i) != V3{0.5, 0.5, 0}) i++;
+  const cplx z = full(a)(i, 18 + i), r = direct(m, 2, 0)[1](i, 18 + i);
+  CHECK_LE(std::abs(z - r), 1e-3 * std::abs(r));
 }
 
 TEST(memory_does_not_block_other_pairs) {
