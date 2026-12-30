@@ -1583,7 +1583,7 @@ memory alignment & all matrices start at 64-byte addresses\\
 \State \code{MPI_Waitall}
 \end{algorithmic}
 \end{algorithm}
-Both sides know the item list, so no key travels. All sends are non-blocking, so there is no deadlock. MPI keeps the order of messages between 2 processes, so 1 tag is sufficient for all rounds. A message holds the headers of all its blocks, then all data. All messages are packed before the first send: a missing block or a message that is too long throws while no send uses a buffer, and 1 map can hold the sources and the received blocks. The parallel loops are \code{pfor} loops, 1 task for each block; the map entries of the received blocks are inserted before the loop. With \code{spent} the sources and the received blocks are not in memory at the same time (weight terms, sample tiles, child blocks of the level change).
+Both sides know the item list, so no key travels. The receiver compares the length of the message with the sum of its headers; a difference shows that the 2 lists differ. All sends are non-blocking, so there is no deadlock. MPI keeps the order of messages between 2 processes, so 1 tag is sufficient for all rounds. A message holds the headers of all its blocks, then all data. All messages are packed before the first send: a missing block or a message that is too long throws while no send uses a buffer, and 1 map can hold the sources and the received blocks. The parallel loops are \code{pfor} loops, 1 task for each block; the map entries of the received blocks are inserted before the loop. With \code{spent} the sources and the received blocks are not in memory at the same time (weight terms, sample tiles, child blocks of the level change).
 
 \code{share_sum} and \code{share_from} (sum, broadcast of 1 block) use at most $2^{28}$ entries for each MPI call, because MPI counts are 32-bit.
 \paragraph{Communicator.}
@@ -2006,7 +2006,7 @@ option out of range, wrong number of points, a point that is not finite, too man
 different numbers of columns & all processes: 1 maximum & \code{std::invalid_argument} on all\\
 wrong order of calls, for example \code{factor} before \code{build} & all processes: equal state & \code{std::logic_error} on all\\
 singular root & all processes: the tile owner sends the status & \code{CollectiveError} on all\\
-entry not finite (\code{Context::entries} checks each entry and gives its DoF numbers), block missing (\code{at} gives its kind and boxes), LAPACK error, message too long, no memory, error in \code{Kernel::block} & 1 process & \code{guarded}: the exception or abort\\
+entry not finite (\code{Context::entries} checks each entry and gives its DoF numbers), block missing (\code{at} gives its kind and boxes), LAPACK error, message too long or with other blocks than expected, no memory, error in \code{Kernel::block} & 1 process & \code{guarded}: the exception or abort\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2082,7 +2082,7 @@ suite & checks\\
 \midrule
 \code{test_dense} & BLAS wrappers, tiles with equal bits for each $t$; ID error \eqref{eq:id-error}; eigenvectors; complement; LU; \code{pfor}, inner loops\\
 \code{test_tree} & sizes \eqref{eq:sizes}; gap split \eqref{eq:gap}; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); samples; test columns (Table~\ref{tab:testcolumns})\\
-\code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also in 1 map and with \code{spent} and with 1 map as source and target; \code{Timer}\\
+\code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also with 1 map as source and target, with \code{spent} and with 2 lists that differ; \code{Timer}\\
 \code{test_kernel} & \eqref{eq:second} against finite differences; potentials of a sphere; weights and normals of the points; meshes\\
 \code{test_rwg} & with PEAKMOM only: RWG entries \eqref{eq:entry} against point moments, also with loss; order and sign of the RWG functions; waves of a shifted mesh; 1 PEAKMOM call for each triangle and wave, no call for a triangle without a DoF; far pairs against order 32 of PEAKMOM and against PEAKMOM alone; memory of touching pairs: 1 PEAKMOM call for each pair, calls from 2 threads at the same time, bytes, limit, errors; PEC sphere against the Mie series\\
 \code{test_h2} & product error, for RWG on 1 sphere and on 2 spheres of different size; test of the ID \eqref{eq:idtest} with samples of any size, and with a fault that only the random columns see; scaling \eqref{eq:maxscaling}; weights \eqref{eq:weight} against singular values; absolute floor; memory of the build and of the recompression; kernel with memory; number of entries and kernel calls; entries that are not finite; options, also the effect of $\eta$ and \code{id_factor}; equal bits\\
