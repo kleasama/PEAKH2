@@ -8,9 +8,7 @@
 namespace ph2 {
 
 namespace {
-enum Side { kRow, kCol };  // of a pivot box b: its blocks (b, x), its blocks (x, b)
-
-struct Slot {  // block (b, x) or (x, b) of the pivot box b
+struct Slot {  // block (b, x), side kRow, or (x, b), side kCol, of the pivot box b
   int b, x;
   Side side;
   int own;  // owner of the block
@@ -163,17 +161,14 @@ void Elimination::open_level(int l) {
 // Bases of a level in active coordinates.  Above the leaves: the transfers of the 2 children, with zero rows for
 // the extension and pad coordinates of the children.  (eq:parentbasis)
 void Elimination::take_bases(int l) {
-  const auto boxes = c_.homes(l);
   const bool keep = c_.opt.keep_h2;
-  pfor(2 * std::int64_t(boxes.size()), [&](std::int64_t i) {
-    const int x = boxes[i / 2];
-    const Side side = Side(i % 2);
-    Mat &from = (side == kRow ? h_.u : h_.v)[x], &to = basis_[side][x];
+  for_sides(c_, l, [&](int x, Side side) {
+    Mat &from = h_.basis(side)[x], &to = basis_[side][x];
     if (l == c_.tree.depth) {
       to = keep ? Mat(from) : std::move(from);
       return;
     }
-    const int rows = (side == kRow ? h_.ru : h_.rv)[2 * x];
+    const int rows = h_.rank(side)[2 * x];
     to = Mat(f_.n[x], from.cols());
     to.set(0, 0, from.block(0, 0, rows, from.cols()));
     to.set(f_.k[2 * x], 0, from.block(rows, 0, from.rows() - rows, from.cols()));
