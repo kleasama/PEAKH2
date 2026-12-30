@@ -285,7 +285,7 @@ bool find_basis(const Context& c, H2& h, const IdSide& w, const BlockMap& tiles)
   // columns of the far block, so a large block needs a lower floor.
   const double rows = double(w.cand.size()) / c.tree.size(w.x);
   const double cols = std::min(1.0, w.fit / std::max(1.0, double(far_size(c.tree, c.lists, w.x))));
-  const double floor = std::min(c.absolute_cut(tol), 0.5 * std::sqrt(rows * cols) * tol * c.norm);
+  const double floor = std::min(c.absolute_cut(tol), std::sqrt(rows * cols) * tol * c.norm);
   RowId id = row_id(f.block(0, 0, f.rows(), w.fit), tol, floor);
   const bool good = passes(f, id, w.fit, w.near);
   std::vector<int>& skel = (w.side == kRow ? h.su : h.sv)[w.x];

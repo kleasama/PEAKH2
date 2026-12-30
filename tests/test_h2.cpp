@@ -382,6 +382,7 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
 }
 
 // x = 1: the errors of all far entries add.  With the floor 0.02 eps s / id_factor alone: 0.9 eps, and it grows like N.
+// With the factor 1.5 in the floor of find_basis: 0.66 eps.
 // Only with threads: 7 s on 1 core.
 TEST(error_for_a_smooth_vector_grows_slowly) {
   if (check::procs() > 1 || omp_get_max_threads() == 1) return;
