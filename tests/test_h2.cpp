@@ -1,4 +1,6 @@
 // H2 build, recompression and product, block by block against the dense matrix.
+#include <omp.h>
+
 #include <algorithm>
 #include <atomic>
 
@@ -100,6 +102,12 @@ TEST(product_of_two_plates) {
 
 #ifdef PEAKH2_WITH_PEAKMOM
 TEST(product_of_the_rwg_cfie) { check_product("cfie", *cfie_sphere(4, 2), options(1e-3, 20), 1); }
+// Large and small boxes at 1 level.  With the smaller diameter in the admissibility: 78 eps.
+// Only with 1 process and 1 thread: 5 s, and the bits do not depend on them.
+TEST(product_of_2_spheres_of_different_size) {
+  if (check::procs() > 1 || omp_get_max_threads() > 1) return;
+  check_product("cfie", *cfie_2_spheres(4, 3), options(1e-4, 32), 3);
+}
 #endif
 
 // 3 points per wavelength: the first sample of some boxes is too small.
