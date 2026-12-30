@@ -234,10 +234,8 @@ RwgKernel::Pair RwgKernel::pair(int t, int s) const {
   const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
   Pair zl = {}, znk = {}, z;
   double i4[9] = {};
-  check(peakmom_eval_tested_pair(vt[0].data(), vs[0].data(), k_.real(), k_.imag(), PEAKMOM_RWG, PEAKMOM_RWG, 1, 3, 3,
-                                 nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, ops, order_,
-                                 l ? zl.data() : nullptr, nullptr, nullptr, nk ? znk.data() : nullptr, nullptr,
-                                 nk ? i4 : nullptr));
+  check(peakmom_rwg_pair(vt[0].data(), vs[0].data(), k_.real(), k_.imag(), ops, order_, zl.data(), nullptr, nullptr,
+                         znk.data(), nullptr, i4));  // an output that is not in ops stays 0
   for (int e = 0; e < 9; e++) z[e] = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
   return z;
 }

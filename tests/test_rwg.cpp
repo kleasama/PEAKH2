@@ -109,9 +109,8 @@ std::array<cplx, 2> reference(const Mesh& m, const Rwg& f, const Rwg& g, cplx k,
 std::array<std::array<cplx, 9>, 2> direct(const double* vt, const double* vs, cplx k, int order) {
   std::array<std::array<cplx, 9>, 2> z;
   double i4[9];
-  CHECK(peakmom_eval_tested_pair(vt, vs, k.real(), k.imag(), PEAKMOM_RWG, PEAKMOM_RWG, 1, 3, 3, nullptr, nullptr,
-                                 nullptr, nullptr, nullptr, nullptr, PEAKMOM_OP_L | PEAKMOM_OP_NK, order, z[0].data(),
-                                 nullptr, nullptr, z[1].data(), nullptr, i4) == PEAKMOM_OK);
+  CHECK(peakmom_rwg_pair(vt, vs, k.real(), k.imag(), PEAKMOM_OP_L | PEAKMOM_OP_NK, order, z[0].data(), nullptr, nullptr,
+                         z[1].data(), nullptr, i4) == PEAKMOM_OK);
   for (int e = 0; e < 9; e++) z[1][e] += 0.5 * i4[e];
   return z;
 }
@@ -817,7 +816,8 @@ Mat in_parts(const Kernel& a) {
   return z;
 }
 }  // namespace
-// These 2 take the place of the functions of the PEAKMOM library in this program, and call them.
+// These 2 take the place of the functions of the PEAKMOM library in this program, and call them.  peakmom_rwg_pair
+// calls the first one.
 extern "C" int peakmom_eval_tested_pair(const double* vt, const double* vs, double kr, double ki, int ft, int fs, int p,
                                         int nt, int ns, const double* a, const double* b, const double* c,
                                         const double* d, const double* e, const double* f, int ops, int order,
