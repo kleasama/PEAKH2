@@ -102,7 +102,11 @@ TEST(product_of_two_plates) {
 
 // Not with the address sanitizer, which needs minutes for these meshes: there test_rss has the RWG kernel.
 #if defined(PEAKH2_WITH_PEAKMOM) && !defined(__SANITIZE_ADDRESS__)
-TEST(product_of_the_rwg_cfie) { check_product("cfie", *cfie_sphere(4, 2), options(1e-3, 20), 1); }
+// The leaves compress too: sum of ranks / sum of sizes 0.83.  More processes: LU of the same matrix in test_rss.
+TEST(product_of_the_rwg_cfie) {
+  if (check::procs() > 1) return;
+  check_product("cfie", *cfie_sphere(5, 2), options(1e-3, 30), 2);
+}
 // Large and small boxes at 1 level.  With the smaller diameter in the admissibility: 78 eps.
 // Only with 1 process and 1 thread: 5 s, and the bits do not depend on them.
 TEST(product_of_2_spheres_of_different_size) {
