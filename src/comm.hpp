@@ -39,6 +39,11 @@ using BlockMap = std::unordered_map<std::uint64_t, Mat>;
 // Block k of the map.  A missing block is a fault of the program: std::logic_error with kind, x and y.
 const Mat& at(const BlockMap& m, std::uint64_t k);
 Mat& at(BlockMap& m, std::uint64_t k);
+// 1 task of a parallel loop: it fills the block (x, y).
+struct BlockTask {
+  int x, y;
+  Mat* out;
+};
 
 // Error that every process of the communicator throws.
 struct CollectiveError : std::runtime_error {
