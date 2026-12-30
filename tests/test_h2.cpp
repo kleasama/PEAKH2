@@ -296,6 +296,26 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
   CHECK_LE(error(c, h, d).far / c.opt.eps, 3);
 }
 
+// x = 1: the errors of all far entries add.  With the floor 0.02 eps s / id_factor alone: 0.9 eps, and it grows like N.
+// Only with threads: 7 s on 1 core.
+TEST(error_for_a_smooth_vector_does_not_grow) {
+  if (check::procs() > 1 || omp_get_max_threads() == 1) return;
+  const int n = 64000, rows = 256;
+  const auto a = body(n);
+  Context c(*a, options(1e-4, 50), MPI_COMM_WORLD);
+  const H2 h = build_blocks(c);
+  Mat x(n, 1);
+  for (int i = 0; i < n; i++) x(i, 0) = 1.0;
+  const Mat y = h2_apply(c, h, x);
+  std::vector<double> e(rows);
+  pfor(rows, [&](std::int64_t i) {
+    const int row = int(7919 * i % n);  // each place in a leaf
+    const Mat r = c.entries({row}, range(0, n));
+    e[i] = std::norm(std::accumulate(r.data(), r.data() + n, -y(row, 0)));
+  });
+  CHECK_LE(std::sqrt(std::accumulate(e.begin(), e.end(), 0.0) / rows) / c.opt.eps, 0.6);
+}
+
 // A far field below the absolute floor has rank 0, although its relative rank is 20.
 TEST(weak_far_field_has_rank_0) {
   const auto a = lossy(1000, 40);

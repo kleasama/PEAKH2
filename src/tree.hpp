@@ -56,6 +56,7 @@ Spread spread_points(const Tree& t, const std::vector<double>& x);
 // Far-field sample of a node: tree positions, dense near the node; in each far cluster first its spread points, then
 // the others in bit-reversed order.  (alg:sample)
 std::vector<int> far_sample(const Tree& t, const Lists& l, const Spread& spread, int node, int count);
+std::int64_t far_size(const Tree& t, const Lists& l, int node);  // DoFs of the full far field |F_X|  (eq:farfield)
 // Columns for the test of the ID.  far_nearest: from each of the `count` nearest far boxes of the node the
 // nearest point that is not in `skip` (x: coordinates in tree order).  far_random: `count` pseudo-random
 // points of the full far field.  (tab:testcolumns)

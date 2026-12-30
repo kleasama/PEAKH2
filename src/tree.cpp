@@ -286,6 +286,13 @@ std::vector<int> far_sample(const Tree& t, const Lists& l, const Spread& spread,
   return out;
 }
 
+std::int64_t far_size(const Tree& t, const Lists& l, int node) {
+  std::int64_t s = 0;
+  for (int a = node; a >= 1; a >>= 1)
+    for (int y : l.far[a]) s += t.size(y);
+  return s;
+}
+
 std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<double>& x, int node, int count,
                              const std::vector<int>& skip) {
   auto have = skip;

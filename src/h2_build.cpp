@@ -276,7 +276,12 @@ bool find_basis(const Context& c, H2& h, const IdSide& w, const BlockMap& tiles)
   Mat f(int(w.cand.size()), int(w.smp.size()), false);
   for (int i = 0; i < w.tiles(); i++) f.set(0, w.tile_begin[i], at(tiles, w.tile(i)));
   const double tol = c.opt.eps / c.opt.id_factor;
-  RowId id = row_id(f.block(0, 0, f.rows(), w.fit), tol, c.absolute_cut(tol));
+  // The floor limits the rows of a sample.  The errors of a smooth vector have 1 phase: they add over all rows and
+  // columns of the far block, so a large block needs a lower floor.
+  const double rows = double(w.cand.size()) / c.tree.size(w.x);
+  const double cols = std::min(1.0, w.fit / std::max(1.0, double(far_size(c.tree, c.lists, w.x))));
+  const double floor = std::min(c.absolute_cut(tol), 0.5 * std::sqrt(rows * cols) * tol * c.norm);
+  RowId id = row_id(f.block(0, 0, f.rows(), w.fit), tol, floor);
   const bool good = passes(f, id, w.fit, w.near);
   std::vector<int>& skel = (w.side == kRow ? h.su : h.sv)[w.x];
   skel.clear();
