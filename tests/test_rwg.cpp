@@ -579,7 +579,7 @@ TEST(entries_follow_the_size_of_the_mesh) {
     return z;
   };
   const Mat unit = part(0);
-  for (int p : {-80, -70, -60, 60, 70, 80})
+  for (int p : {-80, -72, -60, 60, 65, 80})
     CHECK_LE(max_diff(part(p), unit), 1e-8 * max_abs(unit));
 }
 
