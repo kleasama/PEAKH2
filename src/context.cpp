@@ -11,8 +11,9 @@
 namespace ph2 {
 
 namespace {
-// Hash of the data that each process makes from its own options and points, and that must be equal: with equal boxes
-// and near lists all messages match.  Not of the coordinates: their last bits can depend on the type of the CPU.
+// Hash of the data that each process makes from its own options and points, and that must be equal.  Not of the
+// coordinates: their last bits can depend on the type of the CPU.  far_nearest reads them, so an equal hash does not
+// prove that all messages match.
 std::uint64_t input_hash(const Options& o, const Tree& t, const Lists& l) {
   std::uint64_t h = 0;
   const auto add = [&](std::uint64_t v) {

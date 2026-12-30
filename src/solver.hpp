@@ -11,7 +11,9 @@ class Solver {
  public:
   // All processes call each function.  The kernel must live as long as the solver.  Wrong input on 1 process
   // is an exception on all; a kernel or memory error on 1 of several processes ends the MPI job.
-  // Options, points and entries must be equal on all processes; there is no check of the entries.
+  // Options, points (to the last bit) and entries must be equal on all processes.  The constructor compares the
+  // options, the order of the points, the boxes and the near lists; there is no check of the coordinates and the
+  // entries.
   Solver(const Kernel& a, const Options& opt, MPI_Comm comm = MPI_COMM_WORLD);
   Solver(Kernel&&, const Options&, MPI_Comm = MPI_COMM_WORLD) = delete;
   Solver(const Solver&) = delete;
