@@ -53,12 +53,14 @@ TEST(factors_reduce_the_box) {
     }
 }
 
-// Fill in 3 directions on the row side, in 1 on the column side.
+// Fill above tau in 3 directions on the row side, in 1 on the column side; the pad takes the row fill below tau.
 TEST(bases_of_different_rank_get_a_common_size) {
   const int n = 30;
-  const Mat a = regular(n), row = orthonormal(n, 3, 0.7), column = orthonormal(n, 1, 0.9);
-  const Split u = extend(orthonormal(n, 4, 0.3), mul(row, row, 'N', 'C'), 1e-3);
-  const Split v = extend(orthonormal(n, 9, 0.5), mul(column, column, 'N', 'C'), 1e-3);
+  const Mat a = regular(n), column = orthonormal(n, 1, 0.9);
+  Mat row = orthonormal(n, 4, 0.7);
+  for (int i = 0; i < n; i++) row(i, 3) *= 0.05;
+  const Split u = extend(orthonormal(n, 4, 0.3), mul(row, row, 'N', 'C'), 0.1);
+  const Split v = extend(orthonormal(n, 9, 0.5), mul(column, column, 'N', 'C'), 0.1);
   Mat s = a;
   const Pivot p = eliminate_box(s, u, v, 1, 1e-5);
   CHECK(p.added == 4 && p.us.cols() == 10 && p.vs.cols() == 10);
@@ -67,15 +69,17 @@ TEST(bases_of_different_rank_get_a_common_size) {
   CHECK_LE(defect(a, s, p), 1e-12);
 }
 
-// Rows and columns of size d: exactly these 3 directions go to the skeleton.
+// 3 singular values d: exactly their directions go to the skeleton, the left ones for the rows, the right ones for
+// the columns.
 TEST(weak_directions_go_to_the_skeleton) {
   for (double d : {0.0, 1e-14, 1e-7}) {
     std::vector<double> size(40, 1.0);
     std::fill_n(size.begin(), 3, d);
-    const Mat a = diagonal(size), u = last(40, 6);
+    const Mat w = orthonormal(40, 40, 0.3), z = orthonormal(40, 40, 0.5), a = mul(mul(w, diagonal(size)), z, 'N', 'C');
     Mat s = a;
-    const Pivot p = eliminate_box(s, split(u), split(u), 1, 1e-5);
-    CHECK(p.guarded && p.us.cols() == 6 + 3 && p.ratio == 1);
+    const Pivot p = eliminate_box(s, split(w.block(0, 34, 40, 6)), split(z.block(0, 34, 40, 6)), 1, 1e-5);
+    CHECK(p.guarded && p.us.cols() == 6 + 3);
+    CHECK_LE(std::abs(p.ratio - 1), 1e-12);
     CHECK_LE(defect(a, s, p), 1e-12);
   }
 }
