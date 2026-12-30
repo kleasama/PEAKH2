@@ -69,7 +69,7 @@
   is: parallel loop over tasks; an inner pfor feeds the free threads; the first exception goes on
   doc: [sec:threads]
   src: [src/threads.cpp#pfor, src/threads.hpp#pfor_each]
-  tests: [test.dense]
+  tests: [test.dense, test.loops]
 - id: dense.tiles
   is: "threads in 1 box: large products, solves and sums run as tiles; the tiles depend on the sizes only"
   doc: [sec:boxthreads, eq:tiles, tab:boxthreads, tab:chain]
