@@ -13,7 +13,7 @@
 - id: kernel.farpairs
   is: "1 test against 8 far source triangles: L and nK with rules of degree 5, 6, 8; else PEAKMOM"
   doc: [sec:farpairs, eq:farinner, eq:farl, eq:farnk, tab:farrule]
-  src: [src/far_pairs.hpp, src/far_pairs.cpp#far_pairs, src/far_pairs.cpp#far_rule, src/far_pairs.cpp#far_lanes]
+  src: [src/far_pairs.hpp, src/far_pairs.cpp#far_pairs, src/far_pairs.cpp#far_rule, src/far_pairs.cpp#far_block]
   uses: [int.efie, int.mfie]
   tests: [test.farpairs]
 - id: kernel.nearpairs

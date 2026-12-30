@@ -70,8 +70,8 @@ const Rule& rule(int points) {
 }
 }  // namespace
 
-TestTri test_tri(const double* v) {
-  TestTri t;
+Triangle triangle(const double* v) {
+  Triangle t;
   double e[3][3];
   t.diam = t.rad = 0;
   for (int c = 0; c < 3; c++) t.c[c] = (v[c] + v[3 + c] + v[6 + c]) / 3;
@@ -88,7 +88,7 @@ TestTri test_tri(const double* v) {
   return t;
 }
 
-void set_lane(SourceTris& s, int lane, const TestTri& t) {
+void set_lane(Triangles& s, int lane, const Triangle& t) {
   for (int c = 0; c < 3; c++) {
     s.c[c][lane] = t.c[c], s.len[c][lane] = t.len[c];
     for (int a = 0; a < 3; a++) s.p[a][c][lane] = t.p[a][c];
@@ -98,7 +98,7 @@ void set_lane(SourceTris& s, int lane, const TestTri& t) {
 
 bool wide_lanes() { return std::experimental::native_simd<double>::size() >= 4; }
 
-std::array<int, kLanes> far_rule(const TestTri& t, const SourceTris& s, double k) {
+std::array<int, kLanes> far_rule(const Triangle& t, const Triangles& s, double k) {
   const Vec e = vec(t.c) - vec(s.c);
   const Lanes d = max(Lanes(t.diam), s.diam), gap = (sqrt(dot(e, e)) - t.rad - s.rad) / d, kd = k * d;
   std::array<int, kLanes> out;
@@ -110,7 +110,7 @@ std::array<int, kLanes> far_rule(const TestTri& t, const SourceTris& s, double k
   return out;
 }
 
-void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, int points, FarBlock& out) {
+void far_block(const Triangle& t, const Triangles& s, double k, double alpha, int points, FarBlock& out) {
   const Rule& ru = rule(points);
   const bool mfie = alpha != 1;  // else the sums of h stay 0
   const Vec d = vec(t.c) - vec(s.c), n = vec(t.n), sp[3] = {vec(s.p[0]), vec(s.p[1]), vec(s.p[2])};
@@ -168,14 +168,14 @@ void far_pairs(const TestTri& t, const SourceTris& s, double k, double alpha, in
   }
 }
 
-std::array<bool, kLanes> far_lanes(const TestTri& t, const SourceTris& s, int n, double k, double alpha,
+std::array<bool, kLanes> far_pairs(const Triangle& t, const Triangles& s, int n, double k, double alpha,
                                    std::array<std::complex<double>, 9>* z) {
   std::array<bool, kLanes> done{};
   const auto points = far_rule(t, s, k);
   for (int q : {7, 12, 16}) {
     if (std::count(points.begin(), points.begin() + n, q) == 0) continue;
     FarBlock f;
-    far_pairs(t, s, k, alpha, q, f);
+    far_block(t, s, k, alpha, q, f);
     for (int i = 0; i < n; i++) {
       if (points[i] != q) continue;
       done[i] = true;

@@ -333,7 +333,7 @@ output & operator bit & quantity & note\\
 
 \section{Blocks of far pairs}
 \label{sec:farpairs}
-Most pairs of a build are far apart. PEAKMOM takes 1 pair for each call. \code{far_pairs} computes the same integrals for 1 test triangle $T$ and 8 source triangles $T'$ in 1 SIMD block. PEAKMOM does not change; it computes all other pairs and is the reference of the tests.
+Most pairs of a build are far apart. PEAKMOM takes 1 pair for each call. \code{far_block} computes the same integrals for 1 test triangle $T$ and 8 source triangles $T'$ in 1 SIMD block. PEAKMOM does not change; it computes all other pairs and is the reference of the tests.
 
 $\vc c$, $\vc c'$: centroids; $\vc p_a$, $\vc s_b$: vertices minus centroid; $l_a$, $l'_b$: lengths of the opposite edges; $\vc d=\vc c-\vc c'$. Points $\vc x_i\in T-\vc c$, $\vc y_j\in T'-\vc c'$ and weights $w_i$, $w_j$ with the sum 1 come from 1 symmetric triangle rule. $R=|\vc d+\vc x_i-\vc y_j|$, $G=e^{\ii\kappa R}/R$, $H=(\ii\kappa R-1)\,G/R^2$; $\nabla g=H(\vc x-\vc y)/4\pi$. The inner sums are
 \begin{equation}
