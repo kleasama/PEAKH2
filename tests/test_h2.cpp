@@ -99,7 +99,7 @@ TEST(product_of_two_plates) {
 }
 
 #ifdef PEAKH2_WITH_PEAKMOM
-TEST(product_of_the_rwg_cfie) { check_product("cfie", *cfie_sphere(3, 2), options(1e-4, 16), 3); }
+TEST(product_of_the_rwg_cfie) { check_product("cfie", *cfie_sphere(4, 2), options(1e-3, 20), 1); }
 #endif
 
 // 3 points per wavelength: the first sample of some boxes is too small.
