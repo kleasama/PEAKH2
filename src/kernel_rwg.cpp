@@ -153,7 +153,7 @@ void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols
   fill(rows, cols, out, nullptr);
 }
 
-// A pair that far_lanes leaves.  The memory has only pairs with a common vertex: the others are cheap.  (alg:nearpairs)
+// A pair that far_lanes leaves.  The memory has only pairs with a common vertex.  (alg:nearpairs)
 RwgKernel::Pair RwgKernel::near_pair(int t, int s, const Memory* memory) const {
   if (!common_vertex(t, s)) return pair(t, s);
   if (alpha_ == 1 && t > s) {  // z^L(t, s) = z^L(s, t)^T: 1 call for both
