@@ -36,18 +36,18 @@ std::vector<int> dofs(const Tree& t, int x) {
 template <class Rows, class Cols>
 void fill_blocks(Context& c, const std::vector<BlockTask>& tasks, const Rows& rows, const Cols& cols) {
   constexpr std::size_t most = 6;
-  std::vector<std::size_t> cut{0};
+  std::vector<std::size_t> begin{0};  // first task of each call, then the number of tasks
   for (std::size_t i = 1; i <= tasks.size(); i++)
-    if (i == tasks.size() || tasks[i].x != tasks[cut.back()].x || i - cut.back() == most) cut.push_back(i);
-  pfor(std::int64_t(cut.size()) - 1, [&](std::int64_t g) {
+    if (i == tasks.size() || tasks[i].x != tasks[begin.back()].x || i - begin.back() == most) begin.push_back(i);
+  pfor(std::int64_t(begin.size()) - 1, [&](std::int64_t g) {
     std::vector<int> all;
-    for (std::size_t i = cut[g]; i < cut[g + 1]; i++) {
+    for (std::size_t i = begin[g]; i < begin[g + 1]; i++) {
       const auto v = cols(tasks[i].y);
       all.insert(all.end(), v.begin(), v.end());
     }
-    const Mat m = c.entries(rows(tasks[cut[g]].x), all);
+    const Mat m = c.entries(rows(tasks[begin[g]].x), all);
     int j = 0;
-    for (std::size_t i = cut[g]; i < cut[g + 1]; i++) {
+    for (std::size_t i = begin[g]; i < begin[g + 1]; i++) {
       const int n = int(cols(tasks[i].y).size());
       *tasks[i].out = m.block(0, j, m.rows(), n);
       j += n;
@@ -158,13 +158,13 @@ void diagonal_blocks(Context& c, H2& h) {
 struct IdSide {
   int x;
   Side side;
-  int want;               // size of the next sample
-  std::vector<int> cand;  // candidates C_X: DoFs of a leaf, or the skeletons of the 2 children
-  std::vector<int> smp;   // columns: the sample J_X, then the test columns
-  int fit = 0, near = 0;  // sizes of the sample and of the near part of the test
-  std::vector<int> cut;   // first column of each tile, then the number of columns
-  bool open = true;       // no ID has passed the test
-  std::uint64_t tile(std::size_t i) const { return key(side == kRow ? Kind::WorkU : Kind::WorkV, x, int(i)); }
+  int want;                        // size of the next sample
+  std::vector<int> cand;           // candidates C_X: DoFs of a leaf, or the skeletons of the 2 children
+  std::vector<int> smp{};          // columns: the sample J_X, then the test columns
+  int fit = 0, near = 0;           // sizes of the sample and of the near part of the test
+  std::vector<int> tile_begin{0};  // first column of each tile, then the number of columns
+  int tiles() const { return int(tile_begin.size()) - 1; }
+  std::uint64_t tile(int i) const { return key(side == kRow ? Kind::WorkU : Kind::WorkV, x, i); }
 };
 
 // Message: the skeletons of the children of all boxes of a level, for the group of the parent.
@@ -198,7 +198,8 @@ std::vector<IdSide> id_sides(Context& c, const H2& h, int level) {
     for (Side side : {kRow, kCol}) {
       std::vector<int> cand = candidates(c, skeletons, x, side);
       const double n = double(cand.size()), m = c.opt.sample * std::max(2 * n, n + 64);  // (eq:samplesize)
-      sides.push_back({x, side, int(std::clamp(m, 1.0, double(c.tree.n))), std::move(cand), {}, 0, 0, {0}, true});
+      const int want = int(std::clamp(m, 1.0, double(c.tree.n)));
+      sides.push_back({.x = x, .side = side, .want = want, .cand = std::move(cand)});
     }
   return sides;
 }
@@ -211,32 +212,33 @@ void add_columns(const Context& c, const std::vector<double>& xyz, IdSide& w) {
   add_new(w.smp, far_nearest(c.tree, c.lists, xyz, w.x, c.opt.check, w.smp));
   w.near = int(w.smp.size()) - w.fit;
   add_new(w.smp, far_random(c.tree, c.lists, w.x, c.opt.check, 2 * w.want + w.side));
-  while (w.cut.back() < int(w.smp.size())) w.cut.push_back(std::min(w.cut.back() + tile, int(w.smp.size())));
+  while (w.tile_begin.back() < int(w.smp.size()))
+    w.tile_begin.push_back(std::min(w.tile_begin.back() + tile, int(w.smp.size())));
 }
 
-// Evaluates the new columns of the open sides: tile i at group member i mod size.  The home gets all tiles.
+// Evaluates the new columns of the sides: tile i at group member i mod size.  The home gets all tiles.
 void sample_tiles(Context& c, const std::vector<double>& xyz, std::vector<IdSide>& sides, BlockMap& tiles) {
   const Timer timer{c.st.t_sample};
-  std::vector<std::size_t> old(sides.size());  // number of tiles that exist
+  std::vector<int> old(sides.size());  // number of tiles that exist
   pfor(std::int64_t(sides.size()), [&](std::int64_t q) {
-    old[q] = sides[q].cut.size() - 1;
-    if (sides[q].open) add_columns(c, xyz, sides[q]);
+    old[q] = sides[q].tiles();
+    add_columns(c, xyz, sides[q]);
   });
-  struct Task { const IdSide* w; std::size_t i; Mat* out; };
+  struct Task { const IdSide* w; int i; Mat* out; };
   std::vector<Task> tasks;
   BlockMap sent;
   Exchange ex(c.comm);
   for (std::size_t q = 0; q < sides.size(); q++)
-    for (std::size_t i = old[q]; i + 1 < sides[q].cut.size(); i++) {
+    for (int i = old[q]; i < sides[q].tiles(); i++) {
       const IdSide& w = sides[q];
       const auto [a, b] = c.owner.group(w.x);
-      const int r = a + int(i) % (b - a + 1);
+      const int r = a + i % (b - a + 1);
       if (r == c.rank) tasks.push_back({&w, i, &(c.mine(w.x) ? tiles : sent)[w.tile(i)]});
       ex.add(w.tile(i), r, c.owner.home(w.x));
     }
   pfor_each(tasks, [&](const Task& task) {
     const auto [w, i, out] = task;
-    const std::vector<int> j(w->smp.begin() + w->cut[i], w->smp.begin() + w->cut[i + 1]);
+    const std::vector<int> j(w->smp.begin() + w->tile_begin[i], w->smp.begin() + w->tile_begin[i + 1]);
     *out = w->side == kRow ? c.entries(w->cand, j) : c.entries(j, w->cand).adjoint();
   });
   for (const Task& task : tasks) c.st.entries += task.out->size();
@@ -266,7 +268,7 @@ bool passes(const Mat& f, const RowId& id, int m, int near) {
 // Basis and skeleton of 1 side from its tiles (eq:rank, eq:id); true if the test passes.
 bool find_basis(const Context& c, H2& h, const IdSide& w, const BlockMap& tiles) {
   Mat f(int(w.cand.size()), int(w.smp.size()), false);
-  for (std::size_t i = 0; i + 1 < w.cut.size(); i++) f.set(0, w.cut[i], at(tiles, w.tile(i)));
+  for (int i = 0; i < w.tiles(); i++) f.set(0, w.tile_begin[i], at(tiles, w.tile(i)));
   const double tol = c.opt.eps / c.opt.id_factor;
   RowId id = row_id(f.block(0, 0, f.rows(), w.fit), tol, c.absolute_cut(tol));
   const bool good = passes(f, id, w.fit, w.near);
@@ -280,7 +282,7 @@ bool find_basis(const Context& c, H2& h, const IdSide& w, const BlockMap& tiles)
 // Nested ID of 1 level.  A side that fails the test keeps all its columns and gets 1.5 x the sample.  (alg:id)
 void id_level(Context& c, H2& h, int level, const std::vector<double>& xyz) {
   std::vector<IdSide> sides = id_sides(c, h, level);
-  BlockMap tiles;         // at home: A(cand, smp) of the open sides
+  BlockMap tiles;         // at home: A(cand, smp) of the sides that have not passed
   std::vector<int> fail;  // 1 flag for each side of the level, equal on all processes
   const auto flag = [&](const IdSide& w) -> int& { return fail[2 * (w.x - c.tree.first(level)) + w.side]; };
   for (int fails = 1; fails > 0;) {
@@ -288,20 +290,15 @@ void id_level(Context& c, H2& h, int level, const std::vector<double>& xyz) {
     const Timer timer{c.st.t_id};
     fail.assign(2 * c.tree.count(level), 0);
     pfor_each(sides, [&](const IdSide& w) {
-      if (w.open && c.mine(w.x)) flag(w) = !find_basis(c, h, w, tiles);
+      if (c.mine(w.x)) flag(w) = !find_basis(c, h, w, tiles);
     });
     if (c.procs > 1) share_max(c.comm, fail);
     fails = int(std::count(fail.begin(), fail.end(), 1));
     c.st.resampled += fails;
-    for (IdSide& w : sides) {
-      w.open = flag(w);
-      if (w.open) {
-        w.want = int(std::min<std::int64_t>(w.want + w.want / 2 + 1, c.tree.n));
-        continue;
-      }
-      for (std::size_t i = 0; i + 1 < w.cut.size(); i++) tiles.erase(w.tile(i));
-      w.cut = {0};
-    }
+    for (const IdSide& w : sides)
+      for (int i = 0; !flag(w) && i < w.tiles(); i++) tiles.erase(w.tile(i));
+    std::erase_if(sides, [&](const IdSide& w) { return !flag(w); });
+    for (IdSide& w : sides) w.want = int(std::min<std::int64_t>(w.want + w.want / 2 + 1, c.tree.n));
   }
 }
 
