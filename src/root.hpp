@@ -28,6 +28,10 @@ class RootLu {
   double pivot_ratio() const { return n_ > 0 ? lo_ / hi_ : 1; }  // min |U_kk| / max |U_kk|
 
  private:
+  void broadcast(int from, Mat& m, CommStats& st) const;
+  // x: tile k of the solution, at its home.  b(tile k) = x; b(lo + i, :) -= A(lo + i, tile k) x for i < m.
+  void subtract_tile(int k, const Mat& x, int lo, int m, Mat& b, CommStats& st) const;
+
   MPI_Comm comm_;
   int rank_ = 0, procs_ = 1, n_ = 0, nb_ = 1;
   double lo_ = 1e300, hi_ = 0;

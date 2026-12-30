@@ -1,6 +1,7 @@
 #include "root.hpp"
 
 #include <algorithm>
+#include <numeric>
 
 #include "threads.hpp"
 
@@ -29,19 +30,19 @@ void RootLu::add(int i, int j, const Mat& b) {
 }
 
 namespace {
-void bcast(MPI_Comm c, int root, Mat& m, CommStats& st, int procs) {
-  if (procs == 1) return;
-  const Timer timer{st.seconds};
-  share_from(c, root, m);
-  int me;
-  MPI_Comm_rank(c, &me);
-  if (me == root) st.bytes += m.size() * std::int64_t(sizeof(cplx)), st.messages++;
-}
+// Swaps row off + i with row off + p[i] - 1, ascending i: p of LAPACK counts from 1.
 void swap_rows(Mat& a, int off, const std::vector<int>& p) {
   for (int j = 0; j < a.cols(); j++)
     for (std::size_t i = 0; i < p.size(); i++) std::swap(a.col(j)[off + int(i)], a.col(j)[off + p[i] - 1]);
 }
 }  // namespace
+
+void RootLu::broadcast(int from, Mat& m, CommStats& st) const {
+  if (procs_ == 1) return;
+  const Timer timer{st.seconds};
+  share_from(comm_, from, m);
+  if (rank_ == from) st.bytes += m.size() * std::int64_t(sizeof(cplx)), st.messages++;
+}
 
 // Right-looking LU.  The tile update calls do not depend on the process count: equal bits for any P.  (sec:root)
 void RootLu::factor(CommStats& st) {
@@ -55,7 +56,7 @@ void RootLu::factor(CommStats& st) {
       ok = lu(pan, piv_[k]);
       a_[k].set(r, 0, pan);
     }
-    bcast(comm_, home(k), pan, st, procs_);
+    broadcast(home(k), pan, st);
     MPI_Bcast(piv_[k].data(), w, MPI_INT, home(k), comm_);
     MPI_Bcast(&ok, 1, MPI_INT, home(k), comm_);
     if (!ok) throw CollectiveError("root LU: singular matrix");
@@ -70,35 +71,44 @@ void RootLu::factor(CommStats& st) {
   }
 }
 
+// 1 step of a sweep: x = tile k of the solution goes from its home to all processes.
+void RootLu::subtract_tile(int k, const Mat& x, int lo, int m, Mat& b, CommStats& st) const {
+  const int w = width(k);
+  Mat message(w + m, b.cols());
+  if (home(k) == rank_) {
+    message.set(0, 0, x);
+    message.set(w, 0, mul(a_[k].block(lo, 0, m, w), x));
+  }
+  broadcast(home(k), message, st);
+  b.set(begin(k), 0, message.block(0, 0, w, b.cols()));
+  for (int j = 0; j < b.cols(); j++)
+    for (int i = 0; i < m; i++) b(lo + i, j) -= message(w + i, j);
+}
+
+// L z = P b, then U x = z.
 void RootLu::solve(Mat& b, CommStats& st) const {
-  const int nr = b.cols();
   for (int k = 0; k < tiles(); k++) swap_rows(b, begin(k), piv_[k]);
-  for (int pass : {0, 1})
-    for (int q = 0; q < tiles(); q++) {
-      const int k = pass ? tiles() - 1 - q : q, r = begin(k), w = width(k);
-      // The tile owner solves its diagonal block and sends the solution with the update.
-      const int lo = pass ? 0 : r + w, m = pass ? r : n_ - r - w;
-      Mat msg(w + m, nr);
-      if (home(k) == rank_) {
-        const Mat f = a_[k].block(r, 0, w, w);
-        Mat x = b.block(r, 0, w, nr);
-        std::vector<int> id(w);
-        for (int i = 0; i < w; i++) id[i] = i + 1;
-        if (pass) {
-          Mat g = Mat::identity(w);  // g = U^-1, x = g x
-          lu_right_upper(f, g);
-          x = mul(g, x);
-        } else {
-          lu_left_lower(f, id, x);
-        }
-        msg.set(0, 0, x);
-        msg.set(w, 0, mul(a_[k].block(lo, 0, m, w), x));
-      }
-      bcast(comm_, home(k), msg, st, procs_);
-      b.set(r, 0, msg.block(0, 0, w, nr));
-      for (int j = 0; j < nr; j++)
-        for (int i = 0; i < m; i++) b(lo + i, j) -= msg(w + i, j);
+  for (int k = 0; k < tiles(); k++) {
+    const int r = begin(k), w = width(k);
+    Mat x;
+    if (home(k) == rank_) {
+      std::vector<int> no_swap(w);
+      std::iota(no_swap.begin(), no_swap.end(), 1);
+      x = b.block(r, 0, w, b.cols());
+      lu_left_lower(a_[k].block(r, 0, w, w), no_swap, x);
     }
+    subtract_tile(k, x, r + w, n_ - r - w, b, st);
+  }
+  for (int k = tiles() - 1; k >= 0; k--) {
+    const int r = begin(k), w = width(k);
+    Mat x;
+    if (home(k) == rank_) {
+      Mat inverse = Mat::identity(w);
+      lu_right_upper(a_[k].block(r, 0, w, w), inverse);
+      x = mul(inverse, b.block(r, 0, w, b.cols()));
+    }
+    subtract_tile(k, x, 0, r, b, st);
+  }
 }
 
 std::int64_t RootLu::bytes() const {
