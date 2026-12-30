@@ -16,10 +16,15 @@ void Solver::check(const Mat& x, std::int64_t rows) const {
   if (!equal_on_all(c_.comm, std::uint64_t(x.cols())))
     throw std::invalid_argument("Solver: the column numbers of the processes differ");
 }
-void Solver::rescale(Mat& x, bool inverse) const {
+void Solver::scale(Mat& x) const {
   const int a = c_.local_range().first;
   for (int j = 0; j < x.cols(); j++)
-    for (int i = 0; i < x.rows(); i++) x(i, j) *= inverse ? 1 / c_.d[a + i] : c_.d[a + i];
+    for (int i = 0; i < x.rows(); i++) x(i, j) *= c_.d[a + i];
+}
+void Solver::unscale(Mat& x) const {
+  const int a = c_.local_range().first;
+  for (int j = 0; j < x.cols(); j++)
+    for (int i = 0; i < x.rows(); i++) x(i, j) *= 1 / c_.d[a + i];
 }
 
 void Solver::build() {
@@ -58,9 +63,9 @@ Mat Solver::solve(const Mat& local) const {
   Mat x;
   guarded(c_.comm, [&] {
     x = local;
-    rescale(x, false);
+    scale(x);
     f_->solve(x);
-    rescale(x, false);
+    scale(x);
   });
   return x;
 }
@@ -70,9 +75,9 @@ Mat Solver::apply(const Mat& local) {
   Mat x;
   guarded(c_.comm, [&] {
     x = local;
-    rescale(x, true);
+    unscale(x);
     x = h2_apply(c_, h_, x);
-    rescale(x, true);
+    unscale(x);
   });
   return x;
 }
@@ -115,7 +120,7 @@ double Solver::sampled_residual(const Mat& x, const Mat& b, int count) const {
     pfor(nc, [&](std::int64_t q) {
       std::vector<int> cols;
       for (int j = lo + int(q) * chunk; j < std::min(hi, lo + (int(q) + 1) * chunk); j++) cols.push_back(j);
-      part[q] = mul(c_.entries(rows, cols, false), x.block(cols[0] - lo, 0, int(cols.size()), nr));
+      part[q] = mul(c_.raw_entries(rows, cols), x.block(cols[0] - lo, 0, int(cols.size()), nr));
     });
     for (const Mat& p : part) r.add(0, 0, p);
     for (int i = 0; i < m; i++)
