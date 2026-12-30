@@ -83,7 +83,7 @@
         tests/test_rwg.cpp#results_are_analytic_in_k]
   uses: [test.harness]
 - id: test.mesh_rules
-  is: "each wrong mesh, k and alpha has its message; orientation for EFIE and CFIE; errors of PEAKMOM"
+  is: "each wrong mesh, k, alpha, order has its message; orientation for EFIE, CFIE; errors of PEAKMOM"
   doc: [tab:tests]
   src: [tests/test_rwg.cpp#rwg_rejects_wrong_input, tests/test_rwg.cpp#rwg_accepts_each_legal_orientation,
         tests/test_rwg.cpp#rwg_reports_a_peakmom_error]

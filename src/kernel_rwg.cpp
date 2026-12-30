@@ -99,9 +99,11 @@ std::array<V3, 3> corners(const Mesh& m, int t) {
   return {vertex(m, v[0]), vertex(m, v[1]), vertex(m, v[2])};
 }
 // All rules of the constructor, except those of the edges.
-void check_input(const Mesh& m, cplx k, double alpha) {
+void check_input(const Mesh& m, cplx k, double alpha, int order) {
   if (!(alpha >= 0 && alpha <= 1)) stop("alpha ", alpha, " is not in [0, 1]");
   if (!std::isfinite(k.real()) || !std::isfinite(k.imag())) stop("k is not finite");
+  if (k == 0.0 && alpha > 0) stop("k is 0: only for alpha 0, the EFIE has the factor 1 / k");
+  if (order < PEAKMOM_FAST || order > 32) stop("order ", order, " is not in ", int(PEAKMOM_FAST), " to 32");
   if (m.v.size() % 3 || m.t.size() % 3) stop("a vertex needs 3 coordinates, a triangle 3 vertices");
   if (m.t.size() > INT_MAX) stop("more than 2^31 / 3 triangles");
   const std::size_t nv = m.v.size() / 3;
@@ -183,7 +185,7 @@ int inward_triangle(const Mesh& m, const std::vector<std::array<int, 2>>& half) 
 
 RwgKernel::RwgKernel(Mesh m, cplx k, double alpha, int order)
     : m_(std::move(m)), k_(k), alpha_(alpha), order_(order) {
-  check_input(m_, k_, alpha_);
+  check_input(m_, k_, alpha_, order_);
   half_ = half_functions(m_.t, alpha_ != 1);
   if (alpha_ != 1) inward_ = inward_triangle(m_, half_);
 }

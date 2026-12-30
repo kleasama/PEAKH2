@@ -11,7 +11,7 @@
   uses: [kernel.interface, int.cfie, kernel.farpairs, kernel.pair]
   tests: [test.rwg, test.mie]
 - id: kernel.input
-  is: "rules for mesh, k and alpha: std::invalid_argument; inward normals: no plane wave"
+  is: "rules for mesh, k, alpha and order: std::invalid_argument; inward normals: no plane wave"
   doc: [sec:rwg, tab:equations]
   src: [src/kernel_rwg.cpp#check_input, src/kernel_rwg.cpp#half_functions, src/kernel_rwg.cpp#inward_triangle]
   uses: [kernel.mesh, int.rwg]

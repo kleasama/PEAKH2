@@ -20,13 +20,13 @@ constexpr double kZeta0 = 376.730313668;  // wave impedance of vacuum (ohm)
 // PEC surface integral equation on RWG functions, entries from PEAKMOM.  zeta: wave impedance.
 // alpha 1: EFIE / zeta; 0: MFIE; between: CFIE / zeta = alpha EFIE / zeta + (1 - alpha) MFIE.  (eq:system, eq:entry)
 // order 0: PEAKMOM default orders, for real k > 0 with far pairs in blocks (alg:farpairs).
-// Another order: PEAKMOM only, with this order.
+// Another order: PEAKMOM only, with this order; -1: its fast preset.
 // final: with_memory() cannot see another block().
 class RwgKernel final : public Kernel {
  public:
   // Mesh: 1 number for each point; edges of at most 1 wavelength, with 1 or 2 triangles.  For alpha < 1 also: closed,
-  // all normals into the region of the field (outwards; inwards for a cavity).  Else std::invalid_argument with the
-  // numbers of triangles or vertices.
+  // all normals into the region of the field (outwards; inwards for a cavity).  k = 0: only for alpha 0.
+  // order: -1 to 32.  Else std::invalid_argument; for a mesh with the numbers of triangles or vertices.
   RwgKernel(Mesh m, cplx k, double alpha, int order = 0);
   int size() const override { return int(half_.size()); }
   std::vector<double> points() const override;

@@ -40,7 +40,7 @@ struct Rwg {
   std::array<int, 2> t, p;  // triangles (+, -) and their opposite vertices
 };
 std::vector<Rwg> functions(const Mesh& m) {
-  const RwgKernel a(m, 0, 1);
+  const RwgKernel a(m, 1e-9, 1);
   std::vector<Rwg> f;
   for (int i = 0; i < a.size(); i++) {
     const Edge e = a.edge(i);
@@ -327,6 +327,10 @@ TEST(rwg_rejects_wrong_input) {
   CHECK(int(good.v.size()) == 3 * nv);
   bad("not in [0, 1]", good, {-0.1, 1.1, nan});
   for (cplx k : {cplx(inf), cplx(nan), cplx(1, inf), cplx(1, nan)}) bad("k is not finite", good, {0, 0.5, 1}, k);
+  bad("k is 0", good, {1e-300, 0.5, 1}, 0);
+  for (int order : {-2, 33})
+    for (double alpha : {0.0, 0.5, 1.0})
+      stops("order " + std::to_string(order) + " is not in -1 to 32", [&] { RwgKernel(good, 1, alpha, order); });
   bad("needs 3 coordinates", changed(good, [](Mesh& m) { m.v.pop_back(); }));
   bad("a triangle 3 vertices", changed(good, [](Mesh& m) { m.t.pop_back(); }));
   bad("triangle 7 has the vertex -1", changed(good, [](Mesh& m) { m.t[22] = -1; }));
@@ -641,6 +645,7 @@ TEST(blocks_of_far_pairs_against_peakmom_alone) {
     check(4, alpha, 5, 1e-14);  // an order of the user: PEAKMOM only
     const Mat z = part(4, alpha, 0);
     CHECK_LE(1e-6 * max_abs(z), max_diff(part(4, alpha, 5), z));  // and in use
+    for (int order : {-1, 32}) CHECK_LE(max_diff(part(4, alpha, order), z), 1e-3 * max_abs(z));  // least, largest
   }
   CHECK_LE(max_diff(part(1e-200, 0, 0), part(0, 0, 0)), 1e-15);  // static MFIE
 }
@@ -661,7 +666,7 @@ std::vector<Call> calls;  // for triangles with a common vertex
 std::mutex calls_mutex;
 std::atomic<int> operators{0};      // PEAKMOM_OP_ bits of the pairs
 std::atomic<int> wave_calls{0};     // of the plane-wave moments
-std::atomic<int> wave_status{0};    // not 0: these calls end with this error
+std::atomic<int> pair_status{0}, wave_status{0};  // not 0: these calls end with this error
 std::atomic<int> inside{0};         // threads in PEAKMOM
 std::atomic<bool> met{false};       // 2 threads were in PEAKMOM at the same time
 std::atomic<double> wait_until{0};  // until this time a call waits for a second thread
@@ -733,6 +738,7 @@ extern "C" int peakmom_eval_tested_pair(const double* vt, const double* vs, doub
   }
   operators |= ops;
   const Inside here;
+  if (pair_status) return pair_status;
   return library(vt, vs, kr, ki, ft, fs, p, nt, ns, a, b, c, d, e, f, ops, order, zl, znl, zk, znk, i4k, i4nk);
 }
 extern "C" int peakmom_eval_pw_moments(const double* v, double kr, double ki, int p, int nd, const double* dirs,
@@ -777,11 +783,11 @@ TEST(entries_ask_only_for_their_operators) {
   }
 }
 
-// The EFIE needs k != 0.  The largest order is 32.
 TEST(rwg_reports_a_peakmom_error) {
   Mat z(1, 1);
-  for (const auto& [k, alpha, order] : {std::tuple(0.0, 1.0, 0), {0.0, 0.5, 0}, {1.0, 0.0, 33}, {1.0, 1.0, 33}}) {
-    const RwgKernel a(box(1), k, alpha, order);
+  pair_status = PEAKMOM_DEGENERATE;
+  for (const auto& [alpha, order] : {std::pair(1.0, 0), {0.5, 0}, {0.0, 0}, {0.0, 32}, {1.0, 32}}) {
+    const RwgKernel a(box(1), 1, alpha, order);
     const auto base = mem::current();
     {
       const auto memory = a.with_memory();  // it keeps no failed pair: 2 triangles have 3 pairs
@@ -790,6 +796,7 @@ TEST(rwg_reports_a_peakmom_error) {
     }
     CHECK(mem::current() == base);
   }
+  pair_status = PEAKMOM_OK;
   const RwgKernel a(box(1), 1, 0.5);
   wave_status = PEAKMOM_DEGENERATE;
   CHECK_THROWS(a.plane_wave({1, 0, 0}, {0, 0, 1}), std::runtime_error);
