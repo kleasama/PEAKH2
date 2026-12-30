@@ -93,15 +93,21 @@ TEST(tiny_diagonal_entry) {
 }
 
 // Leaves of the second field only have a diagonal block of size q; the large entries are in other near blocks.
+// With a small guard the pivot ratio must see the full block of a box: 12 to 95 eps with the matrix scale alone.
 TEST(tiny_diagonal_blocks) {
+  struct Case {
+    bool scaled;
+    double guard, factor;
+  };
   for (double q : {0.0, 1e-14, 1e-8}) {
     const auto a = two_fields(700, q);
     const Mat ref = reference(*a);
-    for (bool scaled : {false, true}) {
+    for (const auto& [scaled, guard, factor] : {Case{false, 2e-5, 1}, {true, 2e-5, 10}, {false, 1e-8, 10}}) {
+      if (guard < 2e-5 && q != 1e-14) continue;
       Options o = options(1e-4, 10, 0.5);
-      o.equilibrate = scaled;
-      const std::string name = "q " + sci(q) + (scaled ? ", scaled" : "");
-      CHECK_LE(check_solve(name, *a, o, scaled ? 10 : 1, ref).st.root_size, 1000);
+      o.equilibrate = scaled, o.guard = guard;
+      const std::string name = "q " + sci(q) + ", guard " + sci(guard) + (scaled ? ", scaled" : "");
+      CHECK_LE(check_solve(name, *a, o, factor, ref).st.root_size, 1000);
     }
   }
 }
