@@ -39,7 +39,7 @@
 - id: rss.coordinates
   is: "skeleton order: basis, extension, pad, weak directions; a coupling block needs zeros only"
   doc: [eq:pad]
-  src: [src/rss_factor.cpp#Elimination::child_block]
+  src: [src/rss_factor.cpp#Elimination::take_block]
   uses: [rss.pad]
 - id: rss.guard
   is: "pivots below guard x max(A_RR, A_BB, s): weak directions go to the skeleton; 2nd try: all"
@@ -89,8 +89,8 @@
 - id: rss.level
   is: parent block = child near blocks, fill and padded coupling; child blocks move out
   doc: [sec:level, eq:parentnear, eq:parentfill]
-  src: [src/rss_factor.cpp#Elimination::assemble_parents, src/rss_factor.cpp#Elimination::parent_block,
-        src/rss_factor.cpp#Elimination::child_block]
+  src: [src/rss_factor.cpp#Elimination::assemble_parents, src/rss_factor.cpp#Elimination::assemble_block,
+        src/rss_factor.cpp#Elimination::take_block]
   uses: [rss.coordinates, rss.closure, h2.coupling]
 - id: rss.root
   is: remaining skeleton system at level top, dense LU
