@@ -590,6 +590,7 @@ TEST(rwg_systems_against_dense_lu) {
   CHECK_LE(rank / size, 0.8);  // 0.7; at 1 the case is only a dense LU
   if (check::procs() > 1) return;  // the bits do not depend on the processes
   check_solve("efie", RwgKernel(icosphere(5, {1, 1, 1}), 2, 1), options(1e-4, 30), 3);
+  check_solve("efie, open plate", RwgKernel(plate(12, 12, 1, 1), 6, 1), options(1e-3, 30), 6);
 }
 
 namespace {
