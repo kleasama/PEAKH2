@@ -20,7 +20,7 @@
   tests: [test.comm]
 - id: par.partition
   is: "contiguous runs of cut boxes, smallest maximum weight; weight: near-field size plus its mean"
-  doc: [eq:cutweight, tab:partition]
+  doc: [eq:cutweight]
   src: [src/comm.cpp#build_owner]
   uses: [par.cut, tree.lists]
   tests: [test.comm]
@@ -94,10 +94,10 @@
   tests: [test.root, test.bits]
 - id: par.approaches
   is: "3 designs compared: subdomain RS-S, owner-computes rounds (chosen), task graph"
-  doc: [tab:approaches]
+  doc: [ch:parallel]
   uses: [par.round]
 - id: par.cost
-  is: flops, words, messages and memory of the LU per box and in total
+  is: flops and memory of the LU per box and in total; growth of the words and messages
   doc: [sec:cost, tab:flops, eq:time, eq:memory]
   uses: [par.round]
 - id: par.model

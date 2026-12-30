@@ -17,7 +17,7 @@
   tests: [test.input]
 - id: h2.equilibrate
   is: "D from near entries, 6 steps: largest entry of D A D about 1; a weak leaf reads all near blocks"
-  doc: [sec:equilibrate, eq:maxscaling, prop:maxscaling, eq:weakleaf, tab:twofields, tab:tinydiagonal, eq:entryerror, eq:normD, tab:equilibrate]
+  doc: [sec:equilibrate, eq:maxscaling, prop:maxscaling, eq:weakleaf, eq:entryerror, eq:normD, sec:accuracy]
   src: [src/h2_build.cpp#equilibrate, src/h2_build.cpp#scale_leaf, src/context.hpp#equilibrate, src/context.hpp#d]
   uses: [h2.entries, tree.cluster, tree.lists]
   tests: [test.scaling]
@@ -50,8 +50,8 @@
   uses: [tree.sample, dense.row_id, h2.floor, h2.id_test, h2.entries, par.exchange]
   tests: [test.h2]
 - id: h2.id_test
-  is: "row error on near (weight 1) and random (m / number of random) columns outside the QR <= 10 x cut"
-  doc: [sec:idtest, eq:idtest, tab:check, tab:idtest]
+  is: "row error on near (weight 1) and random (m / h) far columns outside the QR <= 10 x cut"
+  doc: [sec:idtest, eq:idtest, tab:idtest]
   src: [src/h2_build.cpp#passes, src/context.hpp#check]
   uses: [tree.testcolumns, dense.row_id, h2.floor, par.share]
   tests: [test.id]
@@ -63,7 +63,7 @@
   tests: [test.id]
 - id: h2.coupling
   is: coupling block = matrix entries at row and column skeletons; only skeleton lists travel
-  doc: [eq:coupling]
+  doc: [eq:coupling, eq:couplingerror, eq:h2error]
   src: [src/h2_build.cpp#couplings]
   uses: [h2.id]
   tests: [test.h2]
@@ -87,7 +87,7 @@
   tests: [test.memory]
 - id: h2.recomp_memory
   is: "recompression: received Grams of 1 level; a level frees its Grams after its weights"
-  doc: [eq:recompmemory, tab:recompmemory]
+  doc: [sec:buildorder, alg:recompress]
   src: [src/h2_recompress.cpp#grams_at_owners, src/h2_recompress.cpp#weights]
   uses: [h2.gram, par.exchange, dense.mem]
   tests: [test.memory]
@@ -105,12 +105,12 @@
   tests: [test.h2]
 - id: h2.recompress
   is: "Gram recompression to eps: truncate all bases, project the coupling blocks"
-  doc: [alg:recompress, eq:newcoupling, eq:recomp-error]
+  doc: [alg:recompress, eq:newcoupling, eq:recomp-error, eq:h2-total]
   src: [src/h2_recompress.cpp#recompress, src/h2_recompress.cpp#project_couplings]
   uses: [h2.build, h2.truncate]
   tests: [test.h2]
 - id: h2.apply
-  is: "H2 matrix-vector product: up, couple, down, near"
+  is: "H2 matrix-vector product: up_sweep, far_products, down_sweep, add_near"
   doc: [sec:apply]
   src: [src/h2_apply.cpp#h2_apply, src/h2_apply.cpp#segments_at_owners, src/context.cpp#stack_children,
         src/context.cpp#split_to_children]

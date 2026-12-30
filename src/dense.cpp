@@ -69,7 +69,7 @@ void release() {
 
 Mat::Mat(int m, int n, bool zero) : m_(m), n_(n) {
   if (size() == 0) return;
-  // malloc and a shift to 64 bytes: aligned_alloc leaves holes in the heap (tab:heap).
+  // malloc and a shift to 64 bytes: aligned_alloc leaves holes in the heap (sec:cost).
   const std::size_t bytes = std::size_t(size()) * sizeof(cplx);
   void* const raw = std::malloc(bytes + 64);
   if (!raw) throw std::bad_alloc();

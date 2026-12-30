@@ -12,7 +12,7 @@
   tests: [test.dense]
 - id: dense.heap
   is: process memory near the matrix data; own alignment, free pages back after the LU
-  doc: [tab:heap]
+  doc: [sec:cost]
   src: [src/dense.cpp#malloc_trim, src/solver.cpp#release]
   uses: [dense.mem]
   tests: [test.heap]
@@ -72,7 +72,7 @@
   tests: [test.dense, test.loops]
 - id: dense.tiles
   is: "threads in 1 box: large products, solves and sums run as tiles; the tiles depend on the sizes only"
-  doc: [sec:boxthreads, eq:tiles, tab:boxthreads, tab:chain]
+  doc: [sec:boxthreads, eq:tiles, tab:boxthreads]
   src: [src/dense.cpp#parts, src/dense.cpp#gemm, src/dense.cpp#lu_left_lower, src/dense.cpp#lu_right_upper,
         src/dense.cpp#sum_herm, src/threads.cpp#pdo]
   uses: [dense.pfor, dense.gemm, dense.lu, dense.pack]

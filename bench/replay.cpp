@@ -309,7 +309,7 @@ void Replay::form_grams(Round q) {
   clock_.deliver();
 }
 
-// K1.  Chain of 1 box: measured, both bases in parallel; QR and eigenvalues are serial.  (tab:chain)
+// K1.  Chain of 1 box: measured, both bases in parallel; QR and eigenvalues are serial.  (eq:wave)
 void Replay::extend_and_pivot(Round q) {
   for (int b : pivots(q)) {
     const double n = r_.n[b];

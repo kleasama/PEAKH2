@@ -3,8 +3,8 @@
   is: skeleton rank grows with the box size in wavelengths; low-rank LU stops near 50 to 100 wavelengths
   doc: [sec:highfreq, tab:highfreq]
 - id: limit.conditioning
-  is: solution error is eps times the conditioning; EFIE and first-kind errors are above eps
-  doc: [eq:solution-error, tab:limits]
+  is: "solution error is eps times the conditioning; EFIE: about eps / (2 (k l)^2), l: edge length"
+  doc: [eq:solution-error, eq:efie-error, fig:efie]
   uses: [int.efie, int.nystrom]
 - id: limit.fine_mesh
   is: "EFIE, CFIE on a mesh much finer than the wavelength: residual grows as 1/(k h), backward error not"
@@ -12,12 +12,12 @@
   uses: [int.efie, h2.equilibrate]
 - id: limit.sample
   is: a pseudo-random test can miss a sparse far field, a residual of some rows too; use a larger sample
-  doc: [tab:limits, sec:idtest, tab:sparse]
+  doc: [tab:limits, sec:idtest, sec:accuracy]
   uses: [h2.id_test, solver.residual]
   tests: [test.id]
 - id: limit.noise
   is: "entry noise above eps / 20 of the far field of a box: ID ranks and build time grow"
-  doc: [sec:noise, eq:noise, tab:noise]
+  doc: [sec:noise, eq:noise]
   uses: [h2.id, kernel.interface]
 - id: limit.message
   is: 1 message holds at most 2^31 - 1 complex entries

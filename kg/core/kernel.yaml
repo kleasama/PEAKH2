@@ -6,7 +6,7 @@
   uses: [dense.mat]
 - id: kernel.rwg
   is: RWG block; far pairs in SIMD blocks, 1 PEAKMOM call per other triangle pair, then a signed scatter
-  doc: [sec:peakmom, eq:entry, alg:farpairs, tab:orders]
+  doc: [sec:peakmom, eq:entry, alg:farpairs]
   src: [src/kernel_rwg.cpp#RwgKernel::fill]
   uses: [kernel.interface, int.cfie, kernel.farpairs]
   tests: [test.rwg, test.mie]
@@ -18,7 +18,7 @@
   tests: [test.farpairs]
 - id: kernel.nearpairs
   is: "build: 1 PEAKMOM call per touching pair and process; EFIE: 1 for (t, s), (s, t)"
-  doc: [sec:nearpairs, alg:nearpairs, tab:touching]
+  doc: [sec:nearpairs, alg:nearpairs]
   src: [src/kernel.hpp#with_memory, src/kernel_rwg.cpp#RwgKernel::Memory, src/kernel_rwg.cpp#RwgKernel::near_pair,
         src/context.hpp#memory]
   uses: [kernel.rwg, kernel.farpairs, dense.mat]
@@ -36,6 +36,6 @@
   tests: [test.point_kernel]
 - id: kernel.mesh
   is: "triangle meshes: icosphere (20 q^2 triangles) on an ellipsoid; flat plate"
-  doc: [tab:build]
+  doc: [sec:use, sec:accuracy]
   src: [src/kernel_synth.cpp#icosphere, src/kernel_synth.cpp#plate]
   tests: [test.mesh]

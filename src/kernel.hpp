@@ -64,7 +64,7 @@ class RwgKernel final : public Kernel {
   std::unique_ptr<Kernel> with_memory() const override;  // keeps the pairs with a common vertex (alg:nearpairs)
   // Tested plane wave E = pol exp(i k dir.r) with the same combination (n x 1).
   Mat plane_wave(const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
-  // Far-field moment sum_n x_n int f_n . pol exp(-i k dir.r) dS.
+  // Far-field moment sum_n x_n int f_n . pol exp(-i k dir.r) dS.  (eq:farmoment)
   cplx far_moment(const Mat& x, const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
 
  private:
