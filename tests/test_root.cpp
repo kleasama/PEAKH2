@@ -75,7 +75,7 @@ TEST(homes_are_the_owners_of_the_columns) {
     std::vector<int> want;  // 1 value for each tile
     for (int c = j; c < j + n; c++)
       if (c == j || c % 6 == 0) want.push_back(c / 6 % check::procs());
-    CHECK(f.homes(j, n) == want);
+    CHECK(f.processes_of(j, n) == want);
   }
 }
 

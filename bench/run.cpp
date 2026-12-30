@@ -190,7 +190,8 @@ double process_memory(const std::string& key) {
   return 0;
 }
 
-double now() {
+// Time after all processes are here.
+double common_time() {
   MPI_Barrier(MPI_COMM_WORLD);
   return MPI_Wtime();
 }
@@ -201,15 +202,15 @@ Run measure(Solver& s, const Input& in, double t0, int rank) {
   r.n = in.kernel->size();
   MPI_Comm_size(MPI_COMM_WORLD, &r.procs);
   s.build();
-  const double t1 = now();
+  const double t1 = common_time();
   s.factor();
-  const double t2 = now();
+  const double t2 = common_time();
   r.t_build = t1 - t0, r.t_factor = t2 - t1;
   r.rss_after_lu = process_memory("VmRSS");
   const Mat b = right_hand_sides(r.n, in.nrhs), bl = s.scatter(b);
-  const double t3 = now();
+  const double t3 = common_time();
   const Mat xl = s.solve(bl);
-  r.t_solve = now() - t3;
+  r.t_solve = common_time() - t3;
   r.residual = s.sampled_residual(xl, bl, 200);
   r.rss = process_memory("VmHWM");
   r.st = s.context().st;
@@ -241,7 +242,7 @@ int run(int argc, char** argv) {
   double t0 = 0;
   try {
     together(MPI_COMM_WORLD, [&] { in = read(argc, argv); });
-    t0 = now();
+    t0 = common_time();
     s = std::make_unique<Solver>(*in.kernel, in.options);
   } catch (const std::exception& e) {  // on all processes
     if (rank == 0) std::fprintf(stderr, "ph2_run: %s (ph2_run help: options and keys)\n", e.what());

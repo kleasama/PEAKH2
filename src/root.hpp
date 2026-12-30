@@ -18,8 +18,8 @@ class RootLu {
   int home(int tile) const { return tile % procs_; }
   int begin(int tile) const { return tile * nb_; }
   int width(int tile) const { return std::min(nb_, n_ - tile * nb_); }
-  // Homes of the tiles that hold the columns j to j + n - 1, in the order of the tiles.
-  std::vector<int> homes(int j, int n) const;
+  // Home of each tile that holds some of the columns j to j + n - 1, in the order of the tiles.
+  std::vector<int> processes_of(int j, int n) const;
   // a(i.., j..) += b for the columns that this process owns.
   void add(int i, int j, const Mat& b);
   void factor(CommStats& st);
