@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "threads.hpp"
+
 namespace ph2 {
 
 Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o) {
@@ -74,6 +76,33 @@ Mat Context::entries(const std::vector<int>& rows, const std::vector<int>& cols,
       if (scaled) m(i, j) *= d[rows[i]] * d[cols[j]];
     }
   return m;
+}
+
+void stack_children(Context& c, int level, std::vector<Mat>& x) {
+  Exchange ex(c.comm);
+  BlockMap got;
+  for (int p : c.groups(level))
+    for (int ch : {2 * p, 2 * p + 1}) ex.add(key(Kind::Vec, ch), c.owner.home(ch), c.owner.home(p));
+  ex.run([&](std::uint64_t k) -> const Mat& { return x[x_of(k)]; }, got, c.st.c_solve);
+  const auto child = [&](int ch) -> const Mat& { return c.mine(ch) ? x[ch] : at(got, key(Kind::Vec, ch)); };
+  pfor_each(c.homes(level), [&](int p) { x[p] = vcat(child(2 * p), child(2 * p + 1)); });
+}
+void split_to_children(Context& c, int level, const std::vector<int>& rows, std::vector<Mat>& x) {
+  Exchange ex(c.comm);
+  BlockMap part;
+  std::vector<BlockTask> tasks;  // {parent, child}
+  for (int p : c.groups(level))
+    for (int ch : {2 * p, 2 * p + 1}) {
+      const auto k = key(Kind::Vec, ch);
+      ex.add(k, c.owner.home(p), c.owner.home(ch));
+      if (c.mine(p)) tasks.push_back({p, ch, &part[k]});
+    }
+  pfor_each(tasks, [&](const BlockTask& task) {
+    const auto [p, ch, out] = task;
+    *out = x[p].block(ch % 2 ? rows[2 * p] : 0, 0, rows[ch], x[p].cols());
+  });
+  ex.run(part, part, c.st.c_solve);
+  for (int ch : c.homes(level + 1)) x[ch] = std::move(at(part, key(Kind::Vec, ch)));
 }
 
 }  // namespace ph2
