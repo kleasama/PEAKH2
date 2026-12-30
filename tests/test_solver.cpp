@@ -240,13 +240,13 @@ TEST(sampled_residual_is_the_residual) {
   CHECK_LE(std::abs(s.sampled_residual(zero, bl, 100) - 1), 1e-14);
   CHECK(s.sampled_residual(zero, zero, 100) == 0);
   CHECK(s.sampled_residual(xl, zero, 100) == HUGE_VAL);
-  const auto times = [&](double f) {
-    Local v = bl;
+  const auto times = [](Local v, double f) {
     for (std::int64_t i = 0; i < v.m.size(); i++) v.m.data()[i] *= f;
     return v;
   };
-  CHECK(!(s.sampled_residual(zero, times(1e-170), 100) < 1));  // the squares are 0
-  CHECK_LE(std::abs(s.sampled_residual(zero, times(1e152), 100) - 1), 1e-14);  // 100 |b|^2 is infinite
+  CHECK(!(s.sampled_residual(zero, times(bl, 1e-170), 100) < 1));  // the squares are 0
+  CHECK_LE(std::abs(s.sampled_residual(zero, times(bl, 1e152), 100) - 1), 1e-14);  // 100 |b|^2 is infinite
+  CHECK(std::isnan(s.sampled_residual(times(xl, 1e154), times(bl, 1e154), 100)));  // |b|^2 is, the residual is not
   // Column 1 of b is small and its x is 0.
   Local small = bl, wrong = xl;
   for (int i = 0; i < small.m.rows(); i++) small.m(i, 1) *= 1e-6, wrong.m(i, 1) = 0;
