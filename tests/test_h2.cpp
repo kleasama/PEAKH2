@@ -121,6 +121,25 @@ TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 3 * o.eps);  // the case needs the test
 }
 
+// exp(20 i r^2) / (4 pi r): the phase turns faster far from the box, so only the random test columns see the fault.
+TEST(random_columns_find_a_fault_in_the_distant_field) {
+  const int n = 1000;
+  const Formula a(ellipsoid(n, {1, 0.6, 0.35}).x, [](int i, int j, double r) {
+    return i == j ? cplx(0.5) : std::polar(1 / (4 * std::numbers::pi * r * n), 20 * r * r);
+  });
+  const Mat b = rhs(n, 2), y = mul(dense(a), b);
+  Options o = options(1e-4);
+  o.sample = 0.3;
+  const auto product_error = [&] {
+    Solver s(a, o);
+    s.build();
+    return diff(s.gather(s.apply(s.scatter(b))), y) / o.eps;
+  };
+  CHECK_LE(product_error(), 0.05);  // 0.009; 0.8 without the random columns
+  o.check = 0;
+  CHECK_LE(3, product_error());  // the case needs the test
+}
+
 // The test must see a sample of any size.  A small first sample costs few entries: the columns are kept.
 TEST(first_sample_of_any_size) {
   const auto a = body(1000);
