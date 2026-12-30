@@ -213,56 +213,100 @@ TEST(long_wave_gives_the_sign_of_each_rwg_function) {
   CHECK_LE(max_diff(b, ref) / max_abs(ref), 1e-5);
 }
 
-TEST(rwg_rejects_an_edge_with_3_triangles) {
-  const Mesh m{{0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0}, {0, 1, 2, 0, 1, 3, 0, 1, 4}};
-  CHECK_THROWS(RwgKernel(m, 1, 1), std::invalid_argument);
+namespace {
+Mesh changed(Mesh m, const std::function<void(Mesh&)>& change) {
+  change(m);
+  return m;
+}
+void flip(Mesh& m, int t) { std::swap(m.t[3 * t], m.t[3 * t + 1]); }
+void stops(const std::string& text, const std::function<void()>& f) {
+  std::string what = "no error";
+  try {
+    f();
+  } catch (const std::invalid_argument& e) {
+    what = e.what();
+  }
+  if (what.find(text) == std::string::npos) check::fail(__FILE__, __LINE__, "\"" + text + "\" not in \"" + what + "\"");
+}
+}  // namespace
+
+// Each fault has its own message, with the number of a triangle or of vertices.
+TEST(rwg_rejects_wrong_input) {
+  const double inf = std::numeric_limits<double>::infinity(), nan = std::nan("");
+  const auto bad = [](const std::string& text, const Mesh& m, std::vector<double> alphas = {0, 0.5, 1}, cplx k = 1) {
+    for (double alpha : alphas) stops(text, [&] { RwgKernel(m, k, alpha); });
+  };
+  const Mesh good = icosphere(2, {1, 0.6, 0.35}), open = plate(3, 3, 1, 1);
+  const int nv = 42;
+  CHECK(int(good.v.size()) == 3 * nv);
+  bad("not in [0, 1]", good, {-0.1, 1.1, nan});
+  for (cplx k : {cplx(inf), cplx(nan), cplx(1, inf), cplx(1, nan)}) bad("k is not finite", good, {0, 0.5, 1}, k);
+  bad("needs 3 coordinates", changed(good, [](Mesh& m) { m.v.pop_back(); }));
+  bad("a triangle 3 vertices", changed(good, [](Mesh& m) { m.t.pop_back(); }));
+  bad("triangle 7 has the vertex -1", changed(good, [](Mesh& m) { m.t[22] = -1; }));
+  bad("triangle 7 has the vertex 42", changed(good, [&](Mesh& m) { m.t[22] = nv; }));
+
+  // Vertex b of triangle 7 comes to its vertex a.
+  const auto moved = [&](const std::function<double(double, double)>& f) {
+    return changed(good, [&](Mesh& m) {
+      for (int c = 0; c < 3; c++) m.v[3 * m.t[22] + c] = f(m.v[3 * m.t[21] + c], c);
+    });
+  };
+  bad("has no area", changed(good, [](Mesh& m) { m.t[22] = m.t[21]; }));
+  bad("has no area", moved([](double a, double) { return a; }));
+  bad("has no area", moved([](double a, double c) { return a + 1e-13 * c; }));
+  for (double x : {inf, nan}) bad("not finite", moved([&](double a, double c) { return c == 1 ? x : a; }));
+
+  // Seam: half of the triangles have their own vertices.  STL: all.
+  bad(" are 1 point", changed(good, [&](Mesh& m) {
+        for (int i = 0; i < 3 * nv; i++) m.v.push_back(m.v[i]);
+        for (int i = 120; i < 240; i++) m.t[i] += nv;
+      }));
+  bad("vertices 0 and 3 are 1 point", changed(open, [&](Mesh& m) {
+        m.v.clear();
+        for (int i = 0; i < int(m.t.size()); i++)
+          for (double x : at(open.v, std::exchange(m.t[i], i))) m.v.push_back(x);
+      }));
+
+  // Longest edge of the cube: sqrt(2) m.
+  for (cplx k : {cplx(4.4), cplx(-4.4), cplx(0, 4.4)}) CHECK(RwgKernel(box(1), k, 0.5).size() == 18);
+  for (cplx k : {cplx(4.5), cplx(-4.5), cplx(3.3, 3.3)})
+    bad("triangle 0 has an edge of 1.0", box(1), {0, 0.5, 1}, k);
+  bad("is the mesh in metres?", changed(good, [](Mesh& m) { for (double& x : m.v) x *= 1000; }));
+
+  bad("edge of the vertices 0 and 1 has more than 2 triangles, one is 0",
+      {{0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0}, {0, 1, 2, 0, 1, 3, 0, 1, 4}});
+  bad("no edge has 2 triangles", {});
+  bad("no edge has 2 triangles", {{0, 0, 0, 1, 0, 0, 0, 1, 0}, {0, 1, 2}}, {1});
+  bad("triangle 0 has no neighbour at the edge of the vertices 0 and 1", open, {0, 0.5});
+  bad("triangles 2 and 7 have a common edge, but opposite normals",
+      changed(good, [](Mesh& m) { flip(m, 7); }), {0, 0.5});
 }
 
-TEST(rwg_reports_a_peakmom_error) {
-  Mesh m = plate(1, 1, 1, 1);
-  Mat z(1, 1);
-  const RwgKernel bad_k(m, 0, 1);  // the EFIE needs k != 0
-  CHECK_THROWS(bad_k.block({0}, {0}, z), std::runtime_error);
-  const auto base = mem::current();
-  {
-    const auto memory = bad_k.with_memory();  // it keeps no failed pair: 2 triangles have 3 pairs
-    for (int i = 0; i < 4; i++) CHECK_THROWS(memory->block({0}, {0}, z), std::runtime_error);
-  }
-  CHECK(mem::current() == base);
-  for (int c = 0; c < 3; c++) m.v[9 + c] = m.v[3 + c];                      // triangle without area
-  CHECK_THROWS(RwgKernel(m, 1, 0).block({0}, {0}, z), std::runtime_error);
-  CHECK_THROWS(RwgKernel(m, 1, 0).plane_wave({1, 0, 0}, {0, 0, 1}), std::runtime_error);
-  // A bad triangle far from the other DoF: also no block of far pairs.
-  const double inf = std::numeric_limits<double>::infinity();
-  for (int bad = 0; bad < 3; bad++) {
-    Mesh p = plate(1, 1, 1, 1);
-    for (int i = 0; i < 12; i++) p.v.push_back(p.v[i] + (i % 3 == 2 ? 20 : 0));
-    for (int i = 0; i < 6; i++) p.t.push_back(p.t[i] + 4);
-    RwgKernel(p, 0.5, 0.5).block({0}, {1}, z);
-    for (int c = 0; c < 3; c++) p.v[21 + c] = bad == 0 ? p.v[15 + c] : 0.5 * (p.v[12 + c] + p.v[15 + c]) + 1e-13;
-    if (bad == 2) p.v[21] = inf;
-    for (double alpha : {0.0, 0.5}) {
-      const RwgKernel a(p, 0.5, alpha);
-      CHECK_THROWS(a.block({0}, {1}, z), std::runtime_error);
-      CHECK_THROWS(a.block({1}, {0}, z), std::runtime_error);
-    }
-  }
-}
-
-// A triangle that is a point, at 0 or at infinity: PEAKMOM gives an error for it, but no DoF needs it.
-TEST(waves_skip_a_triangle_without_a_function) {
-  const Mesh m = plate(3, 3, 1, 1);
+// EFIE: the normals have no effect.  MFIE, CFIE: normals into the region of the field, so inward for a cavity.
+TEST(rwg_accepts_each_legal_orientation) {
   const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
-  const RwgKernel a(m, 2, 0.5);
-  const Mat b = a.plane_wave(pol, dir);
-  for (double x : {0.0, std::numeric_limits<double>::infinity()}) {
-    Mesh more = m;
-    more.v.insert(more.v.end(), 9, x);
-    for (int i = 0; i < 3; i++) more.t.push_back(int(m.v.size() / 3) + i);
-    const RwgKernel c(more, 2, 0.5);
-    CHECK(max_diff(c.plane_wave(pol, dir), b) == 0);
-    CHECK(c.far_moment(b, pol, dir) == a.far_moment(b, pol, dir));
-  }
+  const Mesh good = icosphere(2, {1, 0.6, 0.35}), small = icosphere(1, {0.1, 0.1, 0.1});
+  const auto form = [&](const Mesh& m) {  // b^T Z b: no effect of the order and the signs of the DoFs
+    const RwgKernel a(m, 2, 1);
+    const Mat b = a.plane_wave(pol, dir), y = mul(full(a), b);
+    cplx s = 0;
+    for (int i = 0; i < a.size(); i++) s += b(i, 0) * y(i, 0);
+    return s;
+  };
+  const cplx mixed = form(changed(good, [](Mesh& m) { for (int t : {0, 7, 8, 41}) flip(m, t); }));
+  CHECK_LE(std::abs(mixed - form(good)), 1e-6 * std::abs(mixed));
+
+  Mesh two = good;  // 80 triangles, and 20 of a small body far from 0
+  for (std::size_t i = 0; i < small.v.size(); i++) two.v.push_back(small.v[i] + 1e6 * double(1 + i % 3));
+  for (int v : small.t) two.t.push_back(42 + v);
+  CHECK(RwgKernel(two, 1, 0.5).plane_wave(pol, dir).rows() == 150);
+  for (int t = 80; t < 100; t++) flip(two, t);
+  const RwgKernel inward(two, 1, 0.5);
+  Mat z(1, 1);
+  inward.block({149}, {149}, z);
+  stops("the body of triangle 80 has inward normals", [&] { inward.plane_wave(pol, dir); });
+  CHECK(RwgKernel(two, 1, 1).plane_wave(pol, dir).rows() == 150);
 }
 
 TEST(efie_is_symmetric) {
@@ -525,6 +569,7 @@ std::vector<Call> calls;  // for triangles with a common vertex
 std::mutex calls_mutex;
 std::atomic<int> operators{0};      // PEAKMOM_OP_ bits of the pairs
 std::atomic<int> wave_calls{0};     // of the plane-wave moments
+std::atomic<int> wave_status{0};    // not 0: these calls end with this error
 std::atomic<int> inside{0};         // threads in PEAKMOM
 std::atomic<bool> met{false};       // 2 threads were in PEAKMOM at the same time
 std::atomic<double> wait_until{0};  // until this time a call waits for a second thread
@@ -551,13 +596,14 @@ int touching_pairs(const Mesh& m) {
       n += std::find_first_of(&m.t[3 * t], &m.t[3 * t] + 3, &m.t[3 * s], &m.t[3 * s] + 3) != &m.t[3 * t] + 3;
   return n;
 }
-// Cone of n triangles: each pair has a common vertex, no pair is in 1 plane.
-Mesh cone(int n) {
+// Closed double cone of 2 n triangles: n have the vertex at the top, n that at the bottom.  No pair is in 1 plane.
+Mesh double_cone(int n) {
   Mesh m;
-  m.v = {0, 0, 1};
+  m.v = {0, 0, 1, 0, 0, -1};
   for (int i = 0; i < n; i++) {
-    for (double x : {std::cos(2 * pi * i / n), std::sin(2 * pi * i / n), 0.0}) m.v.push_back(x);
-    for (int t : {0, 1 + i, 1 + (i + 1) % n}) m.t.push_back(t);
+    const int p = 2 + i, q = 2 + (i + 1) % n;
+    m.v.insert(m.v.end(), {std::cos(2 * pi * i / n), std::sin(2 * pi * i / n), 0});
+    m.t.insert(m.t.end(), {0, p, q, 1, q, p});
   }
   return m;
 }
@@ -602,7 +648,7 @@ extern "C" int peakmom_eval_pw_moments(const double* v, double kr, double ki, in
   static const auto library = reinterpret_cast<decltype(&peakmom_eval_pw_moments)>(dlsym(RTLD_NEXT, __func__));
   wave_calls++;
   const Inside here;
-  return library(v, kr, ki, p, nd, dirs, order, mom);
+  return wave_status ? int(wave_status) : library(v, kr, ki, p, nd, dirs, order, mom);
 }
 
 // The E and the H part use the same calls.  Equal bits for 1 and 3 threads; 1 run does not always show a data race.
@@ -637,6 +683,39 @@ TEST(entries_ask_only_for_their_operators) {
     full(a);
     CHECK(operators == want);
   }
+}
+
+// The EFIE needs k != 0.  The largest order is 32.
+TEST(rwg_reports_a_peakmom_error) {
+  Mat z(1, 1);
+  for (const auto& [k, alpha, order] : {std::tuple(0.0, 1.0, 0), {0.0, 0.5, 0}, {1.0, 0.0, 33}, {1.0, 1.0, 33}}) {
+    const RwgKernel a(box(1), k, alpha, order);
+    const auto base = mem::current();
+    {
+      const auto memory = a.with_memory();  // it keeps no failed pair: 2 triangles have 3 pairs
+      for (int i = 0; i < 4; i++) CHECK_THROWS(memory->block({0}, {0}, z), std::runtime_error);
+      CHECK_THROWS(a.block({0}, {17}, z), std::runtime_error);
+    }
+    CHECK(mem::current() == base);
+  }
+  const RwgKernel a(box(1), 1, 0.5);
+  wave_status = PEAKMOM_DEGENERATE;
+  CHECK_THROWS(a.plane_wave({1, 0, 0}, {0, 0, 1}), std::runtime_error);
+  CHECK_THROWS(a.far_moment(z, {1, 0, 0}, {0, 0, 1}), std::runtime_error);
+  wave_status = PEAKMOM_OK;
+}
+
+TEST(waves_skip_a_triangle_without_a_function) {
+  const Mesh m = plate(3, 3, 1, 1);
+  const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
+  const RwgKernel a(m, 2, 1), c(changed(m, [](Mesh& more) {
+    more.v.insert(more.v.end(), {0, 0, 3, 1, 0, 3, 0, 1, 3});
+    more.t.insert(more.t.end(), {16, 17, 18});
+  }), 2, 1);
+  const Mat b = a.plane_wave(pol, dir);
+  wave_calls = 0;
+  CHECK(max_diff(c.plane_wave(pol, dir), b) == 0 && wave_calls == 18);
+  CHECK(c.far_moment(b, pol, dir) == a.far_moment(b, pol, dir) && wave_calls == 2 * 18 + 18);
 }
 
 TEST(memory_computes_each_touching_pair_once) {
@@ -697,10 +776,11 @@ TEST(triangles_in_one_plane_need_no_operator_k) {
     }
 }
 
-// 2 triangles with a common edge.  The part of the operator K is the difference to the flat pair.
+// DoF 0: the 2 triangles on top of a pyramid.  The part of the operator K is the difference to the flat top.
 TEST(small_fold_keeps_the_operator_k) {
   const auto mesh = [](double fold) {
-    return Mesh{{0, 0, 0, 1, 0, 0, 0.3, 0.8, 0, 0.6, -0.7 * std::cos(fold), 0.7 * std::sin(fold)}, {0, 1, 2, 1, 0, 3}};
+    return Mesh{{0, 0, 0, 1, 0, 0, 0.3, 0.8, 0, 0.6, -0.7 * std::cos(fold), 0.7 * std::sin(fold), 0.4, 0, -1},
+                {0, 1, 2, 1, 0, 3, 2, 1, 4, 0, 2, 4, 3, 0, 4, 1, 3, 4}};
   };
   const auto entries = [&](double fold) {  // MFIE from the kernel, and with both operators in each call
     return std::array<cplx, 2>{full(RwgKernel(mesh(fold), 2, 0))(0, 0), direct(mesh(fold), 2, 0)[1](0, 0)};
@@ -716,7 +796,7 @@ TEST(small_fold_keeps_the_operator_k) {
 }
 
 TEST(memory_does_not_block_other_pairs) {
-  const RwgKernel a(cone(12), 1, 0.5);
+  const RwgKernel a(double_cone(12), 1, 0.5);
   const auto memory = a.with_memory();
   met = false;
   wait_until = MPI_Wtime() + 5;
@@ -726,7 +806,7 @@ TEST(memory_does_not_block_other_pairs) {
 
 // Triangle numbers above 2^16.
 TEST(memory_on_a_large_mesh) {
-  const RwgKernel a(plate(200, 200, 1, 1), 1, 0.5);
+  const RwgKernel a(icosphere(60, {1, 0.6, 0.35}), 1, 0.5);
   std::vector<int> d(40);
   std::iota(d.begin(), d.end(), a.size() - 40);
   Mat y(40, 40), z(40, 40);
@@ -736,20 +816,22 @@ TEST(memory_on_a_large_mesh) {
   CHECK(max_diff(y, z) == 0);
 }
 
-// 1600 pairs: the memory keeps 32 per triangle.
+// The memory keeps 32 pairs per triangle.
 TEST(memory_has_a_limit) {
-  const int n = 40;
-  const RwgKernel a(cone(n), 1, 0);
+  const Mesh m = double_cone(40);
+  const int pairs = touching_pairs(m), kept = 32 * 80;
+  CHECK(pairs > kept + 800);
+  const RwgKernel a(m, 1, 0);
   const Mat z = full(a);
   const auto base = mem::current();
   const auto memory = a.with_memory();
   for (int twice = 0; twice < 2; twice++) {
     Mat y;
     const int seen = int(touching_calls([&] { y = full(*memory); }).size());
-    CHECK(seen == (twice ? n * n - 32 * n : n * n));
+    CHECK(seen == (twice ? pairs - kept : pairs));
     CHECK(max_diff(y, z) == 0);
   }
-  CHECK(mem::current() - base == 32 * n * 168);
+  CHECK(mem::current() - base == kept * 168);
 }
 
 // Right angles and flat faces: order 32, both operators, no rotation of the triangles.

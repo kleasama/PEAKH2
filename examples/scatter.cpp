@@ -25,36 +25,29 @@ ph2::Mesh read_off(const std::string& name) {
   ph2::Mesh m{std::vector<double>(3 * std::size_t(nv)), std::vector<int>(3 * std::size_t(nt))};
   for (double& x : m.v) f >> x;
   if (!f) throw std::runtime_error(name + ": a vertex has not 3 numbers");
-  const auto vertex = [&](int i) { return i >= 0 && i < nv; };
   for (std::size_t t = 0; t < m.t.size(); t += 3) {
-    int* v = &m.t[t];
-    f >> sides >> v[0] >> v[1] >> v[2];
-    if (!f || sides != 3 || !std::all_of(v, v + 3, vertex))
-      throw std::runtime_error(name + ": face " + std::to_string(t / 3) + " has not 3 vertices from 0 to " +
-                               std::to_string(nv - 1));
+    f >> sides >> m.t[t] >> m.t[t + 1] >> m.t[t + 2];
+    if (!f || sides != 3) throw std::runtime_error(name + ": face " + std::to_string(t / 3) + " has not 3 vertices");
     f.ignore(std::numeric_limits<std::streamsize>::max(), '\n');  // a colour can follow
   }
   return m;
 }
 
-// A long edge gives a large error (use at most 0.1 wavelengths), normals that point inward a wrong result.
-void print_geometry(const ph2::Mesh& m, double k) {
-  double volume = 0, edge = 0;
+double longest_edge(const ph2::Mesh& m) {
+  double edge = 0;
   for (std::size_t t = 0; t < m.t.size(); t += 3)
     for (int i = 0; i < 3; i++) {
-      const auto at = [&](int j, int c) { return m.v[3 * std::size_t(m.t[t + (i + j) % 3]) + c]; };
-      volume += at(0, 0) * (at(1, 1) * at(2, 2) - at(1, 2) * at(2, 1)) / 6;
-      edge = std::max(edge, std::hypot(at(0, 0) - at(1, 0), at(0, 1) - at(1, 1), at(0, 2) - at(1, 2)));
+      const double *a = &m.v[3 * std::size_t(m.t[t + i])], *b = &m.v[3 * std::size_t(m.t[t + (i + 1) % 3])];
+      edge = std::max(edge, std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
     }
-  std::printf("longest edge %.3f wavelengths, volume %.4g m^3\n", edge * k / (2 * std::numbers::pi), volume);
-  if (volume < 0) std::printf("warning: the volume is negative, so the normals point inward\n");
-  std::fflush(stdout);  // before a long run: a mesh in mm shows here
+  return edge;
 }
 
 void run(int argc, char** argv) {
   double k = 0;
   ph2::Options o;
   std::unique_ptr<ph2::RwgKernel> a;
+  ph2::Mat wave;
   int rank;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
   ph2::together(MPI_COMM_WORLD, [&] {
@@ -63,13 +56,16 @@ void run(int argc, char** argv) {
     if (k <= 0) throw std::invalid_argument(std::string("k ") + argv[2] + ": not above 0");
     if (argc > 4) o.eps = args::number("eps", argv[4]);
     const ph2::Mesh m = read_off(argv[1]);
-    if (rank == 0) print_geometry(m, k);
     a = std::make_unique<ph2::RwgKernel>(m, k, argc > 3 ? args::number("weight", argv[3]) : 0.5);
+    wave = a->plane_wave({1, 0, 0}, {0, 0, 1});  // E = x exp(i k z), 1 V/m
+    const double edge = longest_edge(m) * k / (2 * std::numbers::pi);
+    if (rank == 0) std::printf("longest edge %.3f wavelengths; for a good result at most 0.1\n", edge);
+    std::fflush(stdout);  // before a long run
   });
   ph2::Solver s(*a, o);
   s.build();
   s.factor();
-  const ph2::Local b = s.scatter(a->plane_wave({1, 0, 0}, {0, 0, 1}));  // E = x exp(i k z), 1 V/m
+  const ph2::Local b = s.scatter(wave);
   const ph2::Local x = s.solve(b);
   const ph2::Mat full = s.gather(x);
   const double residual = s.sampled_residual(x, b, 200);

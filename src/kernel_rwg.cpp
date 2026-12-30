@@ -8,6 +8,9 @@
 #include <cmath>
 #include <map>
 #include <mutex>
+#include <numbers>
+#include <numeric>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -38,7 +41,7 @@ V3 turn(const V3& p) {
   return {std::fma(0.36, p[0], std::fma(0.48, p[1], -0.8 * p[2])), std::fma(0.6, p[1], -0.8 * p[0]),
           std::fma(0.48, p[0], std::fma(0.64, p[1], 0.6 * p[2]))};
 }
-// All in 1 plane: grad g x f_b is normal to it, so <n x f_a, K f_b> = 0.  False for a bad triangle.
+// All in 1 plane: grad g x f_b is normal to it, so <n x f_a, K f_b> = 0.
 bool coplanar(const Triangle& t, const Triangle& s) {
   for (const auto& p : s.p) {
     double h = 0;
@@ -71,47 +74,118 @@ Uses triangle_uses(const std::vector<std::array<int, 2>>& half, const std::vecto
     }
   return Uses(u.begin(), u.end());
 }
-// The half functions + and - of each interior edge.  h = 3 t + a: triangle t, edge opposite its vertex a.
+// Error with numbers: stop("triangle ", 5, " has no area").
+template <class... T>
+[[noreturn]] void stop(const T&... part) {
+  std::ostringstream s;
+  s << "RwgKernel: ";
+  (s << ... << part);
+  throw std::invalid_argument(s.str());
+}
+V3 vertex(const Mesh& m, int v) {
+  const double* x = &m.v[3 * std::size_t(v)];
+  return {x[0], x[1], x[2]};
+}
+std::array<V3, 3> corners(const Mesh& m, int t) {
+  const int* v = &m.t[3 * std::size_t(t)];
+  return {vertex(m, v[0]), vertex(m, v[1]), vertex(m, v[2])};
+}
+// All rules of the constructor, except those of the edges.
+void check_input(const Mesh& m, cplx k, double alpha) {
+  if (!(alpha >= 0 && alpha <= 1)) stop("alpha ", alpha, " is not in [0, 1]");
+  if (!std::isfinite(k.real()) || !std::isfinite(k.imag())) stop("k is not finite");
+  if (m.v.size() % 3 || m.t.size() % 3) stop("a vertex needs 3 coordinates, a triangle 3 vertices");
+  if (m.t.size() > INT_MAX) stop("more than 2^31 / 3 triangles");
+  const std::size_t nv = m.v.size() / 3;
+  std::vector<std::pair<V3, int>> vertices;  // of the triangles
+  std::vector<char> known(nv);
+  for (std::size_t i = 0; i < m.t.size(); i++) {
+    const int v = m.t[i];
+    if (v < 0 || std::size_t(v) >= nv)
+      stop("triangle ", i / 3, " has the vertex ", v, ", but the mesh has ", nv, " vertices and the first number is 0");
+    if (!std::exchange(known[v], 1)) vertices.push_back({vertex(m, v), v});
+  }
+  for (int t = 0; t < int(m.t.size() / 3); t++) {
+    const Triangle q = triangle(corners(m, t)[0].data());
+    if (std::isnan(q.c[0])) stop("triangle ", t, " has no area, or a coordinate that is not finite");
+    const double waves = std::abs(k) * q.diam / (2 * std::numbers::pi);
+    if (!(waves <= 1)) stop("triangle ", t, " has an edge of ", waves, " wavelengths, limit 1: is the mesh in metres?");
+  }
+  std::sort(vertices.begin(), vertices.end());
+  for (std::size_t i = 1; i < vertices.size(); i++)
+    if (vertices[i].first == vertices[i - 1].first)
+      stop("vertices ", vertices[i - 1].second, " and ", vertices[i].second, " are 1 point: use 1 number for it");
+}
+// The half functions + and - of each edge with 2 triangles.  h = 3 t + a: triangle t, edge opposite its vertex a.
 // The triangle with the lower number has the +.  DoF order: ascending h of the -.
-std::vector<std::array<int, 2>> half_functions(const std::vector<int>& triangles) {
-  if (triangles.size() > INT_MAX) throw std::invalid_argument("RwgKernel: more than 2^31 / 3 triangles");
-  const int n = int(triangles.size() / 3) * 3;
+// closed: each edge needs 2 triangles with the same orientation.
+std::vector<std::array<int, 2>> half_functions(const std::vector<int>& triangles, bool closed) {
+  const int n = int(triangles.size());
   std::vector<std::array<int, 3>> edges(n);  // 2 vertices in ascending order, h
+  const auto corner = [&](int h, int j) { return triangles[h - h % 3 + (h + j) % 3]; };
   for (int h = 0; h < n; h++) {
-    const int* v = &triangles[h - h % 3];
-    const auto [a, b] = std::minmax(v[(h + 1) % 3], v[(h + 2) % 3]);
+    const auto [a, b] = std::minmax({corner(h, 1), corner(h, 2)});
     edges[h] = {a, b, h};
   }
   std::sort(edges.begin(), edges.end());
-  const auto equal = [&](int i, int j) { return edges[i][0] == edges[j][0] && edges[i][1] == edges[j][1]; };
   std::vector<int> plus(n, -1);  // [h]: the + of the edge with the - h
-  for (int i = 1; i < n; i++) {
-    if (!equal(i - 1, i)) continue;
-    if (i > 1 && equal(i - 2, i)) throw std::invalid_argument("RwgKernel: edge with more than 2 triangles");
-    plus[edges[i][2]] = edges[i - 1][2];
+  for (int i = 0, end; i < n; i = end) {
+    const auto [a, b, h] = edges[i];
+    for (end = i + 1; end < n && edges[end][0] == a && edges[end][1] == b;) end++;
+    if (end - i > 2) stop("the edge of the vertices ", a, " and ", b, " has more than 2 triangles, one is ", h / 3);
+    if (end - i == 2) {
+      const int g = edges[i + 1][2];
+      if (closed && corner(h, 1) == corner(g, 1))
+        stop("triangles ", h / 3, " and ", g / 3, " have a common edge, but opposite normals");
+      plus[g] = h;
+    } else if (closed) {
+      stop("triangle ", h / 3, " has no neighbour at the edge of the vertices ", a, " and ", b,
+           ": an open surface needs alpha 1");
+    }
   }
   std::vector<std::array<int, 2>> half;
   half.reserve(n / 2);
   for (int h = 0; h < n; h++)
     if (plus[h] >= 0) half.push_back({plus[h], h});
+  if (half.empty()) stop("no edge has 2 triangles");
   return half;
+}
+// The first triangle of a body with inward normals (negative volume); -1: none.  Closed bodies only.
+int inward_triangle(const Mesh& m, const std::vector<std::array<int, 2>>& half) {
+  std::vector<int> body(m.t.size() / 3);  // [t]: t, or a triangle of the same body with a lower number
+  std::iota(body.begin(), body.end(), 0);
+  const auto first = [&](int t) {
+    while (body[t] != t) t = body[t] = body[body[t]];
+    return t;
+  };
+  for (const auto& [plus, minus] : half) {
+    const auto [a, b] = std::minmax({first(plus / 3), first(minus / 3)});
+    body[b] = a;
+  }
+  std::vector<double> volume(body.size());
+  for (int t = 0; t < int(body.size()); t++) {
+    const int b = first(t);
+    const V3 o = corners(m, b)[0];  // a point of the body: far from 0 the volume keeps its digits
+    const auto v = corners(m, t);
+    volume[b] += dot(v[0] - o, cross(v[1] - o, v[2] - o));
+  }
+  const auto inward = std::find_if(volume.begin(), volume.end(), [](double x) { return x < 0; });
+  return inward == volume.end() ? -1 : int(inward - volume.begin());
 }
 }  // namespace
 
 RwgKernel::RwgKernel(Mesh m, cplx k, double alpha, int order)
-    : m_(std::move(m)), k_(k), alpha_(alpha), order_(order), half_(half_functions(m_.t)) {}
-
-std::array<V3, 3> RwgKernel::corners(int t) const {
-  std::array<V3, 3> v;
-  for (int a = 0; a < 3; a++) std::copy_n(&m_.v[3 * std::size_t(m_.t[3 * std::size_t(t) + a])], 3, v[a].begin());
-  return v;
+    : m_(std::move(m)), k_(k), alpha_(alpha), order_(order) {
+  check_input(m_, k_, alpha_);
+  half_ = half_functions(m_.t, alpha_ != 1);
+  if (alpha_ != 1) inward_ = inward_triangle(m_, half_);
 }
 
 std::vector<double> RwgKernel::points() const {
   std::vector<double> x;
   x.reserve(3 * half_.size());
   for (const auto& [h, minus] : half_) {
-    const auto v = corners(h / 3);
+    const auto v = corners(m_, h / 3);
     for (int c = 0; c < 3; c++) x.push_back(0.5 * (v[(h + 1) % 3][c] + v[(h + 2) % 3][c]));
   }
   return x;
@@ -123,7 +197,7 @@ bool RwgKernel::common_vertex(int t, int s) const {
 }
 
 RwgKernel::Pair RwgKernel::pair(int t, int s) const {
-  std::array<V3, 3> v[2] = {corners(t), corners(s)};
+  std::array<V3, 3> v[2] = {corners(m_, t), corners(m_, s)};
   const bool l = alpha_ != 0;
   const bool nk = alpha_ != 1 && (t == s || !coplanar(triangle(v[0][0].data()), triangle(v[1][0].data())));
   if (!l && !nk) return {};
@@ -199,7 +273,7 @@ void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols,
   const Uses ur = triangle_uses(half_, rows), uc = triangle_uses(half_, cols);
   const int nr = int(ur.size()), nc = int(uc.size());
   std::vector<Triangle> test;
-  for (const auto& u : ur) test.push_back(triangle(corners(u.first)[0].data()));
+  for (const auto& u : ur) test.push_back(triangle(corners(m_, u.first)[0].data()));
   const bool simd = order_ == 0 && k_.imag() == 0 && k_.real() > 1e-150;  // 1 / k^2 must be finite
   std::vector<Pair> z(kLanes * std::size_t(nr));  // [kLanes r + i]: test triangle r, lane i
   for (int j = 0; j < out.cols(); j++) std::fill_n(out.col(j), out.rows(), cplx(0));
@@ -208,7 +282,7 @@ void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols,
     Triangles src;  // the last triangle fills the free lanes
     for (int i = 0; i < kLanes; i++) {
       const int t = uc[first + std::min(i, n - 1)].first;
-      set_lane(src, i, triangle(corners(t)[0].data()));
+      set_lane(src, i, triangle(corners(m_, t)[0].data()));
     }
     for (int r = 0; r < nr; r++) {
       Pair* zr = &z[kLanes * std::size_t(r)];
@@ -226,14 +300,14 @@ void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols,
 }
 
 // [t][j] = int_t b_j exp(i k d.r) dS, b_j: barycentric coordinate of the vertex j.
-// 0 for a triangle without a DoF: PEAKMOM can give an error for it (no area).
+// 0 for a triangle without a DoF.
 RwgKernel::Moments RwgKernel::moments(const V3& d) const {
   Moments mom(m_.t.size() / 3);
   std::vector<char> used(mom.size());
   for (const auto& [plus, minus] : half_) used[plus / 3] = used[minus / 3] = 1;
   short_tasks(int(mom.size()), [&](int t) {
     if (!used[t]) return;
-    check(peakmom_eval_pw_moments(corners(t)[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, mom[t].data()));
+    check(peakmom_eval_pw_moments(corners(m_, t)[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, mom[t].data()));
   });
   return mom;
 }
@@ -243,7 +317,7 @@ cplx RwgKernel::tested(int i, const Moments& mom, const V3& u, bool rot) const {
   cplx sum = 0;
   for (int side : {0, 1}) {
     const int t = half_[i][side] / 3, a = half_[i][side] % 3;
-    const auto v = corners(t);
+    const auto v = corners(m_, t);
     const V3 n = cross(v[1] - v[0], v[2] - v[0]);
     const double a2 = length(n), len = length(v[(a + 1) % 3] - v[(a + 2) % 3]);
     for (int j = 0; j < 3; j++) {
@@ -260,6 +334,8 @@ cplx RwgKernel::tested(int i, const Moments& mom, const V3& u, bool rot) const {
 }
 
 Mat RwgKernel::plane_wave(const V3& pol, const V3& dir) const {
+  if (inward_ >= 0)
+    stop("the body of triangle ", inward_, " has inward normals, but the source of a plane wave is outside");
   // EFIE: <f, E> / zeta.  MFIE: <f, n x H> = -<n x f, zeta H> / zeta, zeta H = dir x E.  (eq:planewave)
   constexpr double zeta = 376.730313668;
   const Moments mom = moments(dir);

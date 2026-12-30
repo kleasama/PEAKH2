@@ -16,12 +16,16 @@ namespace ph2 {
 // final: with_memory() cannot see another block().
 class RwgKernel final : public Kernel {
  public:
+  // Mesh: 1 number for each point; edges of at most 1 wavelength, with 1 or 2 triangles.  For alpha < 1 also: closed,
+  // all normals into the region of the field (outwards; inwards for a cavity).  Else std::invalid_argument with the
+  // numbers of triangles or vertices.
   RwgKernel(Mesh m, cplx k, double alpha, int order = 0);
   int size() const override { return int(half_.size()); }
   std::vector<double> points() const override;
   void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override;
   std::unique_ptr<Kernel> with_memory() const override;  // keeps the pairs with a common vertex (alg:nearpairs)
-  // Tested plane wave E = pol exp(i k dir.r) with the same combination (n x 1).
+  // Tested plane wave E = pol exp(i k dir.r) with the same combination (n x 1).  Its source is outside: an error for
+  // alpha < 1 and a body with inward normals.
   Mat plane_wave(const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
   // Far-field moment sum_n x_n int f_n . pol exp(-i k dir.r) dS.  (eq:farmoment)
   cplx far_moment(const Mat& x, const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
@@ -30,7 +34,6 @@ class RwgKernel final : public Kernel {
   using Pair = std::array<cplx, 9>;  // [a + 3 b]: local functions a, b of a test and a source triangle
   using Moments = std::vector<std::array<cplx, 3>>;
   struct Memory;
-  std::array<std::array<double, 3>, 3> corners(int t) const;
   bool common_vertex(int t, int s) const;
   Pair pair(int t, int s) const;  // 1 PEAKMOM call; MFIE, 2 triangles in 1 plane: 0, no call
   Pair near_pair(int t, int s, const Memory* memory) const;
@@ -42,6 +45,7 @@ class RwgKernel final : public Kernel {
   double alpha_;
   int order_;
   std::vector<std::array<int, 2>> half_;  // DoF, + and -: 3 x triangle + local index of the vertex opposite the edge
+  int inward_ = -1;                       // first triangle of a body with inward normals (alpha < 1); -1: none
 };
 
 }  // namespace ph2
