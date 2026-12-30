@@ -1811,7 +1811,7 @@ file (\code{src/}) & content & chapter\\
 \code{solver} & facade, scaling and size check of vectors, scatter, gather, sampled residual & \ref{ch:notes}\\
 \midrule
 \code{bench/run.cpp} & driver \code{ph2_run}; 1 JSON line for each run; \code{ph2_run help}: options and keys & \ref{ch:verification}\\
-\code{bench/args.hpp}, \code{cases.hpp} & command line and problems of the programs & \ref{ch:verification}\\
+\code{bench/args.hpp}, \code{cases.hpp}, \code{mie.hpp} & command line, problems, Mie series & \ref{ch:verification}\\
 \code{bench/replay.cpp} & scaling model \code{ph2_replay} & \ref{ch:parallel}\\
 \code{bench/blocks.cpp} & \code{ph2_blocks}: data of Figure~\ref{fig:blocks} & \ref{ch:h2}\\
 \bottomrule
@@ -2205,7 +2205,7 @@ PEC sphere, radius 1\,m, plane wave along $+z$, polarised along $x$, CFIE with $
 \label{fig:mie}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item $N=12\,000$, $\kappa=10$: far-field error 0.61\,\%, residual $6.8\cdot10^{-5}$.
+\item $N=12\,000$, $\kappa=10$: far-field error 0.61\,\% for the angles of the figure, 0.56\,\% for 13 angles on each plane (\code{ph2_run case rwg n 20 k 10}, key \code{mie}); residual $6.8\cdot10^{-5}$.
 \item The residual is the backward error times $\norm{\tilde x}/\norm{\tilde b}$, with $\tilde x=D^{-1}x$, $\tilde b=Db$ (Section~\ref{sec:equilibrate}). For the EFIE part $D_{mm}\sim(\kappa/h)^{1/2}$ and $b_m\sim h^2$, so
 \begin{equation}
 \frac{\norm{\tilde x}}{\norm{\tilde b}}\sim\frac{(h/\kappa)^{1/2}}{h^2(\kappa/h)^{1/2}}=\frac1{\kappa h}.

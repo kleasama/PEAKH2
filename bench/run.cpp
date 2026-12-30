@@ -15,6 +15,7 @@
 
 #include "args.hpp"
 #include "cases.hpp"
+#include "mie.hpp"
 #include "solver.hpp"
 
 using namespace ph2;
@@ -54,7 +55,7 @@ Input read(int argc, char** argv) {
 struct Run {
   int n = 0, procs = 1, kmax = 0;
   double t_build = 0, t_factor = 0, t_solve = 0;
-  double residual = 0, error = -1;
+  double residual = 0, error = -1, mie = -1;
   double rss = 0, rss_after_lu = 0;  // bytes
   Stats st;
   std::uint64_t x_hash = 0;
@@ -87,6 +88,7 @@ std::vector<Output> outputs(const Input& in, const Run& r) {
       {"t_solve", r.t_solve, "%.4f", "time of 1 solve with nrhs columns (s)"},
       {"residual", r.residual, "%.3e", "relative residual on 200 rows of A"},
       {"error", r.error, "%.3e", "relative error of x against dense LU; -1: not computed (dense 0)"},
+      {"mie", r.mie, "%.3e", "case rwg: relative error of the far field against the Mie series; else -1"},
       {"x_hash", std::string(hash), "\"%s\"", "hash of the bits of x: equal for each P and t on 1 CPU type"},
       {"n_root", double(q.root_size), "%.0f", "size of the dense root matrix"},
       {"kmax", double(r.kmax), "%.0f", "largest skeleton of a box"},
@@ -213,6 +215,13 @@ Run measure(Solver& s, const Input& in, double t0, int rank) {
   const Mat x = s.gather(xl);
   r.x_hash = hash(x);
   if (in.dense && rank == 0) r.error = dense_error(*in.kernel, b, x);
+#ifdef PEAKH2_WITH_PEAKMOM
+  if (in.problem.name == "rwg") {
+    const auto& a = dynamic_cast<const RwgKernel&>(*in.kernel);
+    const Mat w = s.gather(s.solve(s.scatter(a.plane_wave({1, 0, 0}, {0, 0, 1}))));
+    if (rank == 0) r.mie = bench::mie_error(a, w, in.problem.k);
+  }
+#endif
   return r;
 }
 

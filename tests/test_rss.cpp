@@ -3,9 +3,9 @@
 
 #include <algorithm>
 #include <array>
-#include <numbers>
 #include <set>
 
+#include "../bench/mie.hpp"
 #include "solver_ref.hpp"
 
 using namespace ref;
@@ -394,37 +394,10 @@ TEST(rwg_systems_against_dense_lu) {
 
 #ifdef PEAKH2_WITH_PEAKMOM
 namespace {
-// Far-field amplitudes {S1, S2}(cos t) of a PEC sphere with size parameter z, time factor exp(-i w t).
-// a_n = psi_n'/xi_n', b_n = psi_n/xi_n;  psi_n = z j_n, xi_n = z h_n^(1) (Bohren, Huffman: m -> infinity).
-std::array<cplx, 2> mie(double z, double c) {
-  const auto psi = [&](int n) { return z * std::sph_bessel(n, z); };
-  const auto xi = [&](int n) { return cplx(psi(n), z * std::sph_neumann(n, z)); };
-  cplx s1 = 0, s2 = 0;
-  double p0 = 0, p1 = 1;  // pi_(n-1), pi_n
-  for (int n = 1; n < z + 15; n++) {
-    const cplx a = (psi(n - 1) - n / z * psi(n)) / (xi(n - 1) - n / z * xi(n)), b = psi(n) / xi(n);
-    const double t = n * c * p1 - (n + 1) * p0, w = (2 * n + 1.0) / (n * (n + 1.0));
-    s1 += w * (a * p1 + b * t);
-    s2 += w * (a * t + b * p1);
-    p0 = std::exchange(p1, ((2 * n + 1) * c * p1 - (n + 1) * p0) / n);
-  }
-  return {s1, s2};
-}
-// Relative error of the complex far field on the 2 principal cuts: E = x exp(i k z), unit sphere, 13 angles.
+// Relative error of the far field of the sphere with 20 q^2 triangles.
 double mie_error(int q, double k) {
   const RwgKernel a(icosphere(q, {1, 1, 1}), k, 0.5);
-  const Mat x = run(a, options(1e-5, 16), a.plane_wave({1, 0, 0}, {0, 0, 1})).x;
-  const cplx f(0, k * 376.730313668 / (4 * std::numbers::pi));  // i k eta / (4 pi)
-  double e = 0, s = 0;
-  for (int i = 0; i <= 12; i++) {
-    const double t = std::numbers::pi * i / 12, ct = std::cos(t), st = std::sin(t);
-    const auto [s1, s2] = mie(k, ct);
-    const cplx et = cplx(0, 1 / k) * s2, ep = cplx(0, -1 / k) * s1;  // E_theta at phi = 0, E_phi at phi = 90 deg
-    e += std::norm(f * a.far_moment(x, {ct, 0, -st}, {st, 0, ct}) - et);
-    e += std::norm(f * a.far_moment(x, {-1, 0, 0}, {0, st, ct}) - ep);
-    s += std::norm(et) + std::norm(ep);
-  }
-  return std::sqrt(e / s);
+  return bench::mie_error(a, run(a, options(1e-5, 16), a.plane_wave({1, 0, 0}, {0, 0, 1})).x, k);
 }
 }  // namespace
 
