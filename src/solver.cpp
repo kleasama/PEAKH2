@@ -13,9 +13,8 @@ void Solver::check(const Mat& x, std::int64_t rows) const {
     if (x.rows() != rows)
       throw std::invalid_argument("Solver: " + std::to_string(x.rows()) + " rows, not " + std::to_string(rows));
   });
-  int n[2] = {x.cols(), -x.cols()};
-  MPI_Allreduce(MPI_IN_PLACE, n, 2, MPI_INT, MPI_MAX, c_.comm);
-  if (n[0] != -n[1]) throw std::invalid_argument("Solver: the column numbers of the processes differ");
+  if (!equal_on_all(c_.comm, std::uint64_t(x.cols())))
+    throw std::invalid_argument("Solver: the column numbers of the processes differ");
 }
 void Solver::rescale(Mat& x, bool inverse) const {
   const int a = c_.local_range().first;

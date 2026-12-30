@@ -95,6 +95,8 @@ class Exchange {
 Mat pack_ints(const std::vector<int>& v);
 std::vector<int> unpack_ints(const Mat& m);
 
+// True if all processes give the same value.  All processes get the same answer.
+bool equal_on_all(MPI_Comm c, std::uint64_t v);
 // Element-wise maximum over the processes: shares per-node integers (unset entries are -1 or 0).
 void share_max(MPI_Comm c, std::vector<int>& v);
 // Sum and broadcast of a block of any size, `chunk` entries per call (MPI counts are 32-bit).
