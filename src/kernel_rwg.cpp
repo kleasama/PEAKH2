@@ -1,3 +1,5 @@
+#include "kernel_rwg.hpp"
+
 #include <peakmom.h>
 
 #include <algorithm>
@@ -11,7 +13,6 @@
 #include <utility>
 
 #include "far_pairs.hpp"
-#include "kernel.hpp"
 #include "threads.hpp"
 
 namespace ph2 {

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <string>
 
+#include "kernel_point.hpp"
 #include "solver.hpp"
 
 using namespace ph2;

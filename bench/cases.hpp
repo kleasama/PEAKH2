@@ -4,7 +4,8 @@
 #include <stdexcept>
 #include <string>
 
-#include "kernel.hpp"
+#include "kernel_point.hpp"
+#include "kernel_rwg.hpp"
 
 namespace bench {
 

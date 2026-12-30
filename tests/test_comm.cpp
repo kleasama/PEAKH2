@@ -7,7 +7,7 @@
 
 #include "check.hpp"
 #include "comm.hpp"
-#include "kernel.hpp"
+#include "kernel_point.hpp"
 
 using namespace ph2;
 

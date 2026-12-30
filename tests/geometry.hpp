@@ -8,6 +8,7 @@
 
 #include "data.hpp"
 #include "kernel.hpp"
+#include "mesh.hpp"
 
 namespace geometry {
 using namespace ph2;

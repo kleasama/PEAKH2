@@ -32,16 +32,16 @@
 - id: kernel.point
   is: point kernel block for fast accuracy and scaling runs
   doc: [sec:pointkernel]
-  src: [src/kernel_synth.cpp#PointKernel, src/kernel.hpp#PointKernel]
+  src: [src/kernel_point.hpp#PointKernel]
   uses: [kernel.interface, int.nystrom]
   tests: [test.point_kernel]
 - id: kernel.cloud
   is: "point clouds: Fibonacci lattice on an ellipsoid; 2 parallel unit plates"
   doc: [sec:pointkernel]
-  src: [src/kernel_synth.cpp#ellipsoid, src/kernel_synth.cpp#two_plates]
+  src: [src/kernel_point.cpp#ellipsoid, src/kernel_point.cpp#two_plates]
   tests: [test.point_kernel]
 - id: kernel.mesh
   is: "triangle meshes: icosphere (20 q^2 triangles) on an ellipsoid; flat plate; unit cube"
   doc: [sec:use, sec:accuracy]
-  src: [src/kernel_synth.cpp#icosphere, src/kernel_synth.cpp#plate, src/kernel_synth.cpp#box]
+  src: [src/mesh.hpp#Mesh, src/mesh.cpp#icosphere, src/mesh.cpp#plate, src/mesh.cpp#box]
   tests: [test.mesh]

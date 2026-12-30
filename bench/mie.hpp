@@ -5,9 +5,8 @@
 #include <numbers>
 #include <utility>
 
-#include "kernel.hpp"
+#include "kernel_rwg.hpp"
 
-#ifdef PEAKH2_WITH_PEAKMOM
 namespace bench {
 using ph2::cplx;
 
@@ -44,4 +43,3 @@ inline double mie_error(const ph2::RwgKernel& a, const ph2::Mat& x, double k) {
   return std::sqrt(e / s);
 }
 }  // namespace bench
-#endif

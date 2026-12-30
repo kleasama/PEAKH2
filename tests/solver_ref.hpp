@@ -11,6 +11,8 @@
 
 #include "check.hpp"
 #include "data.hpp"
+#include "kernel_point.hpp"
+#include "kernel_rwg.hpp"
 #include "solver.hpp"
 
 namespace ref {
@@ -214,7 +216,6 @@ inline KernelPtr coincident(int m, int q, double d) {
     return cplx((i == j ? 0.5 : 0) + (j % q % 2 ? -w * (1 + d) : w) / (4 * std::numbers::pi * std::sqrt(r * r + w)));
   });
 }
-#ifdef PEAKH2_WITH_PEAKMOM
 inline KernelPtr cfie_sphere(int q, double k) { return std::make_shared<RwgKernel>(icosphere(q, {1, 1, 1}), k, 0.5); }
 // CFIE on a unit sphere and a sphere of radius 0.05 at a distance of 0.05: boxes of very different size.
 inline KernelPtr cfie_2_spheres(int q, double k) {
@@ -225,7 +226,6 @@ inline KernelPtr cfie_2_spheres(int q, double k) {
   for (int v : small.t) m.t.push_back(nv + v);
   return std::make_shared<RwgKernel>(m, k, 0.5);
 }
-#endif
 
 inline Options options(double eps, int nleaf = 32, double eta = 2) {
   Options o;

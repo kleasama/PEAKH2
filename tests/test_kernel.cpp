@@ -4,6 +4,7 @@
 
 #include "check.hpp"
 #include "geometry.hpp"
+#include "kernel_point.hpp"
 
 using namespace geometry;
 using std::numbers::pi;

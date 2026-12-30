@@ -2,7 +2,7 @@
 - id: conv.time
   is: time factor exp(-i w t); wavenumber k complex; Green function exp(ikr) / (4 pi r)
   doc: [tab:conventions, eq:green]
-  src: [src/kernel.hpp]
+  src: [src/kernel_point.cpp#PointKernel::block, src/kernel_rwg.hpp#plane_wave]
   tests: [test.mie]
 - id: conv.numbering
   is: DoF number (user) against tree position (solver); Tree::perm maps position to DoF
@@ -29,7 +29,7 @@
 - id: int.cfie
   is: CFIE = alpha EFIE + (1 - alpha) MFIE
   doc: [eq:cfie, eq:system]
-  src: [src/kernel.hpp#alpha]
+  src: [src/kernel_rwg.hpp#alpha]
   uses: [int.efie, int.mfie]
   tests: [test.mie]
 - id: int.excitation
@@ -48,6 +48,6 @@
 - id: int.nystrom
   is: synthetic point kernels, second kind (diagonal 1/2) and first kind (ill-conditioned)
   doc: [eq:second, eq:first]
-  src: [src/kernel_synth.cpp#PointKernel::block]
+  src: [src/kernel_point.cpp#PointKernel::block]
   uses: [conv.time]
   tests: [test.point_kernel]

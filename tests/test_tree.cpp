@@ -5,7 +5,7 @@
 #include <set>
 
 #include "check.hpp"
-#include "kernel.hpp"
+#include "kernel_point.hpp"
 #include "tree.hpp"
 
 using namespace ph2;

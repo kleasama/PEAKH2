@@ -16,6 +16,7 @@
 #include "check.hpp"
 #include "far_pairs.hpp"
 #include "geometry.hpp"
+#include "kernel_rwg.hpp"
 
 using namespace geometry;
 using std::numbers::pi;

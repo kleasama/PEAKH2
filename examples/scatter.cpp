@@ -11,6 +11,7 @@
 #include <string>
 
 #include "../bench/args.hpp"
+#include "kernel_rwg.hpp"
 #include "solver.hpp"
 
 namespace {
