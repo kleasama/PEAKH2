@@ -14,6 +14,9 @@ wrong_values)  # an error, not a run with another value; without mpirun, which n
   "$program" n 60 k 1e1 dense 1 equilibrate 0 > /dev/null || fault "correct values are not accepted" ;;
 every_option)  # changes the bits of x; alpha: ctest entry ph2_run.alpha
   hash() { "$program" case plates n 600 k 5 "$@" | sed -n 's/.*"x_hash":"\([0-9a-f]*\)".*/\1/p'; }
+  line=$("$program" case plates n 600 k 5)
+  [ "$(value "$line" root_pivot)" != "$(value "$line" min_pivot)" ] || fault "root_pivot is min_pivot"
+  [ "$(hash case first)" != "$(hash case ellipsoid)" ] || fault "first is ellipsoid"
   default=$(hash)
   [ ${#default} = 16 ] || fault "no hash"
   for a in "distance 0.2" "nrhs 2" "eps 1e-3" "eta 1" "nleaf 30" "gap 0.01" "sample 2" "check 0" "equilibrate 0" \
@@ -21,14 +24,26 @@ every_option)  # changes the bits of x; alpha: ctest entry ph2_run.alpha
     x=$(hash $a)
     [ ${#x} = 16 ] && [ "$x" != "$default" ] || fault "no effect: $a"
   done ;;
-same_hash)  # equal bits of x for each P and t
+open_plate)  # has no MFIE: alpha has no effect
+  hash() { "$program" case rwg_plate n 4 alpha $1 | sed -n 's/.*"x_hash":"\([0-9a-f]*\)".*/\1/p'; }
+  one=$(hash 1)
+  [ ${#one} = 16 ] && [ "$(hash 0)" = "$one" ] || fault "alpha changes x" ;;
+same_hash)  # equal bits of x and equal factors for each P and t
   hash() {  # P t
-    OMP_NUM_THREADS=$2 $mpirun $1 "$program" n 1500 k 5 nrhs 2 | sed -n 's/.*"x_hash":"\([0-9a-f]*\)".*/\1/p'
+    OMP_NUM_THREADS=$2 $mpirun $1 "$program" n 1500 k 5 nrhs 2 |
+      sed -n 's/.*"x_hash":"\([0-9a-f]\{16\}\)".*"MB_factor":\([0-9.]*\).*/\1 \2/p'
   }
   one=$(hash 1 1)
-  [ ${#one} = 16 ] || fault "no hash"
+  [ -n "$one" ] || fault "no hash"
   [ "$(hash 3 1)" = "$one" ] || fault "P = 3: other bits"
   [ "$(hash 2 2)" = "$one" ] || fault "P = 2, t = 2: other bits" ;;
+figure)  # docs/fig/blocks.tex: the blocks of ph2_blocks; another CPU can change a rank by 2
+  new=$("${program%run}blocks") old=$(cat "$(dirname "$0")/../docs/fig/blocks.tex")
+  places() { echo "$1" | sed '/farblk/s/{[0-9]*}$//'; }
+  [ "$(places "$new")" = "$(places "$old")" ] || fault "other blocks"
+  printf '%s\n' "$new" "$old" | sed -n '/farblk/s/.*{\([0-9]*\)}$/\1/p' |
+    awk '{ r[NR] = $1 } END { for (i = 1; i <= NR / 2; i++) if ((r[i] - r[i + NR / 2])^2 > 4) exit 1 }' ||
+    fault "other ranks" ;;
 model)  # ph2_replay against the counters of ph2_run, and against the times of its own run with P = 1
   replay=${program%run}replay
   agree() {  # key, limits of model / run, line of the model, line of the run

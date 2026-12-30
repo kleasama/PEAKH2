@@ -154,6 +154,11 @@
         tests/test_solver.cpp#options_and_points_that_differ_between_processes,
         tests/test_solver.cpp#points_that_differ_by_rounding]
   uses: [test.harness, test.reference]
+- id: test.clock
+  is: "clocks of the scaling model by hand: a long broadcast, a large product on 4 threads"
+  doc: [sec:replay, eq:wave]
+  src: [tests/test_clock.cpp]
+  uses: [test.harness]
 - id: test.abort
   is: "a fault on 1 of 3 processes (kernel error, no memory) ends the job with its message"
   doc: [tab:tests, tab:errors]
