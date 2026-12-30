@@ -151,7 +151,7 @@
 - id: test.abort
   is: "a fault on 1 of 3 processes (kernel error, no memory) ends the job with its message"
   doc: [tab:tests, tab:errors]
-  src: [tests/test_abort.cpp, tests/CMakeLists.txt#faults]
+  src: [tests/test_abort.cpp, tests/CMakeLists.txt#ph2_abort_test]
 - id: test.solver
   is: "facade: keep_h2, several right-hand sides, sampled residual, second build, errors of wrong use"
   doc: [tab:tests]
