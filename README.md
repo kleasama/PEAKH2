@@ -56,7 +56,8 @@ The options of the solver (`eps`, `eta`, ...) are those of `ph2::Options` (handb
 | `MB_factor` | factors, sum over the processes |
 | `MB_rss_max` | memory of the largest process |
 
-`python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table from these lines.
+`python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table from these lines: 1 row for the
+repetitions of a run, with the least and the largest value.
 `make bench` runs P = 1, 2, 4 and the replay model (`ph2_replay`).
 
 ## Processes and threads
