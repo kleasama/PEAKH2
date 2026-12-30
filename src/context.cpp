@@ -1,6 +1,7 @@
 #include "context.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -9,10 +10,37 @@
 
 namespace ph2 {
 
+namespace {
+// Hash of the data that each process makes from its own options and points, and that must be equal: with equal boxes
+// and near lists all messages match.  Not of the coordinates: their last bits can depend on the type of the CPU.
+std::uint64_t input_hash(const Options& o, const Tree& t, const Lists& l) {
+  std::uint64_t h = 0;
+  const auto add = [&](std::uint64_t v) {
+    h = (h ^ v) * 0x9e3779b97f4a7c15u;
+    h ^= h >> 32;
+  };
+  // All fields: a new option does not compile without a name here.
+  const auto& [eps, eta, nleaf, id_factor, sample, check, gap, equilibrate, guard, screen, root_tile, keep_h2,
+               trace] = o;
+  for (double v : {eps, eta, double(nleaf), id_factor, sample, double(check), gap, double(equilibrate), guard, screen,
+                   double(root_tile), double(keep_h2), double(trace)})
+    add(std::bit_cast<std::uint64_t>(v));
+  for (const auto* v : {&t.perm, &t.end})
+    for (int i : *v) add(std::uint64_t(i));
+  for (const auto& near : l.near) {
+    add(near.size());
+    for (int y : near) add(std::uint64_t(y));
+  }
+  return h;
+}
+}  // namespace
+
 Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o) {
   const Timer timer{st.t_symbolic};
   MPI_Comm_size(user, &procs);
   together(user, [&] { set_up(); });
+  if (!equal_on_all(user, input_hash(opt, tree, lists)))
+    throw std::invalid_argument("Solver: the options or the points of the processes differ");
   MPI_Comm_dup(user, &comm);
   MPI_Comm_rank(comm, &rank);
 }

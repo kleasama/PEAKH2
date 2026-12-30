@@ -53,7 +53,8 @@
   is: "together: wrong input on 1 process throws on all; guarded: a later fault on 1 ends the job"
   doc: [sec:errors, tab:errors]
   src: [src/comm.cpp#guarded, src/comm.cpp#together, src/solver.cpp#Solver::check, src/context.cpp#Context::set_up,
-        src/comm.hpp#CollectiveError, src/root.cpp#CollectiveError]
+        src/context.cpp#input_hash, src/comm.cpp#equal_on_all, src/comm.hpp#CollectiveError,
+        src/root.cpp#CollectiveError]
   tests: [test.abort, test.root, test.input]
 - id: par.wires
   is: "colour round: packed Grams, records, panels, never a product G H; level and root: skeleton blocks"

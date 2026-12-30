@@ -269,6 +269,44 @@ TEST(wrong_input_on_1_process) {
   CHECK_LE(rel_diff(s.gather(s.apply(s.scatter(rhs(n2, 1)))), mul(dense(*a), rhs(n2, 1))), 1e-3);  // still usable
 }
 
+// Each process makes the tree and the lists from its own options and points.
+TEST(options_and_points_that_differ_between_processes) {
+  const bool several = check::procs() > 1, other = several && check::rank() == check::procs() - 1;
+  const auto rejected = [](const PointCloud& c, const Options& o) {
+    const PointKernel a(c, 5);
+    try {
+      Solver s(a, o);
+    } catch (const std::invalid_argument&) {
+      return true;
+    }
+    return false;
+  };
+  const PointCloud c = ellipsoid(500, {1, 0.6, 0.35});
+  Options o, eps, eta, nleaf;
+  if (other) eps.eps = 1e-3, eta.eta = 1.9, nleaf.nleaf = 30;
+  CHECK(!rejected(c, o));
+  CHECK(rejected(c, eps) == several);
+  CHECK(rejected(c, eta) == several);
+  CHECK(rejected(c, nleaf) == several);
+  PointCloud exchanged = c, rounded = c;
+  if (other) std::swap_ranges(&exchanged.x[0], &exchanged.x[3], &exchanged.x[3]);
+  if (other) for (double& v : rounded.x) v = std::nextafter(v, 2);
+  CHECK(rejected(exchanged, o) == several);
+  CHECK(rejected(ellipsoid(500 - other, {1, 0.6, 0.35}), o) == several);
+  CHECK(!rejected(rounded, o));  // other last bits
+  // 200 points on a line, a gap after `cut` points: always the same order.
+  const auto line = [](int cut, double gap) {
+    PointCloud p;
+    for (int i = 0; i < 200; i++) p.x.insert(p.x.end(), {i / 200.0 + (i < cut ? 0 : gap), 0, 0});
+    p.n = p.x;
+    return p;
+  };
+  o.nleaf = 100;
+  CHECK(rejected(line(100, other ? 10 : 0), o) == several);  // only the near lists differ
+  o.gap = 0.1;
+  CHECK(rejected(line(other ? 80 : 120, 10), o) == several);  // only the sizes of the boxes differ
+}
+
 // The blocks of the first build() are gone when the second one fails.
 TEST(build_that_fails_after_a_good_one) {
   struct Late : Derived {

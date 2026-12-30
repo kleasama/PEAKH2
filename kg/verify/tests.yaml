@@ -141,7 +141,8 @@
   doc: [tab:tests, tab:errors]
   src: [tests/test_h2.cpp#options_are_checked, tests/test_h2.cpp#far_entry_that_is_not_finite,
         tests/test_solver.cpp#entries_that_are_not_finite, tests/test_solver.cpp#wrong_input_on_1_process,
-        tests/test_solver.cpp#build_that_fails_after_a_good_one]
+        tests/test_solver.cpp#build_that_fails_after_a_good_one,
+        tests/test_solver.cpp#options_and_points_that_differ_between_processes]
   uses: [test.harness, test.reference]
 - id: test.abort
   is: "a fault on 1 of 3 processes (kernel error, no memory) ends the job with its message"

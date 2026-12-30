@@ -310,6 +310,13 @@ TEST(share_max_collects_the_entries_of_all_processes) {
   CHECK(v[p] == -1);
 }
 
+TEST(a_value_that_differs_on_1_process) {
+  const int me = check::rank(), p = check::procs();
+  CHECK(equal_on_all(MPI_COMM_WORLD, 7) && equal_on_all(MPI_COMM_WORLD, 0) && equal_on_all(MPI_COMM_WORLD, ~0ull));
+  for (int odd : {0, p - 1})
+    for (std::uint64_t v : {6, 8}) CHECK(equal_on_all(MPI_COMM_WORLD, me == odd ? v : 7) == (p == 1));
+}
+
 TEST(share_sum_and_share_from_in_small_chunks) {
   const int me = check::rank(), p = check::procs();
   for (std::int64_t chunk : {1, 5, 35, 36, 1 << 28})

@@ -59,7 +59,7 @@ struct Context {
   std::vector<double> d;          // diagonal of D in tree order  (eq:equilibrate)
   double norm = 0;                // s: largest 2-norm of a leaf diagonal block of D A D  (eq:scale)
   Stats st;
-  Context(const Kernel& k, const Options& o, MPI_Comm c);
+  Context(const Kernel& k, const Options& o, MPI_Comm c);  // collective; compares the input of the processes
   ~Context();
   void set_up();                  // checks, tree, lists, owner map; no MPI call
   Context(const Context&) = delete;

@@ -223,6 +223,11 @@ std::vector<int> unpack_ints(const Mat& m) {
   for (int i = 0; i < m.rows(); i++) v[i] = int(m(i, 0).real());
   return v;
 }
+bool equal_on_all(MPI_Comm c, std::uint64_t v) {
+  std::uint64_t largest[2] = {v, ~v};  // the largest ~v is ~ of the smallest v
+  MPI_Allreduce(MPI_IN_PLACE, largest, 2, MPI_UINT64_T, MPI_MAX, c);
+  return largest[0] == ~largest[1];
+}
 void share_max(MPI_Comm c, std::vector<int>& v) {
   MPI_Allreduce(MPI_IN_PLACE, v.data(), int(v.size()), MPI_INT, MPI_MAX, c);
 }
