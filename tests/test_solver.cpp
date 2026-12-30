@@ -1,5 +1,9 @@
 // Contract of the solver: accuracy against dense LU, and equal bits for any process and thread count.
+#include <omp.h>
+
+#include <algorithm>
 #include <fstream>
+#include <tuple>
 
 #include "check.hpp"
 #include "solver.hpp"
@@ -69,18 +73,32 @@ TEST(factor_gives_the_free_memory_back) {
   CHECK_LE(used, 4e6 + part * double(s.context().st.b_factor));
 }
 #endif
+// P processes with t threads against 1 process with 1 thread: many levels, and boxes that split into tasks.
 TEST(same_bits_as_one_process) {
-  const PointKernel a(ellipsoid(1500, {1, 0.6, 0.35}), 5);
-  Options o;
-  o.nleaf = 32;
-  const Mat b = rhs(a.size(), 1);
-  Mat x[2];
-  int i = 0;
-  for (MPI_Comm c : {MPI_COMM_WORLD, MPI_COMM_SELF}) {
-    Solver s(a, o, c);
-    s.build();
-    s.factor();
-    x[i++] = s.gather(s.solve(s.scatter(b)));
+  struct Run {
+    Mat x, y;  // solution, H2 product
+  };
+  const int threads = omp_get_max_threads();
+  for (const auto& [n, nleaf, split] : {std::tuple(1500, 32, false), {1200, 100, true}}) {
+    const PointKernel a(ellipsoid(n, {1, 0.6, 0.35}), 5);
+    Options o;
+    o.nleaf = nleaf;
+    const Mat b = rhs(n, 1);
+    const auto run = [&](MPI_Comm c) {
+      Solver s(a, o, c);
+      s.build();
+      const Mat bl = s.scatter(b);
+      Run r{{}, s.gather(s.apply(bl))};
+      s.factor();
+      r.x = s.gather(s.solve(bl));
+      const auto& active = s.rss().active();
+      CHECK((*std::max_element(active.begin(), active.end()) > 64) == split);
+      return r;
+    };
+    const Run all = run(MPI_COMM_WORLD);
+    omp_set_num_threads(1);
+    const Run one = run(MPI_COMM_SELF);
+    omp_set_num_threads(threads);
+    CHECK(diff(all.x, one.x) == 0 && diff(all.y, one.y) == 0);
   }
-  CHECK(diff(x[0], x[1]) == 0);
 }
