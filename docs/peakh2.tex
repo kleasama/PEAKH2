@@ -1692,12 +1692,31 @@ $N$ & $\kappa$ & $P\times t$ & factors & \code{Mat} peak & before & after & befo
 
 \section{Replay model}
 \label{sec:replay}
-\code{ph2_replay} gives model times for $P$ processes with $t$ threads (a refined form of \eqref{eq:time}):
+\code{ph2_replay} gives model times of build, LU and 1 solve for the pairs $P\times t$ of processes and threads (a refined form of \eqref{eq:time}):
 \begin{enumerate}\setlength{\itemsep}{0pt}
-\item \code{record}: it builds and factors a \code{case} of \code{ph2_run} 1 time with $P=1$, $t=1$ and \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen.
+\item \code{record}: it builds, factors and solves a \code{case} of \code{ph2_run} 1 time with $P=1$, $t=1$ and \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen.
 \item \code{fit}: the rate of a phase is its work (Table~\ref{tab:replaycost}) divided by its measured time.
 \item \code{Replay}: with the owner map of $P$ processes the program gives the tasks of the solver and the items of Tables~\ref{tab:messages} and \ref{tab:buildmessages} to the clocks of the processes. All items for 1 process are 1 message; equal items travel 1 time.
 \end{enumerate}
+The first output line is the run (key \code{model} 0). Then each pair has 1 line (\code{model} 1) with its speedup against the model for $1\times1$. \code{scripts/show.py} makes a table of these lines and of the lines of \code{ph2_run}.
+\begin{table}[H]
+\centering
+\caption{Options of \code{ph2_replay}, in addition to the options of the solver (Table~\ref{tab:options}).}\label{tab:replayoptions}
+\begin{tabular}{@{}llL{100mm}@{}}
+\toprule
+option & default & meaning\\
+\midrule
+\code{case} & \code{ellipsoid} & problem, as in \code{ph2_run} with the default weight and distance\\
+\code{n} & 64000 & size of the case, as in \code{ph2_run}\\
+\code{k} & 1 & wave number (1/m)\\
+\code{pmax} & 256 & largest $P$: rows for $P=1,2,4,\dots,\text{\code{pmax}}$\\
+\code{threads} & 1 & largest $t$: rows for $t=1,2,4,\dots,\text{\code{threads}}$\\
+\code{alpha} & $2\cdot10^{-6}$ & $t_\text{lat}$ (s), time of a message without data\\
+\code{beta} & $10^{-10}$ & $t_\text{byte}$ (s), time of 1 byte\\
+\code{entry} & 0 & $>0$: time of 1 matrix entry (s), for a kernel that is no \code{case}; 0: the measured time\\
+\bottomrule
+\end{tabular}
+\end{table}
 \begin{table}[H]
 \centering
 \caption{Cost of the tasks in the replay model.}\label{tab:replaycost}
@@ -1713,7 +1732,8 @@ K0, K2, K3 & Table~\ref{tab:flops} & 1 rate from the time of the 3 steps\\
 K1 & $n_B^3$ & measured time\\
 level change & entries of the parent block & measured time\\
 root & panel $4w^2(m-\frac w3)$; update of a tile $8w^2(m-\frac w2)$ & measured time; tile width $w$, $m$ rows from the diagonal down\\
-message & $\beta$ bytes, 16 more for each item & $t_\text{lat}+t_\text{byte}\beta$; defaults 2\,$\mu$s and $10^{-10}$\,s (10\,GB/s)\\
+solve & flops of records, panels and root tiles & least time of 3 solves with 1 column\\
+message & $\beta$ bytes, 16 more for each item & $t_\text{lat}+t_\text{byte}\beta$\\
 broadcast & $\beta$ bytes to all, $q=\lceil\log_2P\rceil$ & $q\,t_\text{lat}+\min(q,2)\,t_\text{byte}\beta$; sum and maximum: 2 times this\\
 \bottomrule
 \end{tabular}
@@ -1723,9 +1743,47 @@ Task $j$ has the time $T_j$ and the chain $S_j=\sigma_jT_j$. With $t$ threads a 
 \max\Big(\max_jS_j,\ \frac1t\sum_jT_j+\frac12\Big(1-\frac1t\Big)\max_jS_j\Big).
 \label{eq:wave}
 \end{equation}
-Products: $\sigma=\min(1,F_0/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+37/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. Option \code{entry} sets the time of 1 matrix entry, for example $10^{-6}$\,s for RWG. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
+Products: $\sigma=\min(1,F_0/\text{flops})$. K1: $\sigma=\min(0.6,\,0.2+37/n_B)$, a fit to Table~\ref{tab:chain} with both bases in parallel. Other tasks: $\sigma=1$. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
 
-Test \code{ph2_replay.model} compares the model with runs. The number of messages and the bytes of the build are those of the counters (ellipsoid $N=2000$ and 4000, plates $N=3042$; $P=2$, 4, 8). The bytes of the LU are 8 to 20\,\% too large: a Gram below $\tau/20$ travels as an empty block, but the trace does not have its norm.
+Test \code{ph2_replay.model} compares the model with runs. The number of messages and the bytes of build and solve are those of the counters (ellipsoid $N=2000$ and 4000, plates $N=3042$; $P=2$, 4, 8). The bytes of the LU are 8 to 20\,\% too large: a Gram below $\tau/20$ travels as an empty block, but the trace does not have its norm.
+\begin{table}[H]
+\centering
+\caption{Speedup against $1\times1$, \textbf{model values}: \code{ph2_replay n 128000 k 10 pmax 1024 threads 64}. Rows ``measured'': \code{ph2_run} on the 4 cores of Table~\ref{tab:scaling}, shortest time of 3 runs in turn with the model.}\label{tab:replaypairs}
+\begin{tabular}{@{}rlrrr@{}}
+\toprule
+$P\,t$ & $P\times t$ & build & LU & solve\\
+\midrule
+4 & $1\times4$ & 4.0 & 3.9 & 3.8\\
+ & \quad measured & 2.8 & 2.2 & 2.0\\
+ & $4\times1$ & 3.9 & 3.4 & 3.5\\
+ & \quad measured & 3.8 & 3.8 & 3.0\\
+\midrule
+16 & $1\times16$ & 15.2 & 14.2 & 12.9\\
+ & $4\times4$ & 15.0 & 12.6 & 11.8\\
+ & $16\times1$ & 14.3 & 9.0 & 9.3\\
+\midrule
+64 & $1\times64$ & 52.5 & 39.8 & 29.8\\
+ & $4\times16$ & 51.2 & 35.3 & 27.5\\
+ & $16\times4$ & 49.3 & 27.7 & 23.4\\
+ & $64\times1$ & 44.2 & 17.7 & 19.5\\
+\midrule
+256 & $4\times64$ & 129 & 61.4 & 38.7\\
+ & $16\times16$ & 126 & 52.8 & 36.1\\
+ & $64\times4$ & 118 & 42.3 & 34.3\\
+ & $256\times1$ & 102 & 29.3 & 27.2\\
+\midrule
+1\,024 & $16\times64$ & 204 & 64.8 & 39.8\\
+ & $64\times16$ & 200 & 58.3 & 40.7\\
+ & $256\times4$ & 189 & 52.4 & 34.4\\
+ & $1\,024\times1$ & 167 & 37.0 & 32.5\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Processes, $4\times1$: the model time divided by the measured time is 0.96 (build), 1.09 (LU), 0.87 (solve).
+\item Threads, $1\times4$: 0.71, 0.54, 0.53. The threads of 1 process lose a factor of 1.4 to 1.9 that is not in the model. So the model prefers threads, but on 4 cores processes are faster. The best pair for a large node needs a measurement.
+\item In the model few processes with many threads have the fewest messages and the best balance: the LU with $16\times4$ is 1.6 times faster than with $64\times1$.
+\end{itemize}
 
 %======================================================================================
 \chapter{Data structures}

@@ -39,14 +39,16 @@ model)  # ph2_replay against the counters of ph2_run, and against the times of i
   for p in 2 3; do
     run=$($mpirun $p "$program" n 2000 k 5) row=$(echo "$model" | grep "\"model\":1,\"P\":$p,")
     # LU: the model does not know which Grams are below the limit and travel as empty blocks.
-    for a in "msgs_build 1 1" "msgs_factor 1 1" "MB_msg_build 0.99 1.01" "MB_msg_factor 1 1.2"; do
+    for a in "msgs_build 1 1" "msgs_factor 1 1" "msgs_solve 1 1" "MB_msg_build 0.99 1.01" \
+      "MB_msg_factor 1 1.2" "MB_msg_solve 0.99 1.01"; do
       agree $a "$row" "$run" || fault "P = $p, ${a%% *}: model $m, run $r"
     done
   done
   for i in 1 2 3; do  # a busy machine can stop a run between 2 phases
     model=$("$replay" n 2000 k 5 pmax 1)
     run=$(echo "$model" | sed -n 1p) row=$(echo "$model" | sed -n 2p)
-    agree t_build 0.9 1.1 "$row" "$run" && agree t_factor 0.9 1.1 "$row" "$run" && exit $code
+    agree t_build 0.9 1.1 "$row" "$run" && agree t_factor 0.9 1.1 "$row" "$run" &&
+      agree t_solve 0.9 1.1 "$row" "$run" && exit $code
   done
   fault "P = 1, 3 runs, time: model $m, run $r" ;;
 *) fault "unknown check $check" ;;

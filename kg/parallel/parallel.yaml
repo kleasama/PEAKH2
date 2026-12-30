@@ -91,7 +91,7 @@
   doc: [sec:cost, tab:flops, eq:time, eq:memory]
   uses: [par.round]
 - id: par.model
-  is: "replay model of build and LU: 1 measured rate per phase, then tasks and items on P clocks"
+  is: "replay model of build, LU, solve: 1 measured rate per phase, then tasks and items on P clocks"
   doc: [sec:replay, tab:replaycost, eq:wave, fig:replay]
   src: [bench/replay.cpp#Replay, bench/clock.hpp#Clock, bench/clock.hpp#Phase, src/rss.hpp#trace_, src/h2.hpp#trace]
   uses: [par.round, par.root_lu, par.cost, dense.tiles]

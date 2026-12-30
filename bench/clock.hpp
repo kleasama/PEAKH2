@@ -21,6 +21,7 @@ enum Phase {
   kPivot,    //   n^3 of K1
   kLevel,    //   entries of the parent blocks
   kRoot,     //   flops of the root
+  kSolve,    // solve: flops
   kPhases
 };
 using PerPhase = std::array<double, kPhases>;

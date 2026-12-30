@@ -1,4 +1,4 @@
-// Scaling model of build and LU for P processes with t threads, from 1 run with P = 1, t = 1.
+// Scaling model of build, LU and solve for P processes with t threads, from 1 run with P = 1, t = 1.
 // 1. record: the run, its measured times and the sizes of its blocks.  2. fit: 1 rate for each phase.
 // 3. replay: the tasks and the messages of the solver on the clocks of P processes.
 // Not in the model: memory bandwidth, network load.  (sec:replay, tab:replaycost)
@@ -28,7 +28,7 @@ const std::vector<args::Option> kOptions = {
     {"n", "64000", "size of the case, as in ph2_run"},
     {"k", "1", "wave number (1/m)"},
     {"pmax", "256", "largest number of processes P: rows for 1, 2, 4, ..., pmax"},
-    {"threads", "1", "threads of 1 process"},
+    {"threads", "1", "largest number of threads t of 1 process: rows for 1, 2, 4, ..., threads"},
     {"alpha", "2e-6", "latency: time of a message without data (s)"},
     {"beta", "1e-10", "time of 1 byte (s)"},
     {"entry", "0", "> 0: time of 1 matrix entry (s), for a kernel that is no case; 0: the measured time"},
@@ -39,7 +39,7 @@ struct Record {
   Problem problem;
   std::unique_ptr<Kernel> kernel;
   std::unique_ptr<Solver> solver;
-  double t_build = 0;
+  double t_build = 0, t_solve = 0;
   std::vector<int> n, k;                                 // active size and skeleton size of each box in the LU
   std::array<std::vector<int>, 2> id, rank;              // sizes of the bases after the ID, after the recompression
   std::vector<std::vector<std::vector<int>>> rounds;     // boxes of each level and colour
@@ -48,6 +48,19 @@ struct Record {
   double columns = 1;                                    // columns of a sample / max(2 n, n + 64); fit() sets it
   const Context& context() const { return solver->context(); }
 };
+
+// Least time of 3 solves with 1 right-hand side.
+double solve_time(const Solver& s, int n) {
+  Mat b(n, 1);
+  for (int i = 0; i < n; i++) b(i, 0) = 1;
+  double best = 1e300;
+  for (int i = 0; i < 3; i++) {
+    const double t0 = MPI_Wtime();
+    s.solve(b);
+    best = std::min(best, MPI_Wtime() - t0);
+  }
+  return best;
+}
 
 Record record(const Problem& problem, Options o) {
   o.trace = true;
@@ -60,6 +73,7 @@ Record record(const Problem& problem, Options o) {
   r.solver->build();
   r.t_build = MPI_Wtime() - t0;
   r.solver->factor();
+  r.t_solve = solve_time(*r.solver, r.kernel->size());
   const Rss& f = r.solver->rss();
   const H2& h = r.solver->h2();
   const Context& c = r.context();
@@ -86,6 +100,7 @@ class Replay {
       : r_(r), t_(r.context().tree), ls_(r.context().lists), o_(build_owner(t_, ls_, procs)), clock_(procs, m) {}
   Result build();
   Result factor();
+  Result solve();
 
  private:
   // f(x) for the boxes of a level.
@@ -126,6 +141,10 @@ class Replay {
   void updates(Round q);
   void assemble_parent(int l);
   void root();
+
+  void segments(int l, bool forward);
+  void solve_round(Round q, bool forward);
+  void solve_root();
 
   const Record& r_;
   const Tree& t_;
@@ -382,11 +401,73 @@ void Replay::root() {
   }
 }
 
-// Build, LU.  The build has the measured time of tree, lists and owner map: each process does this work.
-using Stages = std::array<Result, 2>;
+// 1 right-hand side.  (alg:solve)
+Result Replay::solve() {
+  for (int l = t_.depth; l >= ls_.top; l--) {
+    if (l < t_.depth) segments(l, true);
+    for (int q = 0; q < int(r_.rounds[l].size()); q++) solve_round({l, q}, true);
+  }
+  solve_root();
+  for (int l = ls_.top; l <= t_.depth; l++) {
+    for (int q = int(r_.rounds[l].size()) - 1; q >= 0; q--) solve_round({l, q}, false);
+    if (l < t_.depth) segments(l, false);
+  }
+  return clock_.result();
+}
+
+// Segments of the vector from the children to the boxes of level l (forward) or back.
+void Replay::segments(int l, bool forward) {
+  boxes(l, [&](int x) {
+    for (int ch : {2 * x, 2 * x + 1})
+      clock_.send(key(Kind::Vec, ch), o_.home(forward ? ch : x), o_.home(forward ? x : ch), r_.k[ch]);
+  });
+  clock_.deliver();
+}
+
+// Pivot blocks at home; products x(y) -= G(y, b) x(b) (forward) or x(b) -= H(b, y) x(y) at the owners of the panels.
+void Replay::solve_round(Round q, bool forward) {
+  const auto pivot_blocks = [&] {
+    for (int b : pivots(q))
+      clock_.work(o_.home(b), kSolve, 8.0 * (r_.n[b] * double(r_.n[b]) + r_.k[b] * redundant(b)));
+    clock_.run();
+  };
+  const auto panels = [&](const auto& f) {  // f(b, y, owner)
+    for (int b : pivots(q))
+      slots(ls_.near[b], b, [&](int y, bool row, int own) { if (row != forward) f(b, y, own); });
+  };
+  if (forward) pivot_blocks();
+  panels([&](int b, int y, int own) {
+    const int x = forward ? b : y;
+    clock_.send(key(Kind::Vec, x), o_.home(x), own, forward ? redundant(b) : size(y, q));
+  });
+  clock_.deliver();
+  panels([&](int b, int y, int own) {
+    clock_.work(own, kSolve, 8 * redundant(b) * size(y, q));
+    clock_.send(key(Kind::Aux, y, b), own, o_.home(forward ? y : b), forward ? size(y, q) : redundant(b));
+  });
+  clock_.run();
+  clock_.deliver();
+  if (!forward) pivot_blocks();
+}
+
+// Sum of the root vector on all processes; then the tiles down and up.
+void Replay::solve_root() {
+  const int n = r_.context().st.root_size, tile = r_.context().opt.root_tile;
+  clock_.reduce(sizeof(cplx) * double(n));
+  for (bool up : {false, true})
+    for (int a = 0; a < n; a += tile) {
+      const double width = std::min(tile, n - a), rows = up ? a + width : n - a;
+      clock_.work(a / tile % o_.procs, kSolve, 8 * width * rows);
+      clock_.run();
+      clock_.broadcast(rows);
+    }
+}
+
+// Build, LU, solve.  The build has the measured time of tree, lists and owner map: each process does this work.
+using Stages = std::array<Result, 3>;
 Stages replay(const Record& r, int procs, const Machine& m) {
   const auto start = [&] { return Replay(r, procs, m); };
-  Stages s = {start().build(), start().factor()};
+  Stages s = {start().build(), start().factor(), start().solve()};
   s[0].time += r.context().st.t_symbolic;
   return s;
 }
@@ -401,7 +482,7 @@ PerPhase fit(Record& r) {
   PerPhase time{}, rate{};
   time[kSample] = q.t_sample, time[kId] = q.t_id, time[kBlock] = q.t_coup + q.t_near, time[kRecomp] = q.t_recomp;
   time[kProduct] = q.t_gram + q.t_panel + q.t_update, time[kPivot] = q.t_pivot, time[kLevel] = q.t_level;
-  time[kRoot] = q.t_root;
+  time[kRoot] = q.t_root, time[kSolve] = r.t_solve;
   for (const Result& s : replay(r, 1, unit))
     for (int f = 0; f < kPhases; f++) rate[f] += s.work[f];
   for (int f = 0; f < kPhases; f++) rate[f] = rate[f] > 0 ? rate[f] / time[f] : 1;
@@ -416,33 +497,48 @@ std::vector<int> powers(int last) {
   return v;
 }
 
+// The pairs P x t of the rows, first the least P t.
+std::vector<std::array<int, 2>> pairs(int pmax, int tmax) {
+  std::vector<std::array<int, 2>> v;
+  for (int p : powers(pmax))
+    for (int t : powers(tmax)) v.push_back({p, t});
+  std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a[0] * a[1] < b[0] * b[1]; });
+  return v;
+}
+
 // First part of a row: the run (model false) or the model.
-void print_times(const Record& r, bool model, int procs, int threads, double build, double factor) {
+void print_times(const Record& r, bool model, int procs, int threads, double build, double factor, double solve) {
   std::printf("{\"case\":\"%s\",\"N\":%d,\"k\":%g,\"eps\":%g,\"model\":%d,\"P\":%d,\"t\":%d,", r.problem.name.c_str(),
               r.kernel->size(), r.problem.k, r.context().opt.eps, model, procs, threads);
-  std::printf("\"t_build\":%.4f,\"t_factor\":%.4f,", build, factor);
+  std::printf("\"t_build\":%.4f,\"t_factor\":%.4f,\"t_solve\":%.5f,", build, factor, solve);
 }
 
 void print_run(const Record& r, const PerPhase& rate) {
   const Stats& q = r.context().st;
-  print_times(r, false, 1, 1, r.t_build, q.t_factor);
+  print_times(r, false, 1, 1, r.t_build, q.t_factor, r.t_solve);
   std::printf("\"n_root\":%d,\"MB_factor\":%.1f,\"columns\":%.2f,\"gflops\":%.2f,\"c1\":%.0f}\n", q.root_size,
               q.b_factor / 1e6, r.columns, rate[kProduct] / 1e9, rate[kProduct] / rate[kPivot]);
 }
 
-void print_model(const Record& r, int procs, int threads, const Stages& s) {
-  const auto& [build, lu] = s;
-  print_times(r, true, procs, threads, build.time, lu.time);
-  std::printf("\"MB_msg_build\":%.2f,\"MB_msg_factor\":%.2f,\"msgs_build\":%.0f,\"msgs_factor\":%.0f}\n",
-              build.bytes / 1e6, lu.bytes / 1e6, build.messages, lu.messages);
+// one: the model for P = 1, t = 1.
+void print_model(const Record& r, int procs, int threads, const Stages& s, const Stages& one) {
+  const auto& [build, lu, solve] = s;
+  print_times(r, true, procs, threads, build.time, lu.time, solve.time);
+  std::printf("\"speedup_build\":%.2f,\"speedup_factor\":%.2f,\"speedup_solve\":%.2f,", one[0].time / build.time,
+              one[1].time / lu.time, one[2].time / solve.time);
+  std::printf("\"MB_msg_build\":%.2f,\"MB_msg_factor\":%.2f,\"MB_msg_solve\":%.3f,", build.bytes / 1e6, lu.bytes / 1e6,
+              solve.bytes / 1e6);
+  std::printf("\"msgs_build\":%.0f,\"msgs_factor\":%.0f,\"msgs_solve\":%.0f}\n", build.messages, lu.messages,
+              solve.messages);
 }
 
 void help() {
-  std::printf("ph2_replay: build and LU with P = 1, t = 1, then model times for P processes with t threads\n");
+  std::printf("ph2_replay: build, LU and solve with P = 1, t = 1, then model times for P processes with t threads\n");
   args::print_options(kOptions);
   std::printf(
-      "1 JSON line for the run (model 0), then 1 line for each P (model 1).\n"
-      "keys: as ph2_run, and\n"
+      "1 JSON line for the run (model 0), then 1 line for each pair P x t (model 1), first the least P t.\n"
+      "keys: as ph2_run (nrhs 1), and\n"
+      "  speedup_*      time of the model for P = 1, t = 1 / time of the model\n"
       "  columns        columns of a sample / max(2 n, n + 64) for n candidates\n"
       "  gflops         rate of the products in the LU (1e9/s)\n"
       "  c1             time of step K1 at this rate, in flops / n^3\n");
@@ -458,16 +554,18 @@ int run(int argc, char** argv) {
   const auto count = [&](const char* name) { return args::number<int>(name, v.at(name), 1); };
   const Problem problem{v.at("case"), count("n"), real("k")};
   const double entry = real("entry");
-  const int pmax = count("pmax");
-  Machine m{{}, real("alpha"), real("beta"), count("threads")};
+  Machine m{{}, real("alpha"), real("beta"), 1};
+  const auto rows = pairs(count("pmax"), count("threads"));
 
   Record r = record(problem, args::solver_options(v));
   m.rate = fit(r);
   print_run(r, m.rate);
   if (entry > 0) m.rate[kSample] = m.rate[kBlock] = 1 / entry;
-  for (int procs : powers(pmax)) {
+  const Stages one = replay(r, 1, m);
+  for (const auto& [procs, threads] : rows) {
     if (procs > r.context().tree.count(r.context().tree.depth)) continue;  // a process without a leaf
-    print_model(r, procs, m.threads, replay(r, procs, m));
+    m.threads = threads;
+    print_model(r, procs, threads, replay(r, procs, m), one);
   }
   return 0;
 }

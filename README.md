@@ -61,6 +61,14 @@ The other options set `ph2::Options` (handbook, section "Options"): `eps`, `eta`
 repetitions of a run, with the least and the largest value.
 `make bench` runs P = 1, 2, 4 and the replay model (`ph2_replay`).
 
+`ph2_replay` takes `case`, `n`, `k` and the solver options, runs with 1 process and 1 thread and prints model times and
+speedups for the pairs P x t (P = 1, 2, 4, ..., `pmax`; t = 1, 2, 4, ..., `threads`):
+
+```sh
+build/release/ph2_replay n 32000 k 10 pmax 64 threads 16 > model.jsonl     # 15 s
+python3 scripts/show.py model,P,t,t_build,t_factor,t_solve,speedup_build,speedup_factor,speedup_solve < model.jsonl
+```
+
 ## Processes and threads
 
 Processes x threads <= cores. Open MPI binds each process to 1 core if P <= 2, so give `--bind-to none`:
