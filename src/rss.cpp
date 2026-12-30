@@ -441,11 +441,7 @@ void Rss::assemble_parent(int l) {
   const Lists& ls = c_.lists;
   const int f = c_.tree.first(l);
   for (int x = f; x < 2 * f; x++) n_[x] = k_[2 * x] + k_[2 * x + 1];
-  struct Job {
-    int x, y;
-    Mat* out;
-  };
-  std::vector<Job> jobs, send;
+  std::vector<BlockTask> jobs, send;
   BlockMap near, fill, part, got;
   Exchange ex(c_.comm);
   for (int x : c_.groups(l))
@@ -464,9 +460,9 @@ void Rss::assemble_parent(int l) {
             ex.add(k, src, dst);
           }
       }
-  pfor_each(send, [&](const Job& j) { *j.out = child_block(j.x, j.y); });
+  pfor_each(send, [&](const BlockTask& j) { *j.out = child_block(j.x, j.y); });
   ex.run(part, got, c_.st.c_factor, &part);
-  pfor_each(jobs, [&](const Job& job) {
+  pfor_each(jobs, [&](const BlockTask& job) {
     const auto [x, y, out] = job;
     if (ls.is_near(x, y)) *out = Mat(n_[x], n_[y]);
     for (int a : {0, 1})
