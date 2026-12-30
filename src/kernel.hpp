@@ -74,7 +74,7 @@ class RwgKernel final : public Kernel {
   struct Memory;
   std::array<std::array<double, 3>, 3> corners(int t) const;
   bool common_vertex(int t, int s) const;
-  Pair pair(int t, int s) const;  // 1 PEAKMOM call
+  Pair pair(int t, int s) const;  // 1 PEAKMOM call; MFIE, 2 triangles in 1 plane: 0, no call
   Pair near_pair(int t, int s, const Memory* memory) const;
   void fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const;
   Moments moments(const std::array<double, 3>& d) const;  // 1 PEAKMOM call for each triangle of a DoF

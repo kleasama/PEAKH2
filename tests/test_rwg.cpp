@@ -240,9 +240,11 @@ TEST(rwg_reports_a_peakmom_error) {
     RwgKernel(p, 0.5, 0.5).block({0}, {1}, z);
     for (int c = 0; c < 3; c++) p.v[21 + c] = bad == 0 ? p.v[15 + c] : 0.5 * (p.v[12 + c] + p.v[15 + c]) + 1e-13;
     if (bad == 2) p.v[21] = inf;
-    const RwgKernel a(p, 0.5, 0.5);
-    CHECK_THROWS(a.block({0}, {1}, z), std::runtime_error);
-    CHECK_THROWS(a.block({1}, {0}, z), std::runtime_error);
+    for (double alpha : {0.0, 0.5}) {
+      const RwgKernel a(p, 0.5, alpha);
+      CHECK_THROWS(a.block({0}, {1}, z), std::runtime_error);
+      CHECK_THROWS(a.block({1}, {0}, z), std::runtime_error);
+    }
   }
 }
 
@@ -507,12 +509,15 @@ TEST(blocks_of_far_pairs_against_peakmom_alone) {
 }
 
 namespace {
-// Call of PEAKMOM: the vertices of the test and of the source triangle.
-using Call = std::array<std::array<double, 9>, 2>;
+struct Call {  // of PEAKMOM
+  std::array<std::array<double, 9>, 2> v;  // vertices of the test and of the source triangle
+  int ops;
+  auto operator<=>(const Call&) const = default;
+};
 bool common_vertex(const Call& c) {
   for (int a = 0; a < 9; a += 3)
     for (int b = 0; b < 9; b += 3)
-      if (std::equal(&c[0][a], &c[0][a] + 3, &c[1][b])) return true;
+      if (std::equal(&c.v[0][a], &c.v[0][a] + 3, &c.v[1][b])) return true;
   return false;
 }
 std::vector<Call> calls;  // for triangles with a common vertex
@@ -545,10 +550,10 @@ int touching_pairs(const Mesh& m) {
       n += std::find_first_of(&m.t[3 * t], &m.t[3 * t] + 3, &m.t[3 * s], &m.t[3 * s] + 3) != &m.t[3 * t] + 3;
   return n;
 }
-// n triangles about 1 vertex: each pair has a common vertex.
-Mesh fan(int n) {
+// Cone of n triangles: each pair has a common vertex, no pair is in 1 plane.
+Mesh cone(int n) {
   Mesh m;
-  m.v = {0, 0, 0};
+  m.v = {0, 0, 1};
   for (int i = 0; i < n; i++) {
     for (double x : {std::cos(2 * pi * i / n), std::sin(2 * pi * i / n), 0.0}) m.v.push_back(x);
     for (int t : {0, 1 + i, 1 + (i + 1) % n}) m.t.push_back(t);
@@ -582,7 +587,7 @@ extern "C" int peakmom_eval_tested_pair(const double* vt, const double* vs, doub
                                         peakmom_complex* znk, double* i4k, double* i4nk) {
   static const auto library = reinterpret_cast<decltype(&peakmom_eval_tested_pair)>(dlsym(RTLD_NEXT, __func__));
   Call call;
-  std::copy_n(vt, 9, call[0].begin()), std::copy_n(vs, 9, call[1].begin());
+  std::copy_n(vt, 9, call.v[0].begin()), std::copy_n(vs, 9, call.v[1].begin()), call.ops = ops;
   if (common_vertex(call)) {
     const std::lock_guard<std::mutex> lock(calls_mutex);
     calls.push_back(call);
@@ -667,12 +672,50 @@ TEST(peakmom_gets_a_turned_cube) {
   const auto seen = touching_calls([&] { full(*memory); });
   CHECK(int(seen.size()) == touching_pairs(m));
   for (const Call& c : seen)
-    for (const auto& v : c)
+    for (const auto& v : c.v)
       for (double x : triangle(v.data()).n) CHECK_LE(std::abs(x), 0.9);
 }
 
+// Triangles in 1 plane, parallel to the axes or not: no operator K, and no call for the MFIE.
+TEST(triangles_in_one_plane_need_no_operator_k) {
+  const V3 u = {0.48, 0.6, -0.64};
+  Mesh m = box(2), turned = m;
+  for (int i = 0; i < int(m.v.size() / 3); i++) {
+    const V3 x = at(m.v, i), y = std::cos(0.7) * x + std::sin(0.7) * cross(u, x) + (1 - std::cos(0.7)) * dot(u, x) * u;
+    for (int c = 0; c < 3; c++) turned.v[3 * i + c] = y[c] + 5;
+  }
+  const int pairs = touching_pairs(m), flat = 6 * (touching_pairs(plate(2, 2, 1, 1)) - 8);  // 8 triangles on a face
+  for (const Mesh& c : {m, turned})
+    for (double alpha : {0.0, 0.5}) {
+      const RwgKernel a(c, 3, alpha);
+      const auto memory = a.with_memory();
+      const auto seen = touching_calls([&] { full(*memory); });
+      int with_k = 0;
+      for (const Call& q : seen) with_k += (q.ops & PEAKMOM_OP_NK) != 0;
+      CHECK(with_k == pairs - flat && int(seen.size()) == (alpha == 0 ? with_k : pairs));
+    }
+}
+
+// 2 triangles with a common edge.  The part of the operator K is the difference to the flat pair.
+TEST(small_fold_keeps_the_operator_k) {
+  const auto mesh = [](double fold) {
+    return Mesh{{0, 0, 0, 1, 0, 0, 0.3, 0.8, 0, 0.6, -0.7 * std::cos(fold), 0.7 * std::sin(fold)}, {0, 1, 2, 1, 0, 3}};
+  };
+  const auto entries = [&](double fold) {  // MFIE from the kernel, and with both operators in each call
+    return std::array<cplx, 2>{full(RwgKernel(mesh(fold), 2, 0))(0, 0), direct(mesh(fold), 2, 0)[1](0, 0)};
+  };
+  const auto flat = entries(0);
+  CHECK_LE(std::abs(flat[0] - flat[1]), 1e-13 * std::abs(flat[1]));
+  for (double fold : {1e-8, 1e-6, 1e-3, 1.0}) {
+    const auto z = entries(fold);
+    const cplx k = z[0] - flat[0], ref = z[1] - flat[1];
+    CHECK_LE(std::abs(k - ref), 1e-6 * std::abs(ref));
+    CHECK_LE(0.03 * fold, std::abs(ref));
+  }
+}
+
 TEST(memory_does_not_block_other_pairs) {
-  const RwgKernel a(fan(12), 1, 0.5);
+  const RwgKernel a(cone(12), 1, 0.5);
   const auto memory = a.with_memory();
   met = false;
   wait_until = MPI_Wtime() + 5;
@@ -695,7 +738,7 @@ TEST(memory_on_a_large_mesh) {
 // 1600 pairs: the memory keeps 32 per triangle.
 TEST(memory_has_a_limit) {
   const int n = 40;
-  const RwgKernel a(fan(n), 1, 0);
+  const RwgKernel a(cone(n), 1, 0);
   const Mat z = full(a);
   const auto base = mem::current();
   const auto memory = a.with_memory();

@@ -11,9 +11,9 @@
   uses: [kernel.interface, int.cfie, kernel.farpairs, kernel.pair]
   tests: [test.rwg, test.mie]
 - id: kernel.pair
-  is: "1 PEAKMOM call for 1 triangle pair; a fixed rotation of both avoids slow exact right angles"
-  doc: [sec:peakmom, tab:moments]
-  src: [src/kernel_rwg.cpp#RwgKernel::pair, src/kernel_rwg.cpp#turn]
+  is: "1 triangle pair: 1 PEAKMOM call with both triangles turned; no nK for 2 triangles in 1 plane"
+  doc: [sec:peakmom, eq:znk, tab:moments]
+  src: [src/kernel_rwg.cpp#RwgKernel::pair, src/kernel_rwg.cpp#turn, src/kernel_rwg.cpp#coplanar]
   uses: [int.efie, int.mfie]
   tests: [test.pair]
 - id: kernel.farpairs

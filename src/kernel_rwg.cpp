@@ -37,6 +37,15 @@ V3 turn(const V3& p) {
   return {std::fma(0.36, p[0], std::fma(0.48, p[1], -0.8 * p[2])), std::fma(0.6, p[1], -0.8 * p[0]),
           std::fma(0.48, p[0], std::fma(0.64, p[1], 0.6 * p[2]))};
 }
+// All in 1 plane: grad g x f_b is normal to it, so <n x f_a, K f_b> = 0.  False for a bad triangle.
+bool coplanar(const Triangle& t, const Triangle& s) {
+  for (const auto& p : s.p) {
+    double h = 0;
+    for (int c = 0; c < 3; c++) h += t.n[c] * (s.c[c] + p[c] - t.c[c]);
+    if (!(std::abs(h) <= 1e-10 * std::min(t.diam, s.diam))) return false;
+  }
+  return true;
+}
 // f(0) to f(n - 1) on all threads, 256 in each task: 1 call of f needs only about 1 us.
 template <class F>
 void short_tasks(int n, const F& f) {
@@ -113,11 +122,13 @@ bool RwgKernel::common_vertex(int t, int s) const {
 }
 
 RwgKernel::Pair RwgKernel::pair(int t, int s) const {
-  const bool l = alpha_ != 0, nk = alpha_ != 1;
+  std::array<V3, 3> v[2] = {corners(t), corners(s)};
+  const bool l = alpha_ != 0;
+  const bool nk = alpha_ != 1 && (t == s || !coplanar(triangle(v[0][0].data()), triangle(v[1][0].data())));
+  if (!l && !nk) return {};
   const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
   Pair zl = {}, znk = {}, z;
   double i4[9] = {};
-  std::array<V3, 3> v[2] = {corners(t), corners(s)};
   for (auto& vertices : v)
     for (V3& p : vertices) p = turn(p);
   check(peakmom_eval_tested_pair(v[0][0].data(), v[1][0].data(), k_.real(), k_.imag(), PEAKMOM_RWG, PEAKMOM_RWG, 1, 3,

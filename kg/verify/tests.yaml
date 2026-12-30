@@ -90,9 +90,11 @@
         tests/test_rwg.cpp#blocks_of_far_pairs_against_peakmom_alone]
   uses: [test.harness]
 - id: test.pair
-  is: "cube against direct calls of PEAKMOM with order 32; the triangles of a call are turned"
+  is: "cube against direct calls of PEAKMOM with order 32; turned triangles; pairs in 1 plane; small folds"
   doc: [tab:tests]
-  src: [tests/test_rwg.cpp#cube_against_direct_calls_of_peakmom, tests/test_rwg.cpp#peakmom_gets_a_turned_cube]
+  src: [tests/test_rwg.cpp#cube_against_direct_calls_of_peakmom, tests/test_rwg.cpp#peakmom_gets_a_turned_cube,
+        tests/test_rwg.cpp#triangles_in_one_plane_need_no_operator_k,
+        tests/test_rwg.cpp#small_fold_keeps_the_operator_k]
   uses: [test.harness]
 - id: test.nearpairs
   is: "1 PEAKMOM call per touching pair, equal bits on 4 threads, bytes, limit; build uses the memory"
