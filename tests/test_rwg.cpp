@@ -898,6 +898,21 @@ TEST(rwg_reports_a_peakmom_error) {
   wave_status = PEAKMOM_OK;
 }
 
+// Gain: exp(4 R) between 2 cubes at a distance of 1 km has no value in double precision.
+TEST(peakmom_error_names_the_triangles) {
+  const RwgKernel a(joined(box(1), mapped(box(1), [](V3 x) { return x + V3{1000, 0, 0}; })), cplx(0, -4), 0.5);
+  const std::string text = "peakmom: status 3, triangles " + std::to_string(a.edge(5).plus) + " and " +
+                           std::to_string(a.edge(30).plus);
+  std::string what;
+  try {
+    Mat z(1, 1);
+    a.block({5}, {30}, z);
+  } catch (const std::runtime_error& e) {
+    what = e.what();
+  }
+  CHECK(what == text && a.edge(5).plus < 12 && a.edge(30).plus >= 12);
+}
+
 TEST(waves_skip_a_triangle_without_a_function) {
   const Mesh m = plate(3, 3, 1, 1);
   const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};

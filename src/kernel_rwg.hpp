@@ -1,4 +1,9 @@
 // RWG functions on a triangle mesh.  The library has this kernel only with PEAKH2_PEAKMOM=ON.
+// Limits of PEAKMOM that no check finds:
+// - Triangles that overlap or cross: wrong entries.
+// - A vertex inside an edge of another triangle (cells of 2 sizes with a common line): errors of up to 2e-5 (EFIE) and
+//   4e-4 (MFIE) in the 3 x 3 block of this pair, or std::runtime_error with status 3 and the numbers of the triangles.
+// - A thread with a stack below 1 MB (OMP_STACKSIZE): the process can end without a message.
 #pragma once
 #include <array>
 #include <memory>

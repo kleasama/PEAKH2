@@ -33,8 +33,10 @@ double dot(const V3& a, const V3& b) {
   return s;
 }
 double length(const V3& a) { return std::hypot(a[0], a[1], a[2]); }
-void check(int st) {
-  if (st != PEAKMOM_OK) throw std::runtime_error("peakmom: status " + std::to_string(st));
+void check(int st, int t, int s) {  // plane wave: t == s
+  if (st == PEAKMOM_OK) return;
+  throw std::runtime_error("peakmom: status " + std::to_string(st) + ", triangles " + std::to_string(t) + " and " +
+                           std::to_string(s));
 }
 // All in 1 plane: grad g x f_b is normal to it, so <n x f_a, K f_b> = 0.
 bool coplanar(const Triangle& t, const Triangle& s) {
@@ -235,7 +237,7 @@ RwgKernel::Pair RwgKernel::pair(int t, int s) const {
   Pair zl = {}, znk = {}, z;
   double i4[9] = {};
   check(peakmom_rwg_pair(vt[0].data(), vs[0].data(), k_.real(), k_.imag(), ops, order_, zl.data(), nullptr, nullptr,
-                         znk.data(), nullptr, i4));  // an output that is not in ops stays 0
+                         znk.data(), nullptr, i4), t, s);  // an output that is not in ops stays 0
   for (int e = 0; e < 9; e++) z[e] = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
   return z;
 }
@@ -345,8 +347,9 @@ RwgKernel::Moments RwgKernel::moments(const V3& d, const std::vector<int>& dofs)
   }
   m.mom.resize(triangles.size());
   short_tasks(int(triangles.size()), [&](int i) {
-    const auto v = corners(m_, triangles[i]);
-    check(peakmom_eval_pw_moments(v[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, m.mom[i].data()));
+    const int t = triangles[i];
+    const auto v = corners(m_, t);
+    check(peakmom_eval_pw_moments(v[0].data(), k_.real(), k_.imag(), 1, 1, d.data(), 0, m.mom[i].data()), t, t);
   });
   return m;
 }

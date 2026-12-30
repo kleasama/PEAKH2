@@ -88,7 +88,7 @@
   src: [tests/test_rwg.cpp#rwg_rejects_wrong_input, tests/test_rwg.cpp#rwg_rejects_2_vertices_for_1_point,
         tests/test_rwg.cpp#input_check_of_a_plane_mesh_is_fast,
         tests/test_rwg.cpp#rwg_accepts_each_legal_orientation,
-        tests/test_rwg.cpp#rwg_reports_a_peakmom_error]
+        tests/test_rwg.cpp#rwg_reports_a_peakmom_error, tests/test_rwg.cpp#peakmom_error_names_the_triangles]
   uses: [test.harness]
 - id: test.farpairs
   is: far-pair blocks against order 32 of PEAKMOM and against PEAKMOM alone, choice of the rule, mesh size

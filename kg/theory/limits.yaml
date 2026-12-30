@@ -10,6 +10,11 @@
   is: "EFIE, CFIE on a mesh much finer than the wavelength: residual grows as 1/(k h), backward error not"
   doc: [eq:dense-mesh, tab:densemesh, sec:mie]
   uses: [int.efie, h2.equilibrate]
+- id: limit.seam
+  is: "no check finds: triangles that overlap or cross; a vertex inside an edge (error 4e-4 or status 3)"
+  src: [src/kernel_rwg.hpp#overlap]
+  uses: [kernel.pair]
+  tests: [test.pair]
 - id: limit.sample
   is: a pseudo-random test can miss a sparse far field, a residual of some rows too; use a larger sample
   doc: [tab:limits, sec:idtest, sec:accuracy]
