@@ -169,36 +169,38 @@ struct IdSide {
   std::uint64_t tile(std::size_t i) const { return key(side == kRow ? Kind::WorkU : Kind::WorkV, x, int(i)); }
 };
 
-// The sides of a level with their candidates.  The skeletons of the children go to the group of the parent.
-std::vector<IdSide> id_sides(Context& c, const H2& h, int level) {
-  const Tree& t = c.tree;
-  const bool leaf = level == t.depth;
-  const auto boxes = c.groups(level);
-  BlockMap got;
-  if (!leaf) {
-    Exchange ex(c.comm);
-    BlockMap src;
-    for (int x : boxes) {
-      const auto [a, b] = c.owner.group(x);
-      for (int ch : {2 * x, 2 * x + 1}) {
-        const auto u = key(Kind::SkelU, ch), v = key(Kind::SkelV, ch);
-        if (c.mine(ch)) src[u] = pack_ints(h.su[ch]), src[v] = pack_ints(h.sv[ch]);
-        for (int r = a; r <= b; r++) ex.add(u, c.owner.home(ch), r), ex.add(v, c.owner.home(ch), r);
-      }
+// Message: the skeletons of the children of all boxes of a level, for the group of the parent.
+BlockMap child_skeletons(Context& c, const H2& h, int level) {
+  Exchange ex(c.comm);
+  BlockMap own, got;
+  for (int x : c.groups(level)) {
+    const auto [first, last] = c.owner.group(x);
+    for (int ch : {2 * x, 2 * x + 1}) {
+      const auto u = key(Kind::SkelU, ch), v = key(Kind::SkelV, ch);
+      if (c.mine(ch)) own[u] = pack_ints(h.su[ch]), own[v] = pack_ints(h.sv[ch]);
+      for (int p = first; p <= last; p++) ex.add(u, c.owner.home(ch), p), ex.add(v, c.owner.home(ch), p);
     }
-    ex.run(src, got, c.st.c_build);
-    got.merge(src);
   }
+  ex.run(own, got, c.st.c_build);
+  got.merge(own);
+  return got;
+}
+std::vector<int> candidates(const Context& c, const BlockMap& skeletons, int x, Side side) {
+  if (level_of(x) == c.tree.depth) return dofs(c.tree, x);
+  std::vector<int> v;
+  for (int ch : {2 * x, 2 * x + 1})
+    for (int j : unpack_ints(at(skeletons, key(side == kRow ? Kind::SkelU : Kind::SkelV, ch)))) v.push_back(j);
+  return v;
+}
+// The sides of all boxes of a level, before the first sample.
+std::vector<IdSide> id_sides(Context& c, const H2& h, int level) {
+  const BlockMap skeletons = level < c.tree.depth ? child_skeletons(c, h, level) : BlockMap();
   std::vector<IdSide> sides;
-  for (int x : boxes)
+  for (int x : c.groups(level))
     for (Side side : {kRow, kCol}) {
-      std::vector<int> cand;
-      if (leaf) cand = dofs(t, x);
-      else
-        for (int ch : {2 * x, 2 * x + 1})
-          for (int j : unpack_ints(at(got, key(side == kRow ? Kind::SkelU : Kind::SkelV, ch)))) cand.push_back(j);
+      std::vector<int> cand = candidates(c, skeletons, x, side);
       const double n = double(cand.size()), m = c.opt.sample * std::max(2 * n, n + 64);  // (eq:samplesize)
-      sides.push_back({x, side, int(std::clamp(m, 1.0, double(t.n))), std::move(cand), {}, 0, 0, {0}, true});
+      sides.push_back({x, side, int(std::clamp(m, 1.0, double(c.tree.n))), std::move(cand), {}, 0, 0, {0}, true});
     }
   return sides;
 }

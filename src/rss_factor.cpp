@@ -28,7 +28,7 @@ struct Round {  // the blocks of 1 colour round
   std::vector<Box> boxes;        // pivot boxes that touch this process
   std::vector<Slot> ring, near;  // partners x in D2(b); in N(b) without b
 };
-struct Panel {  // of a near slot; no matrix if this process does not need it
+struct Panel {  // of a near slot; no matrix if no target of the panel is here
   const Mat* m = nullptr;
   double norm = 0;
 };
@@ -63,6 +63,7 @@ Mat take_sum(int n, std::vector<Mat>& term, Range slots) {
   return sum;
 }
 
+// The pairs of the children of x with the children of y.
 std::array<std::array<int, 2>, 4> child_pairs(int x, int y) {
   return {{{2 * x, 2 * y}, {2 * x, 2 * y + 1}, {2 * x + 1, 2 * y}, {2 * x + 1, 2 * y + 1}}};
 }
@@ -86,13 +87,13 @@ class Elimination {
   std::vector<Mat> send_grams(const Round& r, std::vector<Mat> gram);  // W1
   void extend_and_pivot(const Round& r, std::vector<Mat> gram);        // K1
   BlockMap send_records(const Round& r);                               // W2
-  void form_panels(const Round& r, const BlockMap& records);           // K2
-  void project_near(const Round& r, const Slot& s, const BlockMap& records);
-  void project_fill(const Slot& s, const BlockMap& records);
-  const Mat& record(Kind k, int b, const BlockMap& records) const;
+  void form_panels(const Round& r, const BlockMap& received);          // K2
+  void project_near(const Round& r, const Slot& s, const BlockMap& received);
+  void project_fill(const Slot& s, const BlockMap& received);
+  const Mat& record(Kind k, int b, const BlockMap& received) const;
   BlockMap send_panels(const Round& r);                                // W3
-  void schur_update(const Round& r, const BlockMap& panels);           // K3
-  std::vector<Panel> find_panels(const Round& r, const BlockMap& panels) const;
+  void schur_update(const Round& r, const BlockMap& received);         // K3
+  std::vector<Panel> find_panels(const Round& r, const BlockMap& received) const;
   void update_row(const Round& r, const std::vector<Panel>& panel, UpdateRow& row);
 
   // Level change, root.
@@ -208,9 +209,9 @@ Round Elimination::open_round(const std::vector<int>& colour) {
 // Eliminates the redundant unknowns of all boxes of 1 colour.  The blocks that a wave receives are free after the
 // step that follows it.  (fig:round, tab:messages)
 void Elimination::eliminate(const Round& r) {
-  extend_and_pivot(r, send_grams(r, form_grams(r)));
-  form_panels(r, send_records(r));
-  schur_update(r, send_panels(r));
+  extend_and_pivot(r, send_grams(r, form_grams(r)));  // K0, W1, K1
+  form_panels(r, send_records(r));                    // W2, K2
+  schur_update(r, send_panels(r));                    // W3, K3
 }
 
 // K0 at the owners of the fill blocks: 1 term of a fill Gram for each own ring slot (eq:fillgram), packed if it goes
@@ -285,25 +286,26 @@ BlockMap Elimination::send_records(const Round& r) {
   return received;
 }
 
-const Mat& Elimination::record(Kind k, int b, const BlockMap& records) const {
-  return c_.mine(b) ? part_of(f_.pivot[b], k) : at(records, key(k, b));
+// Part k of the record of box b, own or received.
+const Mat& Elimination::record(Kind k, int b, const BlockMap& received) const {
+  return c_.mine(b) ? part_of(f_.pivot[b], k) : at(received, key(k, b));
 }
 
 // K2 at the owners of the blocks in row b and column b: the panels, and all blocks in skeleton coordinates of b.
-void Elimination::form_panels(const Round& r, const BlockMap& records) {
+void Elimination::form_panels(const Round& r, const BlockMap& received) {
   const Timer timer{c_.st.t_panel};
   const std::int64_t near = std::int64_t(r.near.size());
   pfor(near + std::int64_t(r.ring.size()), [&](std::int64_t i) {
     const Slot& s = i < near ? r.near[i] : r.ring[i - near];
     if (s.own != c_.rank) return;
-    if (i < near) project_near(r, s, records);
-    else project_fill(s, records);
+    if (i < near) project_near(r, s, received);
+    else project_fill(s, received);
   });
 }
 
 // (eq:panels, eq:schur-skeleton)
-void Elimination::project_near(const Round& r, const Slot& s, const BlockMap& records) {
-  const auto rec = [&](Kind k) -> const Mat& { return record(k, s.b, records); };
+void Elimination::project_near(const Round& r, const Slot& s, const BlockMap& received) {
+  const auto rec = [&](Kind k) -> const Mat& { return record(k, s.b, received); };
   Mat& a = at(near_, s.key(Kind::Near));
   Mat p;
   if (s.side == kRow) {  // H = T^r A,  A <- U^* A - G_S H
@@ -321,15 +323,14 @@ void Elimination::project_near(const Round& r, const Slot& s, const BlockMap& re
 }
 
 // F <- U^* F  or  F V.  This drops the redundant part of the fill; the extension bounds its norm.  (eq:dropped)
-void Elimination::project_fill(const Slot& s, const BlockMap& records) {
+void Elimination::project_fill(const Slot& s, const BlockMap& received) {
   Mat& f = at(fill_, s.key(Kind::Fill));
   if (f.empty()) return;
-  const Mat& basis = record(kBasis[s.side], s.b, records);
+  const Mat& basis = record(kBasis[s.side], s.b, received);
   f = s.side == kRow ? mul(basis, f, 'C') : mul(f, basis);
 }
 
-// W3: the panels H(b, x) and G(x, b) go to the owners of all targets in column x and row x.  Only panels travel, no
-// products.
+// W3: the panels H(b, x) and G(x, b) go to the owners of all targets in column x and row x, never a product.
 BlockMap Elimination::send_panels(const Round& r) {
   BlockMap received;
   if (c_.procs == 1) return received;
@@ -344,9 +345,9 @@ BlockMap Elimination::send_panels(const Round& r) {
 }
 
 // K3 at the owners of the targets: A(x, y) -= G(x, b) H(b, y) for near and fill blocks.  (eq:schur)
-void Elimination::schur_update(const Round& r, const BlockMap& panels) {
+void Elimination::schur_update(const Round& r, const BlockMap& received) {
   const Timer timer{c_.st.t_update};
-  const std::vector<Panel> panel = find_panels(r, panels);
+  const std::vector<Panel> panel = find_panels(r, received);
   std::vector<UpdateRow> rows;
   for (const Round::Box& box : r.boxes)
     for (std::size_t g = box.near[kCol].begin; g < box.near[kCol].end; g++)
@@ -360,11 +361,11 @@ void Elimination::schur_update(const Round& r, const BlockMap& panels) {
 }
 
 // The own or received panel of each near slot, with its norm for the screen.
-std::vector<Panel> Elimination::find_panels(const Round& r, const BlockMap& panels) const {
+std::vector<Panel> Elimination::find_panels(const Round& r, const BlockMap& received) const {
   std::vector<Panel> panel(r.near.size());
   pfor(std::int64_t(panel.size()), [&](std::int64_t i) {
     const Slot& s = r.near[i];
-    const BlockMap& from = s.own != c_.rank ? panels : s.side == kRow ? r.h : r.g;
+    const BlockMap& from = s.own != c_.rank ? received : s.side == kRow ? r.h : r.g;
     const auto it = from.find(s.panel_key());
     if (it != from.end()) panel[i] = {&it->second, it->second.norm()};
   });
