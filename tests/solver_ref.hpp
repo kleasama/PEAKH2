@@ -1,31 +1,25 @@
-// Dense references and special matrices for test_h2 and test_rss.
+// Dense references and special matrices for the suites of the solver.
 #pragma once
 #include <cmath>
 #include <functional>
 #include <memory>
 #include <numbers>
-#include <numeric>
 #include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "check.hpp"
+#include "data.hpp"
 #include "solver.hpp"
 
 namespace ref {
-using namespace ph2;
 using check::sci;
 using KernelPtr = std::shared_ptr<const Kernel>;
 
 // Failure message with the case name.
 inline void within(const std::string& name, double v, double limit) {
   if (!(v <= limit)) check::fail(name.c_str(), 0, sci(v) + " > " + sci(limit));
-}
-inline std::vector<int> range(int a, int b) {
-  std::vector<int> v(b - a);
-  std::iota(v.begin(), v.end(), a);
-  return v;
 }
 inline void sum(Mat& m) { MPI_Allreduce(MPI_IN_PLACE, m.data(), int(2 * m.size()), MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD); }
 inline double sum(double v) {
@@ -55,17 +49,6 @@ inline Mat dense_solve(Mat a, Mat b) {
   MPI_Bcast(b.data(), int(2 * b.size()), MPI_DOUBLE, 0, MPI_COMM_WORLD);
   return b;
 }
-inline Mat rhs(int n, int nr) {
-  Mat b(n, nr);
-  for (int j = 0; j < nr; j++)
-    for (int i = 0; i < n; i++) b(i, j) = std::polar(1.0 + 0.1 * j, 0.7 * i * (j + 1));
-  return b;
-}
-inline Mat minus(Mat a, const Mat& b) {
-  for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] -= b.data()[i];
-  return a;
-}
-inline double diff(const Mat& a, const Mat& b) { return minus(a, b).norm() / b.norm(); }
 
 // Base class: the points and the size of another kernel.
 class Derived : public Kernel {
@@ -74,7 +57,6 @@ class Derived : public Kernel {
   int size() const override { return g_->size(); }
   std::vector<double> points() const override { return x_; }
 
- public:
   KernelPtr g_;
   std::vector<double> x_;
 };

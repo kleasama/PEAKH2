@@ -5,38 +5,14 @@
 #include <fstream>
 #include <tuple>
 
-#include "check.hpp"
-#include "solver.hpp"
+#include "solver_ref.hpp"
 
 extern "C" int openblas_get_num_threads() __attribute__((weak));
-using namespace ph2;
-
-namespace {
-Mat rhs(int n, int nr) {
-  Mat b(n, nr);
-  for (int j = 0; j < nr; j++)
-    for (int i = 0; i < n; i++) b(i, j) = std::polar(1.0 + 0.1 * j, 0.7 * i * (j + 1));
-  return b;
-}
-Mat dense_solve(const Kernel& a, const Mat& b) {
-  std::vector<int> all(a.size()), ip;
-  for (int i = 0; i < a.size(); i++) all[i] = i;
-  Mat f(a.size(), a.size()), x = b;
-  a.block(all, all, f);
-  lu(f, ip);
-  lu_solve(f, ip, x);
-  return x;
-}
-double diff(const Mat& a, const Mat& b) {
-  Mat d = a;
-  for (std::int64_t i = 0; i < d.size(); i++) d.data()[i] -= b.data()[i];
-  return d.norm() / b.norm();
-}
-}  // namespace
+using namespace ref;
 
 TEST(error_follows_the_tolerance) {
   const PointKernel a(ellipsoid(1500, {1, 0.6, 0.35}), 5);
-  const Mat b = rhs(a.size(), 2), ref = dense_solve(a, b);
+  const Mat b = rhs(a.size(), 2), ref = dense_solve(dense(a), b);
   for (double eps : {1e-3, 1e-5, 1e-7}) {
     Options o;
     o.eps = eps, o.nleaf = 32;
@@ -44,7 +20,7 @@ TEST(error_follows_the_tolerance) {
     s.build();
     s.factor();
     // 0.4 eps; a fill threshold of 10 eps gives 1.3 to 2.4 eps
-    CHECK_LE(diff(s.gather(s.solve(s.scatter(b))), ref), eps);
+    CHECK_LE(rel_diff(s.gather(s.solve(s.scatter(b))), ref), eps);
   }
 }
 
@@ -109,7 +85,7 @@ TEST(same_bits_as_one_process) {
     omp_set_num_threads(1);
     const Run one = run(MPI_COMM_SELF);
     omp_set_num_threads(threads);
-    CHECK(diff(all.x, one.x) == 0 && diff(all.y, one.y) == 0);
+    CHECK(rel_diff(all.x, one.x) == 0 && rel_diff(all.y, one.y) == 0);
     MPI_Allreduce(MPI_IN_PLACE, &all.factors, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
     CHECK(all.factors == one.factors);  // each factor is on 1 process
   }
