@@ -2034,7 +2034,7 @@ function & routine & use\\
 \section{Limits of the types}
 \label{sec:types}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item DoF numbers are 32-bit: $N<2^{31}$; \code{RwgKernel} numbers 3 edges for each triangle: $N<2^{30}$. Box numbers: fewer than $2^{29}$ nodes, \eqref{eq:key}; \code{Context} throws above this limit.
+\item DoF numbers are 32-bit: $N<2^{31}$; \code{RwgKernel} numbers 3 edges for each triangle: $N<2^{30}$. Box numbers: fewer than $2^{29}$ nodes, \eqref{eq:key}. \code{RwgKernel} and \code{Context} throw above these limits.
 \item 1 message holds at most $2^{31}-1$ complex numbers (32\,GiB). \code{Exchange} throws above this limit. Sums and broadcasts of 1 block have no such limit (Section~\ref{sec:exchange}).
 \item If $P>2^{\ell_\text{cut}}$ (small problems), the last processes own no box.
 \end{itemize}

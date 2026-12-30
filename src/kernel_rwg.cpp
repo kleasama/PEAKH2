@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -47,6 +48,7 @@ Uses triangle_uses(const std::vector<std::array<int, 2>>& half, const std::vecto
 // The half functions + and - of each interior edge.  h = 3 t + a: triangle t, edge opposite its vertex a.
 // The triangle with the lower number has the +.  DoF order: ascending h of the -.
 std::vector<std::array<int, 2>> half_functions(const std::vector<int>& triangles) {
+  if (triangles.size() > INT_MAX) throw std::invalid_argument("RwgKernel: more than 2^31 / 3 triangles");
   const int n = int(triangles.size() / 3) * 3;
   std::vector<std::array<int, 3>> edges(n);  // 2 vertices in ascending order, h
   for (int h = 0; h < n; h++) {
