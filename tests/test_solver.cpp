@@ -282,18 +282,37 @@ TEST(options_and_points_that_differ_between_processes) {
     return false;
   };
   const PointCloud c = ellipsoid(500, {1, 0.6, 0.35});
-  Options o, eps, eta, nleaf;
-  if (other) eps.eps = 1e-3, eta.eta = 1.9, nleaf.nleaf = 30;
+  Options o;
   CHECK(!rejected(c, o));
-  CHECK(rejected(c, eps) == several);
-  CHECK(rejected(c, eta) == several);
-  CHECK(rejected(c, nleaf) == several);
+  // Each option alone: a new option does not compile without a name here.  The values give the same tree and lists,
+  // so only the hash of the option differs.
+  auto& [eps, eta, nleaf, id_factor, sample, near, gap, equilibrate, guard, screen, root_tile, keep_h2, trace] = o;
+  const auto found = [&](auto& option, auto value) {
+    const auto old = option;
+    if (other) option = value;
+    const bool r = rejected(c, o);
+    option = old;
+    return r == several;
+  };
+  CHECK(found(eps, 1e-3));
+  CHECK(found(eta, std::nextafter(eta, 3)));
+  CHECK(found(nleaf, nleaf - 1));
+  CHECK(found(id_factor, 10));
+  CHECK(found(sample, 0.5));
+  CHECK(found(near, 8));
+  CHECK(found(gap, 100));
+  CHECK(found(equilibrate, false));
+  CHECK(found(guard, 1e-3));
+  CHECK(found(screen, 0));
+  CHECK(found(root_tile, 64));
+  CHECK(found(keep_h2, true));
+  CHECK(found(trace, true));
   PointCloud exchanged = c, rounded = c;
   if (other) std::swap_ranges(&exchanged.x[0], &exchanged.x[3], &exchanged.x[3]);
   if (other) for (double& v : rounded.x) v = std::nextafter(v, 2);
   CHECK(rejected(exchanged, o) == several);
   CHECK(rejected(ellipsoid(500 - other, {1, 0.6, 0.35}), o) == several);
-  CHECK(!rejected(rounded, o));  // other last bits
+  CHECK(!rejected(rounded, o));  // the coordinates are not compared
   // 200 points on a line, a gap after `cut` points: always the same order.
   const auto line = [](int cut, double gap) {
     PointCloud p;
