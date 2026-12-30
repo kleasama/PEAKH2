@@ -75,7 +75,8 @@ bench: build | reports
 	  OMP_NUM_THREADS=$${r#*x} $(MPIRUN) -n $${r%x*} $(B)/ph2_run $(PROBLEM); \
 	done; done | $(ADD_COMMIT) > reports/bench.jsonl
 	$(PY) scripts/show.py commit,N,P,t,t_build,t_factor,t_solve,residual,MB_peak_max,MB_msg_factor < reports/bench.jsonl
-	OMP_NUM_THREADS=1 $(MPIRUN) -n 1 $(B)/ph2_replay $(PROBLEM) | $(ADD_COMMIT) | tee reports/replay.json
+	OMP_NUM_THREADS=1 $(MPIRUN) -n 1 $(B)/ph2_replay $(PROBLEM) | $(ADD_COMMIT) > reports/replay.jsonl
+	$(PY) scripts/show.py model,P,t,t_build,t_factor,t_solve,speedup_build,speedup_factor,speedup_solve < reports/replay.jsonl
 
 docs:
 	cd docs && latexmk -pdf -halt-on-error -interaction=nonstopmode -outdir=build peakh2.tex

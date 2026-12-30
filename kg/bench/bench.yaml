@@ -36,7 +36,7 @@
   uses: [par.model, bench.args, bench.cases]
   tests: [test.bench]
 - id: bench.show
-  is: "table of keys from the lines of ph2_run: 1 row for the repetitions of a run, least and largest value"
+  is: "table of keys from the JSON lines: 1 row for the repetitions of a run, least and largest value"
   src: [scripts/show.py]
   uses: [bench.run]
 - id: bench.blocks

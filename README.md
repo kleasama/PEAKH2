@@ -59,7 +59,7 @@ The other options set `ph2::Options` (handbook, section "Options"): `eps`, `eta`
 
 `python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table from these lines: 1 row for the
 repetitions of a run, with the least and the largest value.
-`make bench` runs P = 1, 2, 4 and the replay model (`ph2_replay`).
+`make bench` runs the pairs P x t of `RUNS`, `REPEAT` times, and the replay model (`ph2_replay`).
 
 `ph2_replay` takes `case`, `n`, `k` and the solver options, runs with 1 process and 1 thread and prints model times and
 speedups for the pairs P x t (P = 1, 2, 4, ..., `pmax`; t = 1, 2, 4, ..., `threads`):
