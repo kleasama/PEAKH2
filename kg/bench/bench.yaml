@@ -44,6 +44,12 @@
   src: [bench/blocks.cpp]
   doc: [fig:blocks]
   uses: [h2.build, tree.lists, bench.cases]
+- id: bench.scatter
+  is: "example ph2_scatter: OFF mesh to radar cross section"
+  src: [examples/scatter.cpp, examples/sphere.off]
+  doc: [sec:use]
+  uses: [solver.facade, kernel.rwg, int.far_field, bench.args]
+  tests: [test.bench]
 - id: test.bench
-  is: "ctest entries of the programs: wrong values, each option, equal x_hash, small errors, faults"
+  is: "ctest entries of the programs: wrong values, equal x_hash, Mie error, back scatter, faults"
   src: [tests/CMakeLists.txt#ph2_bench_test, bench/check.sh]
