@@ -75,7 +75,9 @@ function(ph2_bench_error name text)  # the program must end with an error
 endfunction()
 if(PEAKH2_BENCH)
   ph2_bench_test(ph2_replay.no_far_field "\"P\":2" $<TARGET_FILE:ph2_replay> n 60)
-  ph2_bench_test(ph2_replay.case "\"N\":578.*\"P\":2.*\"MB_factor\":[1-9]" $<TARGET_FILE:ph2_replay> case plates n 600)
+  # Key root: 63; 36 for the default k 1.
+  ph2_bench_test(ph2_replay.case "\"N\":578.*\"eps\":0.001,.*\"root\":6[0-9],.*\"P\":2.*\"MB_factor\":[1-9]"
+                 $<TARGET_FILE:ph2_replay> case plates n 600 k 15 eps 1e-3)
   ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9]" $<TARGET_FILE:ph2_run> n 600 dense 1)
   ph2_bench_error(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
   ph2_bench_error(ph2_run.not_a_number "alpha 0,5: not a number" $<TARGET_FILE:ph2_run> alpha 0,5)
@@ -88,7 +90,9 @@ if(PEAKH2_BENCH)
   endforeach()
 endif()
 if(PEAKH2_BENCH AND PEAKH2_PEAKMOM)
-  ph2_bench_test(ph2_run.mie "\"mie\":[34]\\.[0-9]*e-02" $<TARGET_FILE:ph2_run> case rwg n 4 k 2)
+  # Key mie: 3.69e-02 for the default alpha 0.5, 3.15e-02 for alpha 1.
+  ph2_bench_test(ph2_run.mie "\"mie\":3\\.[67][0-9]*e-02" $<TARGET_FILE:ph2_run> case rwg n 4 k 2)
+  ph2_bench_test(ph2_run.alpha "\"mie\":3\\.[12][0-9]*e-02" $<TARGET_FILE:ph2_run> case rwg n 4 k 2 alpha 1)
   ph2_bench_test(ph2_run.negative_k "\"mie\":-1" $<TARGET_FILE:ph2_run> case rwg n 2 k -1)  # no Mie series
   # Unit sphere, 180 triangles.  Back scatter of the Mie series: 10.58 dBsm for k 1, 2.14 dBsm for k 3.
   set(sphere ${PROJECT_SOURCE_DIR}/examples/sphere.off)

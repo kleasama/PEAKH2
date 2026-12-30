@@ -10,7 +10,7 @@ wrong_values)  # an error, not a run with another value; without mpirun, which n
     "$program" n 60 $a > /dev/null 2>&1 && fault "accepted: $a"
   done
   "$program" n 60 k 1e1 dense 1 equilibrate 0 > /dev/null || fault "correct values are not accepted" ;;
-every_option)  # changes the bits of x
+every_option)  # changes the bits of x; alpha: ctest entry ph2_run.alpha
   hash() { "$program" case plates n 600 k 5 "$@" | sed -n 's/.*"x_hash":"\([0-9a-f]*\)".*/\1/p'; }
   default=$(hash)
   [ ${#default} = 16 ] || fault "no hash"
