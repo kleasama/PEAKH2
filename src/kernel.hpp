@@ -52,7 +52,8 @@ Mesh plate(int nx, int ny, double lx, double ly);                // z = 0, norma
 #ifdef PEAKH2_WITH_PEAKMOM
 // PEC surface integral equation on RWG functions, entries from PEAKMOM.  zeta: wave impedance.
 // alpha 1: EFIE / zeta; 0: MFIE; between: CFIE / zeta = alpha EFIE / zeta + (1 - alpha) MFIE.  (eq:system, eq:entry)
-// order 0: PEAKMOM default orders, for real k > 0 with far pairs in blocks (alg:farpairs); else that order, PEAKMOM only.
+// order 0: PEAKMOM default orders, for real k > 0 with far pairs in blocks (alg:farpairs).
+// Another order: PEAKMOM only, with this order.
 // final: with_memory() cannot see another block().
 class RwgKernel final : public Kernel {
  public:
@@ -67,12 +68,9 @@ class RwgKernel final : public Kernel {
   cplx far_moment(const Mat& x, const std::array<double, 3>& pol, const std::array<double, 3>& dir) const;
 
  private:
-  struct Half {
-    int tri, loc;
-    double sign;
-  };
   using Pair = std::array<cplx, 9>;  // [a + 3 b]: local functions a, b of a test and a source triangle
   struct Memory;
+  std::array<double, 9> corners(int t) const;  // 3 x 3 vertices
   bool common_vertex(int t, int s) const;
   Pair pair(int t, int s) const;
   void fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const;
@@ -81,8 +79,7 @@ class RwgKernel final : public Kernel {
   cplx k_;
   double alpha_;
   int order_;
-  std::vector<Half> half_;          // 2 per DoF
-  std::vector<double> tv_;          // 9 per triangle
+  std::vector<int> half_;  // 2 per DoF, + then -: 3 x triangle + local index of the vertex opposite the edge
 };
 #endif
 

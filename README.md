@@ -79,7 +79,7 @@ OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoi
 
 | case | setting |
 |---|---|
-| several nodes | 1 process for each CPU socket or node, threads on its cores: each process keeps 150 bytes x N of geometry and tree |
+| several nodes | 1 process for each CPU socket or node, threads on its cores: each process keeps 80 bytes x N of geometry and tree |
 | more processes x threads than cores (tests only) | `--oversubscribe` and `OMP_WAIT_POLICY=passive`; without the second one, waiting threads block the working threads |
 
 ## C++ use
