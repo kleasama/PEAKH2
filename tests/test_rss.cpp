@@ -1,34 +1,16 @@
-// RS-S LU and the solver facade: error against dense LU and against the Mie series.
+// RS-S LU: error against dense LU and against the Mie series.
 #include <omp.h>
 
 #include <algorithm>
 #include <array>
 #include <numbers>
 #include <set>
-#include <type_traits>
 
 #include "solver_ref.hpp"
 
 using namespace ref;
 
 namespace {
-struct Result {
-  Mat x;  // DoF order
-  Stats st;
-  std::vector<int> ru, rv, kept;
-  Tree tree;
-  Lists lists;
-};
-Result run(const Kernel& a, const Options& o, const Mat& b) {
-  Solver s(a, o);
-  s.build();
-  Result r{{}, {}, s.h2().ru, s.h2().rv, {}, s.context().tree, s.context().lists};
-  s.factor();
-  r.x = s.gather(s.solve(s.scatter(b)));
-  r.st = s.context().st;
-  r.kept = s.rss().kept();
-  return r;
-}
 Mat reference(const Kernel& a) { return dense_solve(dense(a), rhs(a.size(), 2)); }
 // Solution error against dense LU <= factor * eps.  ref: reference(a), for more than 1 run with the same matrix.
 Result check_solve(const std::string& name, const Kernel& a, const Options& o, double factor, const Mat& ref = {}) {
@@ -36,9 +18,6 @@ Result check_solve(const std::string& name, const Kernel& a, const Options& o, d
   within(name, rel_diff(r.x, ref.empty() ? reference(a) : ref), factor * o.eps);
   return r;
 }
-// Small case with 2 levels (16 leaves) for the tests of the structure.
-constexpr int n2 = 600;
-Options levels2(double eps) { return options(eps, 40); }
 // The H2 matrix as a dense matrix in DoF order.
 Mat h2_dense(Solver& s) { return s.gather(s.apply(s.scatter(Mat::identity(int(s.context().tree.n))))); }
 }  // namespace
@@ -320,30 +299,6 @@ TEST(trace_lists_each_update_once) {
   }
 }
 
-TEST(keep_h2_allows_products_and_a_second_lu) {
-  const auto a = body(n2);
-  Options o = levels2(1e-4);
-  const Mat b = rhs(n2, 1);
-  Mat x[2];
-  for (bool keep : {false, true}) {
-    o.keep_h2 = keep;
-    Solver s(*a, o);
-    s.build();
-    const Mat bl = s.scatter(b), y = s.apply(bl);
-    s.factor();
-    x[keep] = s.solve(bl);
-    if (keep) {
-      CHECK(rel_diff(s.gather(s.apply(bl)), s.gather(y)) == 0);
-      s.factor();
-      CHECK(rel_diff(s.gather(s.solve(bl)), s.gather(x[1])) == 0);
-    } else {
-      CHECK_THROWS(s.apply(bl), std::logic_error);
-      CHECK_THROWS(s.factor(), std::logic_error);
-    }
-  }
-  CHECK(x[0].rows() == x[1].rows() && (x[0].empty() || rel_diff(x[0], x[1]) == 0));
-}
-
 // Plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
 TEST(memory_of_the_factorisation) {
   const auto a = plates(1152);
@@ -400,25 +355,6 @@ TEST(statistics_do_not_depend_on_the_process_number) {
     CHECK(t > 0);
 }
 
-TEST(second_build_gives_the_same_bits) {
-  const auto a = body(n2);
-  const Mat b = rhs(n2, 1);
-  Solver s(*a, levels2(1e-4));
-  Mat x[2];
-  std::int64_t count[2];
-  int i = 0;
-  for (Mat& y : x) {
-    s.build();
-    CHECK_THROWS(s.solve(s.scatter(b)), std::logic_error);  // no old LU after build()
-    s.factor();
-    const Stats& q = s.context().st;
-    count[i++] = q.entries + q.updates + q.c_build.bytes + q.c_factor.bytes;  // totals since build()
-    y = s.gather(s.solve(s.scatter(b)));
-  }
-  CHECK(rel_diff(x[0], x[1]) == 0);
-  CHECK(count[0] > 0 && count[0] == count[1]);
-}
-
 TEST(same_bits_for_any_thread_count) {
   if (check::procs() > 1) return;
   const int before = omp_get_max_threads();
@@ -439,193 +375,6 @@ TEST(same_bits_for_any_thread_count) {
     CHECK(rel_diff(x[1], x[0]) == 0 && rel_diff(y[1], y[0]) == 0);
   }
   omp_set_num_threads(before);
-}
-
-// The solver sends in its own communicator: an open message with its tag stays with the user.
-TEST(open_message_of_the_user) {
-  const int me = check::rank(), p = check::procs();
-  const auto a = body(n2);
-  const Mat b = rhs(n2, 1);
-  MPI_Comm c;
-  MPI_Comm_dup(MPI_COMM_WORLD, &c);
-  const Mat ref = run(*a, levels2(1e-4), b).x;
-  cplx out[3] = {1.0, 2.0, double(me)}, in[3];
-  std::vector<MPI_Request> req(p);
-  for (int q = 0; q < p; q++) MPI_Isend(out, 3, MPI_C_DOUBLE_COMPLEX, q, 71, c, &req[q]);
-  Solver s(*a, levels2(1e-4), c);
-  s.build();
-  s.factor();
-  CHECK(rel_diff(s.gather(s.solve(s.scatter(b))), ref) == 0);
-  for (int q = 0; q < p; q++) {
-    MPI_Recv(in, 3, MPI_C_DOUBLE_COMPLEX, q, 71, c, MPI_STATUS_IGNORE);
-    CHECK(in[0] == 1.0 && in[1] == 2.0 && in[2] == double(q));
-  }
-  MPI_Waitall(p, req.data(), MPI_STATUSES_IGNORE);
-  MPI_Comm_free(&c);
-}
-
-TEST(user_frees_its_communicator) {
-  const auto a = body(n2);
-  const Mat b = rhs(n2, 1);
-  MPI_Comm c;
-  MPI_Comm_dup(MPI_COMM_WORLD, &c);
-  Solver s(*a, levels2(1e-4), c);
-  MPI_Comm_free(&c);
-  s.build();
-  s.factor();
-  CHECK(rel_diff(s.gather(s.solve(s.scatter(b))), run(*a, levels2(1e-4), b).x) == 0);
-}
-
-// A copy or a move breaks the references to the context.  A temporary kernel dies before the solver.
-TEST(solver_has_1_place) {
-  CHECK(!std::is_copy_constructible_v<Solver> && !std::is_move_constructible_v<Solver>);
-  CHECK(!std::is_copy_constructible_v<Context> && !std::is_move_constructible_v<Context>);
-  CHECK(!(std::is_constructible_v<Solver, PointKernel, Options>));
-  CHECK((std::is_constructible_v<Solver, const PointKernel&, Options>));
-}
-
-TEST(right_hand_sides_are_independent) {
-  const auto a = body(n2);
-  Solver s(*a, levels2(1e-4));
-  s.build();
-  s.factor();
-  const Mat b = rhs(n2, 5), x = s.gather(s.solve(s.scatter(b)));
-  CHECK(x.cols() == 5);
-  for (int j = 0; j < 5; j++)
-    CHECK_LE(rel_diff(s.gather(s.solve(s.scatter(b.block(0, j, n2, 1)))), x.block(0, j, n2, 1)), 1e-12);
-  CHECK(s.gather(s.solve(s.scatter(Mat(n2, 2)))).norm() == 0);
-}
-
-TEST(sampled_residual_is_the_residual) {
-  const auto a = body(n2);
-  Solver s(*a, levels2(1e-3));
-  s.build();
-  s.factor();
-  const Mat b = rhs(n2, 2), bl = s.scatter(b), xl = s.solve(bl);
-  const double r = rel_diff(mul(dense(*a), s.gather(xl)), b);
-  CHECK_LE(std::abs(s.sampled_residual(xl, bl, n2) / r - 1), 1e-9);
-  CHECK_LE(std::abs(s.sampled_residual(xl, bl, 5000) / r - 1), 1e-9);  // more than N: all rows
-  CHECK_LE(std::abs(std::log2(s.sampled_residual(xl, bl, n2 / 4) / r)), 1);
-  CHECK_LE(std::abs(s.sampled_residual(Mat(xl.rows(), 2), bl, 100) - 1), 1e-14);
-}
-
-TEST(errors) {
-  const auto a = body(100);
-  Solver s(*a, options(1e-4, 100), MPI_COMM_SELF);
-  CHECK_THROWS(s.factor(), std::logic_error);  // before build
-  s.build();
-  CHECK_THROWS(s.solve(rhs(100, 1)), std::logic_error);  // before factor
-  // The LU reports a lost near block and a singular matrix on each process.
-  Context c(*a, options(1e-4, 100), MPI_COMM_SELF);
-  H2 h = build_h2(c);
-  build_near(c, h);
-  h.near.clear();
-  CHECK_THROWS(Rss(c, h), std::logic_error);
-  const Short zero(a, -1);
-  Solver z(zero, options(1e-4, 100));
-  z.build();
-  CHECK_THROWS(z.factor(), CollectiveError);
-}
-
-// Wrong input on 1 process is an exception on all.
-TEST(wrong_input_on_1_process) {
-  const auto a = body(n2);
-  Options o = levels2(1e-4);
-  o.keep_h2 = true;
-  Solver s(*a, o);
-  s.build();
-  s.factor();
-  const auto [lo, hi] = s.context().local_range();
-  const bool bad = check::rank() == check::procs() - 1;
-  const Mat b(hi - lo, 2), more(hi - lo + bad, 2), less(hi - lo - bad, 2), none(bad ? 0 : hi - lo, 2);
-  const Mat cols(hi - lo, 2 + bad), full(n2 - bad, 1);
-  const auto all = [&](const char* name, const std::function<void()>& f) {
-    bool local = false, other = false;
-    try {
-      f();
-    } catch (const std::invalid_argument&) {
-      local = true;
-    } catch (const CollectiveError&) {
-      other = true;
-    }
-    if (!local && !other) check::fail(name, 0, "no error");
-    if (bad && !local) check::fail(name, 0, "the process with the fault does not see it");
-  };
-  for (const Mat* w : {&more, &less, &none, &cols}) {
-    if (w == &cols && check::procs() == 1) continue;  // 3 columns are correct on 1 process
-    all("solve", [&] { s.solve(*w); });
-    all("apply", [&] { s.apply(*w); });
-    all("gather", [&] { s.gather(*w); });
-    all("residual x", [&] { s.sampled_residual(*w, b, 10); });
-    all("residual b", [&] { s.sampled_residual(b, *w, 10); });
-  }
-  all("scatter", [&] { s.scatter(full); });
-  all("residual columns", [&] { s.sampled_residual(b, Mat(hi - lo, 1), 10); });
-  all("residual count", [&] { s.sampled_residual(b, b, 0); });
-  Options wrong = o;
-  if (bad) wrong.eps = -1;
-  all("options", [&] { Solver z(*a, wrong); });
-  struct Points : Derived {
-    std::vector<double> p;
-    Points(KernelPtr g) : Derived(std::move(g)), p(x_) {}
-    std::vector<double> points() const override { return p; }
-    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override { g_->block(r, c, m); }
-  } k(a);
-  if (bad) k.p[7] = std::nan("");
-  all("point", [&] { Solver z(k, o); });
-  k.p = k.x_;
-  if (bad) k.p.resize(3 * n2 + 3);
-  all("number of points", [&] { Solver z(k, o); });
-  CHECK_LE(rel_diff(s.gather(s.apply(s.scatter(rhs(n2, 1)))), mul(dense(*a), rhs(n2, 1))), 1e-3);  // still usable
-}
-
-// The blocks of the first build() are gone when the second one fails.
-TEST(build_that_fails_after_a_good_one) {
-  struct Late : Derived {
-    using Derived::Derived;
-    bool bad = false;
-    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
-      if (bad) throw 5;  // not a std::exception
-      g_->block(r, c, m);
-    }
-  } a(body(n2));
-  Solver s(a, levels2(1e-4), MPI_COMM_SELF);
-  s.build();
-  a.bad = true;
-  CHECK_THROWS(s.build(), int);
-  CHECK_THROWS(s.factor(), std::logic_error);
-  CHECK_THROWS(s.apply(rhs(n2, 1)), std::logic_error);
-  a.bad = false;
-  s.build();
-  s.factor();
-  CHECK_LE(s.sampled_residual(s.solve(rhs(n2, 1)), rhs(n2, 1), n2), 2e-4);
-}
-
-// An entry that is not finite is an error, not a wrong solution.
-TEST(entries_that_are_not_finite) {
-  const auto g = body(n2);
-  const Options o = levels2(1e-4);
-  const Tree t = build_tree(g->points(), {o.nleaf, 0});
-  const Lists l = build_lists(t, o.eta);
-  const int x = t.first(t.depth), y = l.near[x][0] == x ? l.near[x][1] : l.near[x][0];
-  const int i = t.perm[t.beg[x]], j = t.perm[t.beg[y]];
-  const auto fails = [&](const std::string& name, const Kernel& a) {
-    bool thrown = false;
-    try {
-      Solver s(a, o, MPI_COMM_SELF);
-      s.build();
-      s.factor();
-    } catch (const std::runtime_error&) {
-      thrown = true;
-    }
-    if (!thrown) check::fail(name.c_str(), 0, "no error");
-  };
-  fails("NaN on the diagonal", Spoiled(g, i, i, std::nan("")));
-  fails("infinite diagonal", Spoiled(g, i, i, HUGE_VAL));
-  fails("NaN in a near block", Spoiled(g, i, j, std::nan("")));
-  PointCloud c = ellipsoid(n2, {1, 0.6, 0.35});
-  std::copy_n(&c.x[0], 3, &c.x[3]);
-  fails("2 equal points", PointKernel(c, 5));  // 1 / 0
 }
 
 // Not with the address sanitizer, which needs minutes for these meshes: there the Mie case has the RWG kernel.
