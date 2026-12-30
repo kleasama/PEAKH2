@@ -42,11 +42,15 @@ Mat solve(MPI_Comm c, const Mat& a, const Mat& b, int tile) {
       }
   CommStats st;
   f.factor(st);
-  Mat x = b;
-  f.solve(x, st);
+  // Each panel leaves its home 1 time.
   int procs;
   MPI_Comm_size(c, &procs);
-  CHECK((st.bytes == 0) == (procs == 1) || f.tiles() < procs);
+  std::int64_t sent[2] = {st.bytes, st.messages}, panels = 0;
+  MPI_Allreduce(MPI_IN_PLACE, sent, 2, MPI_INT64_T, MPI_SUM, c);
+  for (int k = 0; k < f.tiles() && procs > 1; k++) panels += 16LL * f.width(k) * (n - f.begin(k));
+  CHECK(sent[0] == panels && sent[1] == (procs > 1 ? f.tiles() : 0));
+  Mat x = b;
+  f.solve(x, st);
   return x;
 }
 }  // namespace
