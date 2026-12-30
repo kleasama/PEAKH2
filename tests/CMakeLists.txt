@@ -60,7 +60,7 @@ foreach(f ${files})
   endif()
 endforeach()
 
-# Benchmark programs: no far field, a small error, a wrong option, a fault on 1 of 2 processes.
+# Benchmark programs: a text in the output, or a check with several runs.
 # With a PASS expression ctest ignores the exit code: the shell prints it, and FAIL finds a fault after the output.
 function(ph2_bench_test name result)
   add_test(NAME ${name} COMMAND sh -c "\"$@\"; echo exit code $?" sh
@@ -69,11 +69,20 @@ function(ph2_bench_test name result)
     FAIL_REGULAR_EXPRESSION "exit code [^0]"
     ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1")
 endfunction()
+function(ph2_bench_error name text)  # the program must end with an error
+  ph2_bench_test(${name} "${text}" ${ARGN})
+  set_tests_properties(${name} PROPERTIES FAIL_REGULAR_EXPRESSION "exit code 0")
+endfunction()
 if(PEAKH2_BENCH)
   ph2_bench_test(ph2_replay.no_far_field "\"P\":2" $<TARGET_FILE:ph2_replay> n 60)
   ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9]" $<TARGET_FILE:ph2_run> n 600 dense 1)
-  ph2_bench_test(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
-  ph2_bench_test(ph2_run.fault "error on another process" $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
-  # These must end with an error.
-  set_tests_properties(ph2_run.wrong_option ph2_run.fault PROPERTIES FAIL_REGULAR_EXPRESSION "exit code 0")
+  ph2_bench_error(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
+  ph2_bench_error(ph2_run.not_a_number "alpha 0,5: not a number" $<TARGET_FILE:ph2_run> alpha 0,5)
+  ph2_bench_error(ph2_run.fault "error on another process" $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
+  foreach(c wrong_values)
+    add_test(NAME ph2_run.${c} COMMAND sh ${PROJECT_SOURCE_DIR}/bench/check.sh ${c} $<TARGET_FILE:ph2_run>
+             ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG})
+    set_tests_properties(ph2_run.${c} PROPERTIES PROCESSORS 4 TIMEOUT 60 ENVIRONMENT
+      "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1;OMPI_MCA_rmaps_base_oversubscribe=1;OMPI_MCA_hwloc_base_binding_policy=none")
+  endforeach()
 endif()

@@ -36,6 +36,19 @@ mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4     # 2 s
 mpirun -n 4 build/release/ph2_run case rwg n 5 k 3 alpha 0.5 dense 1     # CFIE sphere, N = 750, error against dense LU: 3 s
 ```
 
+`build/release/ph2_run help` prints all options with their defaults.
+
+| option | default | meaning |
+|---|---|---|
+| `case` | ellipsoid | point kernels: `ellipsoid`, `sphere`, `plates` (second kind), `first` (first kind); RWG: `rwg` (sphere), `rwg_plate` (EFIE) |
+| `n` | 8000 | points; `rwg`: edge divisions (30 n^2 unknowns); `rwg_plate`: n x n cells |
+| `k` | 1 | wave number (1/m); the bodies have a length of 2 m, the plates a side of 1 m |
+| `alpha` | 0.5 | `rwg`: 1 EFIE, 0 MFIE, between: CFIE |
+| `nrhs` | 1 | right-hand sides |
+| `dense` | 0 | 1: also the error against dense LU |
+
+The options of the solver (`eps`, `eta`, ...) are those of `ph2::Options` (handbook, section "Options").
+
 Output: 1 JSON line for each run.
 
 | key | meaning |
@@ -56,28 +69,6 @@ Output: 1 JSON line for each run.
 
 `python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table from these lines.
 `make bench` runs P = 1, 2, 4 and the replay model (`ph2_replay`).
-
-## Options of `ph2_run` (name value pairs)
-
-| name | default | meaning |
-|---|---|---|
-| `case` | ellipsoid | `ellipsoid`, `sphere`, `plates`: second-kind point kernel; `first`: first kind; `rwg`: sphere; `rwg_plate` |
-| `n` | 8000 | points; `rwg`: edge divisions (30 n^2 unknowns); `rwg_plate`: n x n cells |
-| `k` | 1 | wave number (1/m); sphere, ellipsoid: largest semi-axis 1 m, length 2 m; plates: side 1 m |
-| `eps` | 1e-4 | target tolerance |
-| `eta` | 2 | admissibility: far if max diameter <= eta x distance |
-| `nleaf` | 50 | maximum leaf size |
-| `alpha` | 0.5 | `rwg`: 1 EFIE, 0 MFIE, between: CFIE |
-| `nrhs` | 1 | right-hand sides |
-| `dense` | 0 | 1: error against dense LU |
-| `gap` | 0 | > 0: cut the tree at coordinate gaps (multi-sheet bodies) |
-| `sample` | 1 | scale of the first far-field sample; larger for a sparse far field |
-| `check` | 16 | near and random far columns (each) that test the ID; a box that fails keeps its columns and gets 1.5 x the sample; 0: no test |
-| `equilibrate` | 1 | scale A to D A D, D from the near field, for meshes with small and large elements; 0: off |
-| `id` | 20 | ID tolerance = eps / id |
-| `guard` | 2e-5 | smallest pivot ratio (at least 1e-12); weaker directions go to the skeleton |
-| `screen` | 200 | skip updates below eps x scale / screen; 0: never |
-| `root` | 96 | column tile of the root LU |
 
 ## Processes and threads
 

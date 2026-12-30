@@ -8,15 +8,25 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <map>
 #include <string>
 
+#include "args.hpp"
 #include "solver.hpp"
 
 using namespace ph2;
 
 namespace {
+const std::vector<args::Option> kOptions = {
+    {"n", "64000", "unknowns"},
+    {"k", "1", "wave number (1/m)"},
+    {"pmax", "256", "largest number of processes; the model takes 1, 2, 4, ..."},
+    {"threads", "1", "threads of 1 process"},
+    {"alpha", "2e-6", "time of a message without data (s)"},
+    {"beta", "1e-10", "time of 1 byte (s)"},
+    {"entry", "0", "> 0: time of 1 matrix entry (s); 0: the measured time"},
+};
+
 // Phases with their unit of work.
 enum Phase {
   kSample,   // build: entries of the samples
@@ -86,7 +96,8 @@ struct Clock {
 double root_time(double n, int p, const Machine& m, double nb) {
   if (n == 0) return 0;
   const double lg = std::ceil(std::log2(double(p))), r = m.root * m.threads;
-  return 8.0 / 3 * n * n * n / (r * p) + (p > 1 ? 4 * n * n * nb / r : 0) + n / nb * lg * m.alpha + 8 * n * n * lg * m.beta;
+  return 8.0 / 3 * n * n * n / (r * p) + (p > 1 ? 4 * n * n * nb / r : 0) + n / nb * lg * m.alpha +
+         8 * n * n * lg * m.beta;
 }
 
 struct Result {
@@ -187,7 +198,8 @@ Result replay(const Context& c, const Rss& f, int p, const Machine& m) {
     w.run();
     fill.swap(up);
   }
-  return {*std::max_element(w.t.begin(), w.t.end()) + root_time(c.st.root_size, p, m, 96), w.bytes, w.count, w.total};
+  const double root = root_time(c.st.root_size, p, m, c.opt.root_tile);
+  return {*std::max_element(w.t.begin(), w.t.end()) + root, w.bytes, w.count, w.total};
 }
 
 // Build: per level samples (tiles go round the group) and ID at home; couplings, recompression, near blocks.
@@ -248,27 +260,23 @@ Result replay_build(const Context& c, const H2& h, int p, const Machine& m, doub
   w.run();
   return {*std::max_element(w.t.begin(), w.t.end()), w.bytes, w.count, w.total};
 }
-}  // namespace
 
-int main(int argc, char** argv) {
-  int lvl;
-  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &lvl);
-  std::map<std::string, double> a = {{"n", 64000}, {"k", 1}, {"eps", 1e-4}, {"eta", 2}, {"nleaf", 50}, {"threads", 1},
-                                     {"alpha", 2e-6}, {"beta", 1e-10}, {"pmax", 256},
-                                     {"entry", 0}};  // entry > 0: s per matrix entry, for example 1e-6 for RWG
-  for (int i = 1; i < argc; i += 2) {
-    if (i + 1 == argc || !a.count(argv[i])) {
-      std::fprintf(stderr, "ph2_replay: unknown option or no value: %s\n", argv[i]);
-      MPI_Finalize();
-      return 2;
-    }
-    a[argv[i]] = std::atof(argv[i + 1]);
+int run(int argc, char** argv) {
+  if (argc > 1 && std::string(argv[1]) == "help") {
+    std::printf("ph2_replay: build and factor on 1 process, then model times for more processes\n");
+    args::print_options(kOptions);
+    return 0;
   }
-  PointKernel ker(ellipsoid(int(a["n"]), {1, 0.6, 0.35}), a["k"]);
-  Options o;
-  o.eps = a["eps"], o.eta = a["eta"], o.nleaf = int(a["nleaf"]), o.trace = true;
+  const args::Values v = args::parse(argc, argv, kOptions);
+  const auto real = [&](const char* name) { return args::number(name, v.at(name), 0.0); };
+  const auto count = [&](const char* name) { return args::number<int>(name, v.at(name), 1); };
+  const double k = real("k"), entry = real("entry"), alpha = real("alpha"), beta = real("beta");
+  const int pmax = count("pmax"), threads = count("threads");
+  const PointKernel kernel(ellipsoid(count("n"), {1, 0.6, 0.35}), k);
+  Options o = args::solver_options(v);
+  o.trace = true;
   omp_set_num_threads(1);  // the rates are for 1 thread
-  Solver s(ker, o, MPI_COMM_SELF);  // the model needs the full trace on 1 process
+  Solver s(kernel, o, MPI_COMM_SELF);  // the model needs the full trace on 1 process
   const double t0 = MPI_Wtime();
   s.build();
   const double tb = MPI_Wtime() - t0;
@@ -284,22 +292,38 @@ int main(int argc, char** argv) {
   m.rate[kId] = rate(build[kId] * f, q.t_id);
   m.rate[kBlock] = rate(build[kBlock], q.t_coup + q.t_near);
   m.rate[kRecomp] = rate(build[kRecomp], q.t_recomp);
-  if (a["entry"] > 0) m.rate[kSample] = m.rate[kBlock] = 1 / a["entry"];
+  if (entry > 0) m.rate[kSample] = m.rate[kBlock] = 1 / entry;
   m.rate[kProduct] = rate(lu[kProduct], q.t_gram + q.t_panel + q.t_update);
   m.rate[kPivot] = rate(lu[kPivot], q.t_pivot);
   m.rate[kLevel] = rate(lu[kLevel], q.t_level);
   m.root = 8.0 / 3 * std::pow(double(q.root_size), 3) / q.t_root;
-  std::printf("{\"N\":%d,\"k\":%g,\"eps\":%g,\"t_build\":%.3f,\"t_factor\":%.3f,\"f_sample\":%.2f,\"gflops\":%.2f,\"c1\":%.0f,\"root\":%d,\"MB_factor\":%.0f,\"rows\":[", ker.size(),
-              a["k"], o.eps, tb, q.t_factor, f, m.rate[kProduct] / 1e9, m.rate[kProduct] / m.rate[kPivot], q.root_size, q.b_factor / 1e6);
-  m.alpha = a["alpha"], m.beta = a["beta"], m.threads = int(a["threads"]);
+  std::printf("{\"N\":%d,\"k\":%g,\"eps\":%g,\"t_build\":%.3f,\"t_factor\":%.3f,", kernel.size(), k, o.eps, tb,
+              q.t_factor);
+  std::printf("\"f_sample\":%.2f,\"gflops\":%.2f,\"c1\":%.0f,\"root\":%d,\"MB_factor\":%.0f,\"rows\":[", f,
+              m.rate[kProduct] / 1e9, m.rate[kProduct] / m.rate[kPivot], q.root_size, q.b_factor / 1e6);
+  m.alpha = alpha, m.beta = beta, m.threads = threads;
   bool first = true;
-  for (int p = 1; p <= int(a["pmax"]) && p <= c.tree.first(c.tree.depth); p *= 2) {
+  for (int p = 1; p <= pmax && p <= c.tree.first(c.tree.depth); p *= 2) {
     const Result r = replay(c, s.rss(), p, m);
     const Result g = replay_build(c, s.h2(), p, m, f);
-    std::printf("%s{\"P\":%d,\"t\":%d,\"build_s\":%.4f,\"factor_s\":%.4f,\"MB_build\":%.1f,\"MB_factor\":%.1f,\"messages\":%.0f}",
-                first ? "" : ",", p, m.threads, g.time, r.time, g.bytes / 1e6, r.bytes / 1e6, g.messages + r.messages);
+    std::printf("%s{\"P\":%d,\"t\":%d,\"build_s\":%.4f,\"factor_s\":%.4f,\"MB_build\":%.1f,\"MB_factor\":%.1f,"
+                "\"messages\":%.0f}", first ? "" : ",", p, m.threads, g.time, r.time, g.bytes / 1e6, r.bytes / 1e6,
+                g.messages + r.messages);
     first = false;
   }
   std::printf("]}\n");
+  return 0;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  int level, code = 2;
+  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
+  try {
+    code = run(argc, argv);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "ph2_replay: %s (ph2_replay help: options)\n", e.what());
+  }
   MPI_Finalize();
+  return code;
 }
