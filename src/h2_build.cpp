@@ -25,7 +25,7 @@ void H2::share_ranks(MPI_Comm comm) {
 
 namespace {
 // Tree positions of the DoFs of box x.
-std::vector<int> dofs(const Tree& t, int x) {
+std::vector<int> positions(const Tree& t, int x) {
   std::vector<int> v(t.size(x));
   std::iota(v.begin(), v.end(), t.beg[x]);
   return v;
@@ -57,7 +57,7 @@ void fill_blocks(Context& c, const std::vector<BlockTask>& tasks, const Rows& ro
 }
 // Near blocks: all entries of 2 leaves.
 void fill_near(Context& c, const std::vector<BlockTask>& tasks) {
-  const auto of = [&](int x) { return dofs(c.tree, x); };
+  const auto of = [&](int x) { return positions(c.tree, x); };
   fill_blocks(c, tasks, of, of);
 }
 
@@ -75,8 +75,8 @@ NearView view_near(const Context& c, int x, bool all) {
     const int count = y == x ? 0 : all ? t.size(y) : 1;
     for (int j = 0; j < count; j++) v.at.push_back(t.beg[y] + (x + j) % t.size(y));
   }
-  v.row = c.raw_entries(dofs(t, x), v.at);
-  v.col = c.raw_entries(v.at, dofs(t, x));
+  v.row = c.raw_entries(positions(t, x), v.at);
+  v.col = c.raw_entries(v.at, positions(t, x));
   return v;
 }
 
@@ -185,7 +185,7 @@ BlockMap child_skeletons(Context& c, const H2& h, int level) {
   return got;
 }
 std::vector<int> candidates(const Context& c, const BlockMap& skeletons, int x, Side side) {
-  if (level_of(x) == c.tree.depth) return dofs(c.tree, x);
+  if (level_of(x) == c.tree.depth) return positions(c.tree, x);
   std::vector<int> v;
   for (int ch : {2 * x, 2 * x + 1})
     for (int j : unpack_ints(at(skeletons, skeleton_key(ch, side)))) v.push_back(j);
