@@ -14,7 +14,7 @@ class Rss {
   // Consumes the near and coupling blocks of h (a copy is made if keep_h2).
   Rss(Context& c, H2& h);
   // Local rows (Context::local_range) of the right-hand sides in, of the solution out.
-  void solve(Mat& b);
+  void solve(Mat& b) const;
   // Active size and skeleton size per node: input of the scaling model.
   const std::vector<int>& active() const { return n_; }
   const std::vector<int>& kept() const { return k_; }
@@ -51,7 +51,13 @@ class Rss {
   Mat child_block(int x, int y);
   void assemble_parent(int level);  // near and fill blocks of a level, each from its 4 child blocks
   void assemble_root(int level);    // dense root from all blocks of the level
-  void apply_panels(Level& lv, const std::vector<int>& boxes, bool forward, std::vector<Mat>& x, std::vector<Mat>& yr);
+  using Segments = std::vector<Mat>;  // of a vector, 1 for each box, at home: x active part, y redundant part
+  void forward(Segments& x, Segments& y) const;
+  void solve_root(Segments& x, int cols) const;
+  void backward(Segments& x, Segments& y) const;
+  void subtract_products(Kind kind, const BlockMap& panel, const std::vector<std::array<int, 2>>& pairs,
+                         const Segments& from, Segments& to) const;
+  std::vector<int> mine(const std::vector<int>& boxes) const;  // the boxes with home on this process
 
   Context& c_;
   H2& h_;

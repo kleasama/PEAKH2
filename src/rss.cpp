@@ -513,104 +513,120 @@ void Rss::assemble_root(int l) {
   fill_.clear();
 }
 
-// Products of the off-diagonal panels at the block owners, then the sums at the home of the target.
-// Forward: x(q) -= G(q, p) y(p).  Backward: y(p) -= H(p, q) x(q).  p is a box of the colour, q a neighbour.
-void Rss::apply_panels(Level& lv, const std::vector<int>& boxes, bool fwd, std::vector<Mat>& x, std::vector<Mat>& yr) {
+// to(d) -= B(d, s) from(s) for the pairs {d, s} of 1 colour, B: panels G or H.  The owner of B(d, s) forms the
+// product, the home of d subtracts.  Pairs with the same d are neighbours in the list: 1 task adds up 1 target.
+void Rss::subtract_products(Kind kind, const BlockMap& panel, const std::vector<std::array<int, 2>>& pairs,
+                            const Segments& from, Segments& to) const {
   const Owner& o = c_.owner;
   struct Job {
-    int p, q;
+    int d, s;
+    bool here;  // this process owns the panel
     Mat out;
   };
   std::vector<Job> jobs;
-  std::vector<std::array<std::size_t, 2>> sums;  // jobs with the same target
+  Exchange segments(c_.comm), products(c_.comm);
+  for (const auto& [d, s] : pairs) {
+    const int own = o.own(d, s);
+    segments.add(key(Kind::Vec, s), o.home(s), own);
+    products.add(key(Kind::Aux, d, s), own, o.home(d));
+    if (own == c_.rank || c_.mine(d)) jobs.push_back({d, s, own == c_.rank, {}});
+  }
   BlockMap in, got;
-  Exchange e1(c_.comm), e2(c_.comm);
-  for (int p : boxes) {
-    const std::size_t a = jobs.size();
-    for (int q : c_.lists.near[p]) {
-      if (q == p) continue;
-      const int own = fwd ? o.own(q, p) : o.own(p, q), src = fwd ? p : q, dst = fwd ? q : p;
-      if (own == c_.rank || c_.mine(dst)) {
-        if (fwd && c_.mine(dst)) sums.push_back({jobs.size(), jobs.size() + 1});
-        jobs.push_back({p, q, {}});
-      }
-      e1.add(key(Kind::Vec, src), o.home(src), own);
-      e2.add(key(Kind::Aux, q, p), own, o.home(dst));
-    }
-    if (!fwd && c_.mine(p)) sums.push_back({a, jobs.size()});
-  }
-  std::unordered_map<std::uint64_t, const Mat*> out;
-  if (c_.procs > 1) {
-    for (const Job& j : jobs) out[key(Kind::Aux, j.q, j.p)] = &j.out;
-    e1.run([&](std::uint64_t k) -> const Mat& { return (fwd ? yr : x)[x_of(k)]; }, in, c_.st.c_solve);
-  }
+  segments.run([&](std::uint64_t k) -> const Mat& { return from[x_of(k)]; }, in, c_.st.c_solve);
   pfor_each(jobs, [&](Job& j) {
-    if ((fwd ? o.own(j.q, j.p) : o.own(j.p, j.q)) != c_.rank) return;
-    const int s = fwd ? j.p : j.q;
-    const Mat& v = c_.mine(s) ? (fwd ? yr : x)[s] : at(in, key(Kind::Vec, s));
-    j.out = mul(fwd ? at(lv.g, key(Kind::G, j.q, j.p)) : at(lv.h, key(Kind::H, j.p, j.q)), v);
+    if (j.here) j.out = mul(at(panel, key(kind, j.d, j.s)), c_.mine(j.s) ? from[j.s] : at(in, key(Kind::Vec, j.s)));
   });
-  e2.run([&](std::uint64_t k) -> const Mat& { return *out.at(k); }, got, c_.st.c_solve);
+  std::unordered_map<std::uint64_t, const Mat*> out;
+  if (c_.procs > 1)
+    for (const Job& j : jobs) out[key(Kind::Aux, j.d, j.s)] = &j.out;
+  products.run([&](std::uint64_t k) -> const Mat& { return *out.at(k); }, got, c_.st.c_solve);
+  std::vector<std::array<std::size_t, 2>> sums;  // first job and end of each target with home here
+  for (std::size_t a = 0, b; a < jobs.size(); a = b) {
+    for (b = a; b < jobs.size() && jobs[b].d == jobs[a].d; b++) {}
+    if (c_.mine(jobs[a].d)) sums.push_back({a, b});
+  }
   pfor_each(sums, [&](const std::array<std::size_t, 2>& sum) {
-    for (std::size_t a = sum[0]; a < sum[1]; a++) {
-      const Job& j = jobs[a];
-      const bool here = (fwd ? o.own(j.q, j.p) : o.own(j.p, j.q)) == c_.rank;
-      const Mat& v = here ? j.out : at(got, key(Kind::Aux, j.q, j.p));
-      Mat& d = fwd ? x[j.q] : yr[j.p];
-      for (std::int64_t e = 0; e < d.size(); e++) d.data()[e] -= v.data()[e];
+    Mat& t = to[jobs[sum[0]].d];
+    for (std::size_t i = sum[0]; i < sum[1]; i++) {
+      const Job& j = jobs[i];
+      const Mat& p = j.here ? j.out : at(got, key(Kind::Aux, j.d, j.s));
+      for (std::int64_t e = 0; e < t.size(); e++) t.data()[e] -= p.data()[e];
     }
   });
 }
 
-// (alg:solve, eq:forward, eq:backward-sweep)
-void Rss::solve(Mat& b) {
-  const Tree& t = c_.tree;
-  const int nr = b.cols(), off = c_.local_range().first;
-  std::vector<Mat> x(t.nodes()), yr(t.nodes());  // current segment, redundant part; at home
-  for (int p : c_.homes(t.depth)) x[p] = b.block(t.beg[p] - off, 0, t.size(p), nr);
-  const auto my = [&](const std::vector<int>& boxes) {
-    std::vector<int> v;
-    for (int p : boxes) if (c_.mine(p)) v.push_back(p);
-    return v;
-  };
+std::vector<int> Rss::mine(const std::vector<int>& boxes) const {
+  std::vector<int> v;
+  for (int p : boxes)
+    if (c_.mine(p)) v.push_back(p);
+  return v;
+}
 
-  for (Level& lv : levels_) {
-    if (lv.level < t.depth) stack_children(c_, lv.level, x);
+// Leaf level to root: y = T^r x, x <- U^* x - G_S y, then x(q) -= G(q, p) y(p).  (eq:forward)
+void Rss::forward(Segments& x, Segments& y) const {
+  for (const Level& lv : levels_) {
+    if (lv.level < c_.tree.depth) stack_children(c_, lv.level, x);
     for (const auto& boxes : lv.colours) {
-      pfor_each(my(boxes), [&](int box) {
-        const Pivot& p = piv_[box];
-        yr[box] = mul(p.tr, x[box]);
-        Mat s = mul(p.us, x[box], 'C');
-        gemm('N', 'N', -1.0, p.gs, yr[box], 1.0, s);
-        x[box] = std::move(s);
+      pfor_each(mine(boxes), [&](int p) {
+        const Pivot& f = piv_[p];
+        y[p] = mul(f.tr, x[p]);
+        Mat s = mul(f.us, x[p], 'C');
+        gemm('N', 'N', -1.0, f.gs, y[p], 1.0, s);
+        x[p] = std::move(s);
       });
-      apply_panels(lv, boxes, true, x, yr);
+      std::vector<std::array<int, 2>> pairs;
+      for (int p : boxes)
+        for (int q : c_.lists.near[p])
+          if (q != p) pairs.push_back({q, p});
+      subtract_products(Kind::G, lv.g, pairs, y, x);
     }
   }
+}
 
-  // Root: every process holds the full root vector.
-  const int f = t.first(root_level_);
-  Mat rb(root_->size(), nr);
-  for (int p : c_.homes(root_level_)) rb.set(root_off_[p - f], 0, x[p]);
-  share_sum(c_.comm, rb);
-  root_->solve(rb, c_.st.c_solve);
-  for (int p : c_.homes(root_level_)) x[p] = rb.block(root_off_[p - f], 0, k_[p], nr);
+// Every process holds the full root vector.
+void Rss::solve_root(Segments& x, int cols) const {
+  const int f = c_.tree.first(root_level_);
+  const auto boxes = c_.homes(root_level_);
+  Mat z(root_->size(), cols);
+  for (int p : boxes) z.set(root_off_[p - f], 0, x[p]);
+  share_sum(c_.comm, z);
+  root_->solve(z, c_.st.c_solve);
+  for (int p : boxes) x[p] = z.block(root_off_[p - f], 0, k_[p], cols);
+}
 
+// Root to leaf level: y <- y - H_S x, y(p) -= H(p, q) x(q), then x <- V x + T^c y.  (eq:backward-sweep)
+void Rss::backward(Segments& x, Segments& y) const {
   for (auto lv = levels_.rbegin(); lv != levels_.rend(); ++lv) {
     for (auto boxes = lv->colours.rbegin(); boxes != lv->colours.rend(); ++boxes) {
-      const auto v = my(*boxes);
-      pfor_each(v, [&](int box) { gemm('N', 'N', -1.0, piv_[box].hs, x[box], 1.0, yr[box]); });
-      apply_panels(*lv, *boxes, false, x, yr);
-      pfor_each(v, [&](int box) {
-        const Pivot& p = piv_[box];
-        Mat s = mul(p.vs, x[box]);
-        gemm('N', 'N', 1.0, p.tc, yr[box], 1.0, s);
-        x[box] = std::move(s);
+      const auto here = mine(*boxes);
+      pfor_each(here, [&](int p) { gemm('N', 'N', -1.0, piv_[p].hs, x[p], 1.0, y[p]); });
+      std::vector<std::array<int, 2>> pairs;
+      for (int p : *boxes)
+        for (int q : c_.lists.near[p])
+          if (q != p) pairs.push_back({p, q});
+      subtract_products(Kind::H, lv->h, pairs, x, y);
+      pfor_each(here, [&](int p) {
+        const Pivot& f = piv_[p];
+        Mat s = mul(f.vs, x[p]);
+        gemm('N', 'N', 1.0, f.tc, y[p], 1.0, s);
+        x[p] = std::move(s);
       });
     }
-    if (lv->level < t.depth) split_to_children(c_, lv->level, k_, x);
+    if (lv->level < c_.tree.depth) split_to_children(c_, lv->level, k_, x);
   }
-  for (int p : c_.homes(t.depth)) b.set(t.beg[p] - off, 0, x[p]);
+}
+
+// (alg:solve)
+void Rss::solve(Mat& b) const {
+  const Tree& t = c_.tree;
+  const int off = c_.local_range().first;
+  const auto leaves = c_.homes(t.depth);
+  Segments x(t.nodes()), y(t.nodes());
+  for (int p : leaves) x[p] = b.block(t.beg[p] - off, 0, t.size(p), b.cols());
+  forward(x, y);
+  solve_root(x, b.cols());
+  backward(x, y);
+  for (int p : leaves) b.set(t.beg[p] - off, 0, x[p]);
 }
 
 }  // namespace ph2
