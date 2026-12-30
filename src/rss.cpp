@@ -2,47 +2,23 @@
 
 #include <algorithm>
 #include <cmath>
-#include <mutex>
-#include <numeric>
 
 #include "threads.hpp"
 
 namespace ph2 {
 
 namespace {
-constexpr int kSplit = 64;  // a box with more rows than this is split into parallel tasks
-}  // namespace
-
-void Rss::Split::move(int n) {  // the first n columns of r go to s
-  s = hcat(s, r.block(0, 0, r.rows(), n));
-  r = r.block(0, n, r.rows(), r.cols() - n);
-}
-
-// Basis extension: complement directions, sorted by fill energy; those above tau^2 go to the skeleton.  (sec:extension)
-Rss::Split Rss::extend(Mat u, const Mat& gram, double tau) {
-  Split q;
-  q.r = complement(u);
-  q.s = std::move(u);
-  const int m = q.r.cols();
-  if (gram.empty() || m == 0) return q;
-  const Mat g = mul(q.r, mul(gram, q.r), 'C');
-  if (g.norm() <= tau * tau) return q;
-  std::vector<double> lam;
-  Mat w;
-  herm_eig(g, lam, w);
-  // Below 1e-16 of the largest eigenvalue the rest is noise of both signs: the size decides.
-  std::vector<int> order(m);
-  std::iota(order.begin(), order.end(), 0);
-  std::stable_sort(order.begin(), order.end(), [&](int i, int j) { return std::abs(lam[i]) > std::abs(lam[j]); });
-  Mat d(m, m, false);
-  for (int j = 0; j < m; j++) {
-    d.set(0, j, w.block(0, order[j], m, 1));
-    q.added += std::abs(lam[order[j]]) > tau * tau;
+const Mat& record(const Pivot& p, Kind k) {
+  switch (k) {
+    case Kind::Tr: return p.tr;
+    case Kind::Us: return p.us;
+    case Kind::Gs: return p.gs;
+    case Kind::Tc: return p.tc;
+    case Kind::Vs: return p.vs;
+    default: return p.hs;
   }
-  q.r = mul(q.r, d);
-  q.move(q.added);
-  return q;
 }
+}  // namespace
 
 // (alg:rss)
 Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
@@ -102,15 +78,20 @@ Rss::Rss(Context& c, H2& h) : c_(c), h_(h) {
   c.st.root_pivot = root_->pivot_ratio();
   c.st.root_size = root_->size();
   std::int64_t b = root_->bytes() / std::int64_t(sizeof(cplx));
-  for (const Pivot& p : piv_)
+  std::int64_t cnt[2] = {0, 0};  // guarded boxes, directions added
+  double min_pivot = 1;
+  for (const Pivot& p : piv_) {
     for (const Mat* m : {&p.tr, &p.us, &p.gs, &p.tc, &p.vs, &p.hs}) b += m->size();
+    cnt[0] += p.guarded;
+    cnt[1] += p.added;
+    min_pivot = std::min(min_pivot, p.ratio);
+  }
   for (const Level& lv : levels_)
     for (const auto* m : {&lv.g, &lv.h})
       for (const auto& e : *m) b += e.second.size();
   c.st.b_factor = b * std::int64_t(sizeof(cplx));
-  std::int64_t cnt[2] = {guarded_, added_};
   MPI_Allreduce(MPI_IN_PLACE, cnt, 2, MPI_INT64_T, MPI_SUM, c.comm);
-  MPI_Allreduce(&min_pivot_, &c.st.min_pivot, 1, MPI_DOUBLE, MPI_MIN, c.comm);
+  MPI_Allreduce(&min_pivot, &c.st.min_pivot, 1, MPI_DOUBLE, MPI_MIN, c.comm);
   c.st.guarded = int(cnt[0]);
   c.st.fill_added = int(cnt[1]);
 }
@@ -128,79 +109,6 @@ void Rss::open_level(int l) {
     for (int y : c_.lists.ring[x])
       if (c_.owner.own(x, y) == c_.rank) fill_[key(Kind::Fill, x, y)];
   }
-}
-
-// Local work of the pivot box: unitary change, LU of the redundant block, generators.  (alg:pivot)
-void Rss::pivot(int b, Split& u, Split& v) {
-  static std::mutex mtx;
-  const int n = n_[b];
-  Mat& a = at(near_, key(Kind::Near, b, b));
-  // The rounding error of A_RR is relative to the full block, and the fill of the other blocks is relative to
-  // the matrix scale (a diagonal block can be tiny): so is the pivot ratio.  (eq:guard)
-  const double size = a.norm(), ref = std::max(size / std::sqrt(std::max(1.0, double(n))), c_.norm);
-  if (!std::isfinite(size)) throw std::runtime_error("RS-S: entries of box " + std::to_string(b) + " are not finite");
-  // Order of the S coordinates: basis, extension, pad.  Couplings then need no write.
-  const int k0 = std::max(u.s.cols(), v.s.cols());
-  u.move(k0 - u.s.cols());
-  v.move(k0 - v.s.cols());
-  Mat f, ar;  // f: A_RR, then its LU.  ar: A_BB V_perp.  (eq:twosided)
-  std::vector<int> ip;
-  double ratio = 1;
-  int tries = 0;
-  for (; u.r.cols() > 0; tries++) {
-    ar = mul(a, v.r);
-    f = mul(u.r, ar, 'C');
-    const Mat rr = tries == 0 ? f : Mat();  // A_RR for the SVD
-    lu(f, ip);
-    double lo = 1e300, hi = ref;
-    for (int i = 0; i < f.rows(); i++) {
-      lo = std::min(lo, std::abs(f(i, i)));
-      hi = std::max(hi, std::abs(f(i, i)));
-    }
-    ratio = hi > 0 ? lo / hi : 0;
-    if (ratio >= c_.opt.guard) break;
-    ratio = 1;
-    int weak = u.r.cols();  // second try: no redundant part
-    if (tries == 0) {
-      // The weak singular directions of A_RR go to the skeleton.
-      std::vector<double> sv;
-      Mat x, y;
-      svd(rr, x, sv, y);
-      weak = int(std::lower_bound(sv.begin(), sv.end(), std::max(2 * c_.opt.guard * hi, 1e-300)) - sv.begin());
-      u.r = mul(u.r, x);
-      v.r = mul(v.r, y);
-    }
-    u.move(weak);
-    v.move(weak);
-  }
-  // Factors and Schur complement of A_SS.  (eq:records, eq:twosided)
-  Pivot& p = piv_[b];
-  const int k = u.s.cols();
-  const Mat as = mul(a, v.s);  // A_BB V
-  Mat ss, tr = u.r.adjoint(), tc = std::move(v.r), hs(0, k), gs(k, 0);
-  pdo(n > kSplit, {[&] { ss = mul(u.s, as, 'C'); },
-                   [&] {
-                     if (k == n) return;
-                     hs = mul(u.r, as, 'C');
-                     lu_left_lower(f, ip, hs);
-                   },
-                   [&] {
-                     if (k == n) return;
-                     gs = mul(u.s, ar, 'C');
-                     lu_right_upper(f, gs);
-                   },
-                   [&] { if (k < n) lu_left_lower(f, ip, tr); },
-                   [&] { if (k < n) lu_right_upper(f, tc); }});
-  gemm('N', 'N', -1.0, gs, hs, 1.0, ss);
-  a = std::move(ss);
-  p.tr = std::move(tr), p.tc = std::move(tc), p.hs = std::move(hs), p.gs = std::move(gs);
-  p.us = std::move(u.s);
-  p.vs = std::move(v.s);
-  const std::lock_guard<std::mutex> lock(mtx);
-  k_[b] = k;
-  added_ += u.added + v.added;
-  guarded_ += tries > 0;
-  min_pivot_ = std::min(min_pivot_, ratio);
 }
 
 // Block (b, x) or (x, b) of the pivot box b.
@@ -296,18 +204,14 @@ void Rss::extend_and_pivot(const Round& r, std::vector<Mat> gram) {
     for (std::size_t j = a; j < a + half; j++) gram[j] = Mat();
     sp[i] = extend(std::move((i % 2 ? vb_ : ub_)[b]), g, tau_);
   });
-  pfor(std::int64_t(mine.size()), [&](std::int64_t i) { pivot(r.boxes[mine[i]], sp[2 * i], sp[2 * i + 1]); });
-}
-
-const Mat& Rss::Pivot::get(Kind k) const {
-  switch (k) {
-    case Kind::Tr: return tr;
-    case Kind::Us: return us;
-    case Kind::Gs: return gs;
-    case Kind::Tc: return tc;
-    case Kind::Vs: return vs;
-    default: return hs;
-  }
+  pfor(std::int64_t(mine.size()), [&](std::int64_t i) {
+    const int b = r.boxes[mine[i]];
+    Mat& a = at(near_, key(Kind::Near, b, b));
+    if (!std::isfinite(a.norm()))
+      throw std::runtime_error("RS-S: entries of box " + std::to_string(b) + " are not finite");
+    piv_[b] = eliminate_box(a, std::move(sp[2 * i]), std::move(sp[2 * i + 1]), c_.norm, c_.opt.guard);
+    k_[b] = piv_[b].us.cols();
+  });
 }
 
 // W2: pivot records to the owners of row b and column b.
@@ -320,9 +224,9 @@ void Rss::panels(const Round& r) {
       for (Kind k : s.row ? std::array{Kind::Tr, Kind::Us, Kind::Gs} : std::array{Kind::Tc, Kind::Vs, Kind::Hs})
         ex.add(key(k, s.b), c_.owner.home(s.b), s.own);
     for (const Slot& s : r.ring) ex.add(key(s.row ? Kind::Us : Kind::Vs, s.b), c_.owner.home(s.b), s.own);
-    ex.run([&](std::uint64_t k) -> const Mat& { return piv_[x_of(k)].get(kind_of(k)); }, got, c_.st.c_factor);
+    ex.run([&](std::uint64_t k) -> const Mat& { return record(piv_[x_of(k)], kind_of(k)); }, got, c_.st.c_factor);
   }
-  const auto rec = [&](Kind k, int b) -> const Mat& { return c_.mine(b) ? piv_[b].get(k) : at(got, key(k, b)); };
+  const auto rec = [&](Kind k, int b) -> const Mat& { return c_.mine(b) ? record(piv_[b], k) : at(got, key(k, b)); };
   const auto near_block = [&](const Slot& s) {
     Mat& a = at(near_, s.key(Kind::Near));
     Mat p;

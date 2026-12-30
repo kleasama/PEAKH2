@@ -74,7 +74,7 @@
   is: "threads in 1 box: large products, solves and sums run as tiles; the tiles depend on the sizes only"
   doc: [sec:boxthreads, eq:tiles, tab:boxthreads, tab:chain]
   src: [src/dense.cpp#parts, src/dense.cpp#gemm, src/dense.cpp#lu_left_lower, src/dense.cpp#lu_right_upper,
-        src/dense.cpp#sum_herm, src/threads.cpp#pdo, src/rss.cpp#kSplit]
+        src/dense.cpp#sum_herm, src/threads.cpp#pdo, src/pivot.hpp#kSplit]
   uses: [dense.pfor, dense.gemm, dense.lu, dense.pack]
   tests: [test.dense, test.rss, test.bits]
 - id: dense.blas_threads
