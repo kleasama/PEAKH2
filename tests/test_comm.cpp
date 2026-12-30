@@ -175,12 +175,12 @@ TEST(exchange_all_to_all_with_empty_blocks) {
       CHECK(it != got.end() && same(it->second, stamp(m, n, 100 * s + me)));
     }
   CHECK(st.messages == p - 1 && st.bytes == 16 * entries);
-  // The source map is empty after the call that may drop it.
+  // A source map that is moved into the call is empty after it.
   got.clear();
   const std::size_t held = mine.size();
   for (int s = 0; s < p; s++)
     for (int d = 0; d < p; d++) ex.add(id(s, d, 5), s, d);
-  ex.run(get, got, st, &mine);
+  ex.run(std::move(mine), got, st);
   CHECK(held > 0 && (p == 1 || mine.empty()) && int(got.size()) == p - 1);
   for (int s = 0; s < p; s++) {
     const auto [m, n] = shape(s, me, 5);

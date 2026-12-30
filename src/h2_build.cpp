@@ -243,7 +243,7 @@ void sample_tiles(Context& c, const std::vector<double>& xyz, std::vector<IdSide
     *out = w->side == kRow ? c.entries(w->cand, j) : c.entries(j, w->cand).adjoint();
     count += out->size();
   });
-  ex.run(sent, tiles, c.st.c_build, &sent);
+  ex.run(std::move(sent), tiles, c.st.c_build);
 }
 
 // Test of the ID of f(:, 0..m-1) on the other columns of f.  Each of the first `near` test columns stands for

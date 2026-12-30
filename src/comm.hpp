@@ -74,16 +74,17 @@ class Exchange {
   using Get = std::function<const Mat&(std::uint64_t)>;
   explicit Exchange(MPI_Comm c);
   void add(std::uint64_t k, int src, int dst);
-  // All sources are packed before the first receive.  So `into` can be the map of the sources; `spent`, if given,
-  // is the map of the sources and is cleared at that point.
-  void run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spent = nullptr);
-  void run(const BlockMap& from, BlockMap& into, CommStats& st, BlockMap* spent = nullptr);
+  // All sources are packed before the first receive.  So `into` can be the map of the sources.
+  void run(const Get& get, BlockMap& into, CommStats& st) { run(get, into, st, nullptr); }
+  void run(const BlockMap& from, BlockMap& into, CommStats& st);
+  void run(BlockMap&& from, BlockMap& into, CommStats& st);  // frees the sources before the first receive
 
  private:
   struct Message {
     int to;
     Mat data;
   };
+  void run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spent);
   std::vector<Message> pack(const Get& get) const;
   void receive(std::size_t begin, std::size_t end, BlockMap& into) const;
 

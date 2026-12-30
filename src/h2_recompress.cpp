@@ -114,7 +114,7 @@ BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap
     const auto [x, y, s, m] = task;
     *m = pack_herm(weight_term(c, h, gram, got, x, y, s));
   });
-  ex.run(out, in, c.st.c_build, &out);
+  ex.run(std::move(out), in, c.st.c_build);
   unpack(in);
   return in;
 }

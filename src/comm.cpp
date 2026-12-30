@@ -209,8 +209,11 @@ void Exchange::run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spen
   out_.clear();
   in_.clear();
 }
-void Exchange::run(const BlockMap& from, BlockMap& into, CommStats& st, BlockMap* spent) {
-  run([&](std::uint64_t k) -> const Mat& { return at(from, k); }, into, st, spent);
+void Exchange::run(const BlockMap& from, BlockMap& into, CommStats& st) {
+  run([&](std::uint64_t k) -> const Mat& { return at(from, k); }, into, st, nullptr);
+}
+void Exchange::run(BlockMap&& from, BlockMap& into, CommStats& st) {
+  run([&](std::uint64_t k) -> const Mat& { return at(from, k); }, into, st, &from);
 }
 
 Mat pack_ints(const std::vector<int>& v) {
