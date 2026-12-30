@@ -108,7 +108,7 @@
   is: forward sweep in elimination order, root solve, backward sweep in reverse order
   doc: [alg:solve, eq:forward, eq:backward-sweep]
   src: [src/rss.cpp#Rss::solve, src/rss.cpp#Rss::forward, src/rss.cpp#Rss::backward,
-        src/rss.cpp#Rss::subtract_products]
+        src/rss.cpp#subtract_products]
   uses: [rss.factor, par.exchange]
   tests: [test.accuracy, test.rss]
 - id: rss.unitary

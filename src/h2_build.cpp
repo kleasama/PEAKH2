@@ -32,7 +32,8 @@ std::vector<int> dofs(const Tree& t, int x) {
   return v;
 }
 
-// Blocks with the same rows are 1 kernel call: an RWG kernel then computes each triangle pair 1 time.
+// Blocks of D A D: tree positions rows(x) and cols(y) for the task (x, y).  count: entries evaluated.  Up to 6
+// neighbour tasks with the same x are 1 kernel call: an RWG kernel then computes each triangle pair 1 time.
 template <class Rows, class Cols>
 void fill_blocks(const Context& c, const std::vector<BlockTask>& tasks, const Rows& rows, const Cols& cols,
                  std::atomic<std::int64_t>& count) {

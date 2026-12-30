@@ -40,13 +40,10 @@ class Rss {
   const std::vector<std::array<int, 3>>& trace() const { return f_.trace; }
 
  private:
-  using Segments = std::vector<Mat>;  // of a vector, 1 for each box, at home: x active part, y redundant part
-  void forward(Segments& x, Segments& y) const;
-  void solve_root(Segments& x, int cols) const;
-  void backward(Segments& x, Segments& y) const;
-  void subtract_products(Kind kind, const BlockMap& panel, const std::vector<std::array<int, 2>>& pairs,
-                         const Segments& from, Segments& to) const;
-  std::vector<int> mine(const std::vector<int>& boxes) const;  // the boxes with home on this process
+  // Segments of a vector, 1 for each box, at home.  x: active part, y: redundant part.
+  void forward(std::vector<Mat>& x, std::vector<Mat>& y) const;
+  void solve_root(std::vector<Mat>& x, int cols) const;
+  void backward(std::vector<Mat>& x, std::vector<Mat>& y) const;
 
   Context& c_;
   const Factors f_;
