@@ -1,4 +1,6 @@
 // Product y = A x with the H2-matrix.  (sec:apply)
+#include <utility>
+
 #include "h2.hpp"
 #include "threads.hpp"
 
@@ -76,8 +78,9 @@ Mat down_sweep(Context& c, const H2& h, const BlockMap& part, int nr) {
       Mat y(h.u[p].cols(), nr);
       for (int q : c.lists.far[p]) y.add(0, 0, at(part, key(Kind::Aux, p, q)));
       if (l > c.lists.top) y.add(0, 0, down[p]);
-      down[p] = mul(h.u[p], y);
-      if (l == t.depth) out.set(t.beg[p] - rows.first, 0, down[p]);
+      y = mul(h.u[p], y);
+      if (l == t.depth) out.set(t.beg[p] - rows.first, 0, y);
+      else down[p] = std::move(y);
     });
   }
   return out;

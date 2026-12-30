@@ -353,6 +353,24 @@ TEST(memory_of_the_build) {
   }
 }
 
+// Work arrays of a product and of a solve, in units of the vector: a sweep down frees the segments that it has read.
+TEST(memory_of_the_sweeps) {
+  if (check::procs() > 1) return;
+  const auto a = needle(1500);
+  Solver s(*a, options(1e-4, 100));  // large leaves: few far blocks
+  s.build();
+  const Mat x = s.scatter(rhs(1500, 20));
+  const auto peak = [&](const auto& f) {
+    const auto base = mem::current();
+    mem::reset_peak();
+    f();
+    return double(mem::peak() - base) / (16.0 * double(x.size()));
+  };
+  CHECK_LE(peak([&] { s.apply(x); }), 4.6);  // 4.3
+  s.factor();
+  CHECK_LE(peak([&] { s.solve(x); }), 3.5);  // 3.4
+}
+
 // build() asks the kernel with memory for all entries, then frees it: also if an entry is not finite.
 TEST(build_uses_the_kernel_with_memory) {
   struct Remembers : PointKernel {
