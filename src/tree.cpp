@@ -53,13 +53,25 @@ int longest_side(const Box3& b) {
     if (b.hi[c] - b.lo[c] > b.hi[ax] - b.lo[ax]) ax = c;
   return ax;
 }
-// Cut of n sorted DoFs at the largest gap above `least` in the middle 25 %, else at the median.  Each side keeps
-// `need` DoFs, 1 for each leaf below it.  (eq:gap)
-int gap_cut(const Dof* p, int n, int ax, double least, int need) {
-  const int from = int(std::int64_t(3) * n / 8), to = int(std::int64_t(5) * n / 8);
+// Order along 1 axis.  A strict total order (coordinate, DoF number): the tree is unique.
+struct Along {
+  int ax;
+  bool operator()(const Dof& u, const Dof& v) const {
+    return u.x[ax] < v.x[ax] || (u.x[ax] == v.x[ax] && u.id < v.id);
+  }
+};
+// Splits n DoFs at the largest gap above `least` in the middle 25 %, else at the median, and gives the size of the
+// first part.  Each part keeps `need` DoFs, 1 for each leaf below it.  (eq:gap)
+int gap_split(Dof* p, int n, const Along& less, double least, int need) {
+  const int from = std::max(need, int(std::int64_t(3) * n / 8));
+  const int to = std::min(n - need, int(std::int64_t(5) * n / 8));
+  // Only p[from - 1 .. to] needs the full order.
+  std::nth_element(p, p + from - 1, p + n, less);
+  std::nth_element(p + from, p + to, p + n, less);
+  std::sort(p + from, p + to, less);
   int cut = n / 2;
-  for (int k = std::max(need, from); k <= std::min(to, n - need); k++) {
-    const double gap = p[k].x[ax] - p[k - 1].x[ax];
+  for (int k = from; k <= to; k++) {
+    const double gap = p[k].x[less.ax] - p[k - 1].x[less.ax];
     if (gap > least) least = gap, cut = k;
   }
   return cut;
@@ -83,24 +95,18 @@ Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
     Dof* p = dofs.data() + t.beg[i];
     const int n = t.size(i);
     const Box3 b = bounding_box(p, n);
-    const int ax = longest_side(b);
+    const Along less{longest_side(b)};
     t.box[i] = b;
-    // Strict total order (coordinate, DoF number): the tree is unique.
-    const auto less = [ax](const Dof& u, const Dof& v) {
-      return u.x[ax] < v.x[ax] || (u.x[ax] == v.x[ax] && u.id < v.id);
-    };
     if (level == t.depth) {
       std::sort(p, p + n, less);
       for (int k = 0; k < n; k++) t.perm[t.beg[i] + k] = p[k].id;
       return;
     }
     int cut = n / 2;
-    if (opt.gap > 0) {
-      std::sort(p, p + n, less);
-      cut = gap_cut(p, n, ax, opt.gap * (b.hi[ax] - b.lo[ax]), 1 << (t.depth - level - 1));
-    } else {
+    if (opt.gap > 0)
+      cut = gap_split(p, n, less, opt.gap * (b.hi[less.ax] - b.lo[less.ax]), 1 << (t.depth - level - 1));
+    else
       std::nth_element(p, p + cut, p + n, less);
-    }
     t.beg[2 * i] = t.beg[i];
     t.end[2 * i] = t.beg[2 * i + 1] = t.beg[i] + cut;
     t.end[2 * i + 1] = t.end[i];

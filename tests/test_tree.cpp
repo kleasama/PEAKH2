@@ -1,6 +1,7 @@
 // Cluster tree, interaction lists, colours, far-field samples.
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <numeric>
 #include <random>
 #include <set>
@@ -12,7 +13,7 @@
 using namespace ph2;
 
 namespace {
-Tree tree(const std::vector<double>& x, int nleaf, double gap = 0) {
+Tree tree(const std::vector<double>& x, int nleaf, double gap = 0) {  // 0: always at the median
   TreeOptions o;
   o.nleaf = nleaf, o.gap = gap;
   return build_tree(x, o);
@@ -24,6 +25,12 @@ std::vector<double> tree_order(const Tree& t, const std::vector<double>& pts) {
 }
 std::vector<std::vector<double>> clouds() {
   return {ellipsoid(700, {1, 0.6, 0.35}).x, ellipsoid(333, {1, 1, 8}).x, two_plates(800, 0.05).x};
+}
+// Ellipsoid with the semi-axis 0.3 above and 0.1 below: the sides have different numbers of points.
+std::vector<double> flat_half(int n) {
+  auto x = ellipsoid(n, {1, 0.6, 0.3}).x;
+  for (std::size_t i = 2; i < x.size(); i += 3) x[i] /= x[i] < 0 ? 3 : 1;
+  return x;
 }
 // Graph distance 0, 1, 2 or 3 (= more) of 2 nodes, from the box geometry only.
 int hops(const Tree& t, int level, int a, int b, double eta) {
@@ -114,6 +121,63 @@ TEST(gap_split_keeps_sheets_apart) {
   std::vector<double> x;  // 2 gaps: the largest one, not the last one
   for (int i = 0; i < 200; i++) x.insert(x.end(), {i / 200.0 + (i < 90 ? 0 : 0.5) + (i < 110 ? 0 : 0.3), 0, 0});
   CHECK(tree(x, 50, 0.1).size(2) == 90);
+}
+
+// The rule of eq:gap with a full sort of each box.
+TEST(split_is_equal_to_a_split_after_a_full_sort) {
+  auto all = clouds();
+  all.push_back(flat_half(2000));
+  std::vector<double> steps;  // equal gaps and equal points
+  for (int i = 0; i < 300; i++) steps.insert(steps.end(), {double(i / 7), double(i % 2), 0});
+  all.push_back(steps);
+  for (const auto& x : all)
+    for (double gap : {0.0, 0.005, 0.02, 0.1, 0.3}) {
+      const Tree t = tree(x, 10, gap);
+      std::vector<int> p(x.size() / 3), begin;  // begin: of the leaves
+      std::iota(p.begin(), p.end(), 0);
+      const std::function<void(int, int, int)> split = [&](int beg, int end, int leaves) {
+        const int n = end - beg, need = leaves / 2;
+        const auto value = [&](int k, int c) { return x[3 * p[beg + k] + c]; };
+        double side = -1;
+        int ax = 0, cut = n / 2;
+        for (int c = 0; c < 3; c++) {
+          double lo = 1e300, hi = -1e300;
+          for (int k = 0; k < n; k++) lo = std::min(lo, value(k, c)), hi = std::max(hi, value(k, c));
+          if (hi - lo > side) side = hi - lo, ax = c;
+        }
+        std::sort(&p[beg], &p[beg] + n, [&](int i, int j) {
+          return std::pair(x[3 * i + ax], i) < std::pair(x[3 * j + ax], j);
+        });
+        if (leaves == 1) return begin.push_back(beg);
+        double most = gap * side;
+        for (int k = std::max(need, 3 * n / 8); gap > 0 && k <= std::min(n - need, 5 * n / 8); k++)
+          if (value(k, ax) - value(k - 1, ax) > most) most = value(k, ax) - value(k - 1, ax), cut = k;
+        split(beg, beg + cut, need), split(beg + cut, end, need);
+      };
+      split(0, int(p.size()), t.count(t.depth));
+      CHECK(t.perm == p);
+      CHECK(begin == std::vector<int>(&t.beg[t.first(t.depth)], t.beg.data() + t.nodes()));
+    }
+}
+
+// The upper half has more points than the lower half: the median leaves some of them in a box with the lower side.
+// Such a leaf is as wide as the body is thick, and all leaves around it are its neighbours.
+TEST(leaves_do_not_join_2_sides_of_a_body) {
+  const auto x = flat_half(32000);
+  const auto colours = [&](const TreeOptions& o) {
+    const Tree t = build_tree(x, o);
+    return colour_level(t, build_lists(t, 2), t.depth).size();
+  };
+  CHECK(colours({}) <= 40);        // 25
+  CHECK(colours({50, 0}) >= 100);  // 150: the case needs the gap split
+}
+
+TEST(ellipsoid_and_sphere_have_no_gap) {
+  for (int n : {1000, 8000, 32000})
+    for (double y : {0.6, 1.0}) {
+      const auto x = ellipsoid(n, {1, y, y == 1 ? 1 : 0.35}).x;
+      CHECK(build_tree(x, {}).perm == tree(x, 50).perm);
+    }
 }
 
 TEST(tree_rejects_empty_input) {

@@ -1,13 +1,13 @@
 # Cluster tree, block lists, colours, samples.
 - id: tree.cluster
-  is: complete binary tree, rank-median split along the longest side; no empty leaf; heap numbers
+  is: complete binary tree, split along the longest side at the median; no empty leaf; heap numbers
   doc: [sec:split, eq:depth, tab:leaf]
   src: [src/tree.cpp#build_tree, src/tree.hpp#Tree]
   tests: [test.tree]
 - id: tree.gap
-  is: optional cut at a coordinate gap in the middle 25 %, for close sheets and thin bodies
+  is: cut at a coordinate gap in the middle 25 %; else a leaf joins 2 sheets or sides, with long lists
   doc: [eq:gap, tab:gap]
-  src: [src/tree.cpp#gap_cut, src/tree.hpp#TreeOptions]
+  src: [src/tree.cpp#gap_split, src/tree.hpp#TreeOptions]
   uses: [tree.cluster]
   tests: [test.tree]
 - id: tree.admissible

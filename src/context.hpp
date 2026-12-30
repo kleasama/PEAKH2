@@ -16,11 +16,11 @@ namespace ph2 {
 struct Options {
   double eps = 1e-4;       // target tolerance
   double eta = 2;          // admissibility: far if max diameter <= eta * distance
-  int nleaf = 50;          // largest leaf size
+  int nleaf = 50;          // largest leaf size; a cut at a gap can give a leaf that is a little larger
   double id_factor = 20;   // ID tolerance = eps / id_factor
   double sample = 1;       // scale of the first far-field sample
   int check = 16;          // near and random columns (each) that test the ID; a failure: 1.5 x the sample; 0: no test
-  double gap = 0;          // > 0: cut a box at a coordinate gap above gap x side, near its middle; 0: rank median
+  double gap = 0.3;        // cut a box at a coordinate gap above gap x side, near its middle; 0: always at the median
   bool equilibrate = true; // scale A to D A D: the tolerance holds on small and large mesh elements
   double guard = 2e-5;     // smallest pivot ratio of A_RR, 1e-8 or more; weaker directions go to the skeleton
   double screen = 200;     // skip a Schur update with |G| |H| <= eps * s / screen (0: never skip)

@@ -98,9 +98,10 @@ TEST(product_follows_the_tolerance) {
 
 TEST(product_of_two_plates) {
   Options o = options(1e-4);
-  check_product("median split", *plates(1152), o, 4);
-  o.gap = 0.05;
-  check_product("gap split", *plates(1152), o, 4);
+  for (double gap : {0.0, 0.05}) {
+    o.gap = gap;
+    check_product("gap " + sci(gap), *plates(1152), o, 4);
+  }
 }
 
 // Not with the address sanitizer, which needs minutes for these meshes: there test_rss has the RWG kernel.

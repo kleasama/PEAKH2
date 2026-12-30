@@ -41,7 +41,7 @@ inline const Setting kSettings[] = {
     {"eps", &ph2::Options::eps, "tolerance"},
     {"eta", &ph2::Options::eta, "admissibility: 2 boxes are far if the larger diameter <= eta x distance"},
     {"nleaf", &ph2::Options::nleaf, "largest leaf size"},
-    {"gap", &ph2::Options::gap, "> 0: cut a box at a coordinate gap above gap x side (bodies of many sheets)"},
+    {"gap", &ph2::Options::gap, "cut a box at a coordinate gap above gap x side, near its middle; 0: at the median"},
     {"sample", &ph2::Options::sample, "scale of the first far-field sample; larger for a sparse far field"},
     {"check", &ph2::Options::check, "near and random far columns (each) that test the ID; 0: no test"},
     {"equilibrate", &ph2::Options::equilibrate, "1: scale A to D A D, for meshes with small and large elements"},

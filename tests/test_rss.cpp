@@ -112,7 +112,7 @@ TEST(tiny_diagonal_blocks) {
     for (const auto& [scaled, guard, factor] : {Case{false, 2e-5, 1}, {true, 2e-5, 10}, {false, 1e-8, 10}}) {
       if (guard < 2e-5 && q != 1e-14) continue;
       Options o = options(1e-4, 10, 0.3);
-      o.equilibrate = scaled, o.guard = guard, o.gap = 0.3;
+      o.equilibrate = scaled, o.guard = guard;
       const std::string name = "q " + sci(q) + ", guard " + sci(guard) + (scaled ? ", scaled" : "");
       const Result r = check_solve(name, *a, o, factor, ref);
       CHECK_LE(r.st.root_size, 250);
@@ -256,7 +256,7 @@ TEST(singular_leaf_blocks) {
   const auto g = body(1000);
   Options o = options(1e-4);
   o.sample = 100;
-  const Tree t = build_tree(g->points(), {o.nleaf, 0});
+  const Tree t = build_tree(g->points(), {o.nleaf, o.gap});
   std::vector<int> p = range(0, 1000);
   const int x = t.first(t.depth) + 4;
   CHECK(t.size(x) <= t.size(x + 1));

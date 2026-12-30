@@ -1,4 +1,4 @@
-// Cluster tree (rank-median split), dual tree traversal lists, distance-2 colours.
+// Cluster tree (split at a gap or at the median), dual tree traversal lists, distance-2 colours.
 // Nodes use heap numbers: root 1, children 2i and 2i+1, level l = nodes [2^l, 2^(l+1)).
 #pragma once
 #include <cstdint>
@@ -13,8 +13,8 @@ double diam(const Box3& a);
 double dist(const Box3& a, const Box3& b);
 
 struct TreeOptions {
-  int nleaf = 50;  // largest leaf size
-  double gap = 0;  // > 0: cut at a coordinate gap above gap * side in the middle 25 % (multi-sheet bodies)
+  int nleaf = 50;    // largest leaf size
+  double gap = 0.3;  // cut at a coordinate gap above gap * side in the middle 25 %; 0: always at the median  (eq:gap)
 };
 
 struct Tree {

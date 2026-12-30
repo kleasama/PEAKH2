@@ -544,7 +544,7 @@ TEST(build_that_fails_after_a_good_one) {
 TEST(entries_that_are_not_finite) {
   const auto g = body(n2);
   const Options o = levels2(1e-4);
-  const Tree t = build_tree(g->points(), {o.nleaf, 0});
+  const Tree t = build_tree(g->points(), {o.nleaf, o.gap});
   const Lists l = build_lists(t, o.eta);
   const int x = t.first(t.depth), y = l.near[x][0] == x ? l.near[x][1] : l.near[x][0];
   const int i = t.perm[t.beg[x]], j = t.perm[t.beg[y]];
