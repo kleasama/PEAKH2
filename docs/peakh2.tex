@@ -485,16 +485,18 @@ The range of $j$ also obeys $2^{L-\ell-1}\le j\le n-2^{L-\ell-1}$: 1 DoF for eac
 \label{eq:adm}
 \end{equation}
 \begin{algorithm}[H]
-\caption{Dual tree traversal (\code{build_lists}); start: \textsc{Traverse}(root, root)}\label{alg:traverse}
+\caption{Dual tree traversal (\code{build_lists})}\label{alg:traverse}
 \begin{algorithmic}[1]
-\Procedure{Traverse}{$X,Y$}
-\If{$X\ne Y$ and $\adm(X,Y)$} add $Y$ to $\Far(X)$; \Return \EndIf
-\State add $Y$ to $\Near(X)$
-\If{$X$ is not a leaf} \textsc{Traverse}($X_a,Y_b$) for $a,b\in\{1,2\}$ \EndIf
-\EndProcedure
+\State $\Near(\text{root})\gets\{\text{root}\}$
+\For{$\ell=1,\dots,L$}
+\For{all boxes $X$ of level $\ell$ \textbf{in parallel}, all children $Y$ of the boxes in $\Near(X^+)$, ascending}
+\If{$X\ne Y$ and $\adm(X,Y)$} add $Y$ to $\Far(X)$ \textbf{else} add $Y$ to $\Near(X)$ \EndIf
+\EndFor
+\For{all boxes $X$ of level $\ell$ \textbf{in parallel}} $\Ring(X)$ from \eqref{eq:ring} \EndFor
+\EndFor
 \end{algorithmic}
 \end{algorithm}
-Each pair joins boxes of 1 level. $X\in\Near(X)$. Both lists are symmetric, because \eqref{eq:adm} is symmetric. The 2-hop ring is
+Each pair joins boxes of 1 level. $X\in\Near(X)$. Both lists are symmetric, because \eqref{eq:adm} is symmetric. They are sorted, because $\Near(X^+)$ is sorted. The 2-hop ring is
 \begin{equation}
 \Ring(X)=\Big(\bigcup_{B\in\Near(X)}\Near(B)\Big)\setminus\Near(X).
 \label{eq:ring}
@@ -505,7 +507,7 @@ $\Near$ defines the neighbour graph of a level. $\Ring(X)$ is the set of boxes a
 Each index pair $(i,j)$ is in exactly 1 far block or 1 leaf near block.
 \end{prop}
 \begin{proof}
-The root pair covers all index pairs 1 time. Line 4 of Algorithm~\ref{alg:traverse} replaces a pair by 4 pairs that cover it 1 time. The recursion stops at far pairs and at leaf pairs.
+The root pair covers all index pairs 1 time. Each level of Algorithm~\ref{alg:traverse} replaces each near pair by its 4 child pairs, which cover it 1 time. Far pairs and near pairs of leaves stay.
 \end{proof}
 
 \begin{figure}[H]

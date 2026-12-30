@@ -121,12 +121,28 @@ TEST(box_distance_and_admissibility) {
 }
 
 TEST(a_node_is_near_to_itself) {
-  // The box of an empty node is inverted: its distance to itself is infinite.
+  // The box of an empty node is inverted: its distance to each box, also to itself, is infinite.
   Tree t;
-  t.beg = t.end = {0, 0};
-  t.box.assign(2, Box3{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}});
+  t.depth = 1;
+  t.beg = t.end = {0, 0, 0, 0};
+  t.box.assign(4, Box3{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}});
   const Lists l = build_lists(t, 2);
-  CHECK(l.near[1] == std::vector<int>({1}) && l.far[1].empty() && l.top == 1);
+  CHECK(l.near == std::vector<std::vector<int>>({{}, {1}, {2}, {3}}));
+  CHECK(l.far == std::vector<std::vector<int>>({{}, {}, {3}, {2}}) && l.top == 1);
+}
+
+TEST(lists_follow_the_rule_at_its_limit) {
+  // Regular mesh: for some pairs of boxes the diameter is equal to the distance, up to the rounding.
+  const Tree t = tree(two_plates(1058, 0.3).x, 50, 0.3);
+  const Lists l = build_lists(t, 1);
+  int limit = 0;
+  for (int s = 1; s < t.nodes(); s++) {
+    const auto far = [&](int r) { return admissible(t.box[s], t.box[r], 1); };
+    CHECK(std::none_of(l.near[s].begin(), l.near[s].end(), far) && std::all_of(l.far[s].begin(), l.far[s].end(), far));
+    for (int r : l.far[s])
+      limit += std::max(diam(t.box[s]), diam(t.box[r])) > dist(t.box[s], t.box[r]) * (1 - 1e-14);
+  }
+  CHECK(limit > 0);
 }
 
 TEST(traversal_covers_each_index_pair_one_time) {
@@ -142,6 +158,7 @@ TEST(traversal_covers_each_index_pair_one_time) {
       };
       int top = t.depth + 1;
       for (int s = 1; s < t.nodes(); s++) {
+        for (const auto* v : {&l.near[s], &l.far[s], &l.ring[s]}) CHECK(std::is_sorted(v->begin(), v->end()));
         for (int r : l.far[s]) {
           mark(s, r);
           CHECK(admissible(t.box[s], t.box[r], eta) && level_of(s) == level_of(r));

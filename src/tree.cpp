@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <functional>
 #include <stdexcept>
 
 #include "threads.hpp"
@@ -22,7 +23,9 @@ double dist(const Box3& a, const Box3& b) {
   }
   return std::sqrt(s);
 }
-bool admissible(const Box3& a, const Box3& b, double eta) {
+// Not inline: each inlined copy can round in its own way (fused products), and on a regular mesh 2 boxes can be
+// exactly at the limit.
+[[gnu::noinline]] bool admissible(const Box3& a, const Box3& b, double eta) {
   const double d = dist(a, b);
   return d > 0 && std::max(diam(a), diam(b)) <= eta * d;
 }
@@ -105,20 +108,6 @@ Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
   return t;
 }
 
-namespace {
-// Dual tree traversal: each inadmissible pair goes to near and, above the leaves, to its 4 child pairs.
-void traverse(const Tree& t, Lists& l, int s, int r) {
-  if (s != r && admissible(t.box[s], t.box[r], l.eta)) {
-    l.far[s].push_back(r);
-    return;
-  }
-  l.near[s].push_back(r);
-  if (s >= t.first(t.depth)) return;
-  for (int a = 0; a < 2; a++)
-    for (int b = 0; b < 2; b++) traverse(t, l, 2 * s + a, 2 * r + b);
-}
-}  // namespace
-
 bool Lists::is_near(int s, int t) const {
   return std::binary_search(near[s].begin(), near[s].end(), t);
 }
@@ -126,27 +115,56 @@ bool Lists::is_far(int s, int t) const {
   return std::binary_search(far[s].begin(), far[s].end(), t);
 }
 
+namespace {
+// f(from, to) for the runs of boxes that make up a level.  At most 64 runs, so each can have its own work arrays.
+void for_runs(const Tree& t, int level, const std::function<void(int, int)>& f) {
+  const int runs = std::min(t.count(level), 64), size = t.count(level) / runs;  // powers of 2
+  pfor(runs, [&](std::int64_t run) {
+    const int from = t.first(level) + int(run) * size;
+    f(from, from + size);
+  });
+}
+// near and far of a level from the near lists of its parents: these are sorted, so the new lists are sorted too.
+void near_and_far(const Tree& t, int level, Lists& l) {
+  for_runs(t, level, [&](int from, int to) {
+    std::vector<int> near, far;  // the lists are copies: no spare capacity
+    for (int s = from; s < to; s++) {
+      near.clear(), far.clear();
+      for (int parent : l.near[s / 2])
+        for (int r : {2 * parent, 2 * parent + 1})
+          (s != r && admissible(t.box[s], t.box[r], l.eta) ? far : near).push_back(r);
+      l.near[s] = near, l.far[s] = far;
+    }
+  });
+}
+void rings(const Tree& t, int level, Lists& l) {
+  const int first = t.first(level);
+  for_runs(t, level, [&](int from, int to) {
+    std::vector<int> seen(t.count(level), 0), ring;  // seen[y - first] = s: y is in near[s] or in ring[s]
+    for (int s = from; s < to; s++) {
+      ring.clear();
+      for (int z : l.near[s]) seen[z - first] = s;
+      for (int z : l.near[s])
+        for (int y : l.near[z])
+          if (seen[y - first] != s) seen[y - first] = s, ring.push_back(y);
+      std::sort(ring.begin(), ring.end());
+      l.ring[s] = ring;
+    }
+  });
+}
+}  // namespace
+
 Lists build_lists(const Tree& t, double eta) {
   Lists l;
   l.eta = eta;
   l.near.resize(t.nodes());
   l.far.resize(t.nodes());
   l.ring.resize(t.nodes());
-  traverse(t, l, 1, 1);
-  l.top = t.depth + 1;
-  std::vector<int> seen(t.nodes(), 0);
-  for (int i = t.nodes() - 1; i >= 1; i--) {
-    std::sort(l.near[i].begin(), l.near[i].end());
-    std::sort(l.far[i].begin(), l.far[i].end());
-    if (!l.far[i].empty()) l.top = std::min(l.top, level_of(i));
-  }
-  for (int i = 1; i < t.nodes(); i++) {
-    for (int z : l.near[i]) seen[z] = i;
-    for (int z : l.near[i])
-      for (int y : l.near[z])
-        if (seen[y] != i) seen[y] = i, l.ring[i].push_back(y);
-    std::sort(l.ring[i].begin(), l.ring[i].end());
-  }
+  l.near[1] = {1};
+  for (int level = 1; level <= t.depth; level++) near_and_far(t, level, l), rings(t, level, l);
+  // The nodes are in the order of the levels.
+  const auto coarsest = std::find_if(l.far.begin(), l.far.end(), [](const auto& far) { return !far.empty(); });
+  l.top = coarsest == l.far.end() ? t.depth + 1 : level_of(int(coarsest - l.far.begin()));
   return l;
 }
 
