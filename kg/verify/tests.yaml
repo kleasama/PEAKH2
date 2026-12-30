@@ -8,7 +8,7 @@
   src: [tests/solver_ref.hpp]
   uses: [test.harness]
 - id: test.accuracy
-  is: error against dense LU <= 10 eps for eps = 1e-3, 1e-5, 1e-7
+  is: error against dense LU <= eps for eps = 1e-3, 1e-5, 1e-7
   doc: [tab:tests, sec:accuracy]
   src: [tests/test_solver.cpp#error_follows_the_tolerance, tests/test_rss.cpp#error_against_dense_lu,
         tests/test_rss.cpp#rwg_systems_against_dense_lu]
