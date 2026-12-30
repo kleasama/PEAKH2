@@ -200,7 +200,7 @@ $F$; $F_0$, $w_0$ & flops; flops ($8\cdot10^6$) and least side of a tile in a bo
 \label{sec:options}
 \begin{table}[H]
 \centering
-\caption{Options (\code{struct Options}, \code{src/h2.hpp}).}\label{tab:options}
+\caption{Options (\code{struct Options}, \code{src/context.hpp}).}\label{tab:options}
 \begin{tabular}{@{}llL{84mm}l@{}}
 \toprule
 name & default & meaning & use\\
@@ -1889,7 +1889,8 @@ file (\code{src/}) & content & chapter\\
 \code{comm} & owner map, keys, \code{Exchange}, \code{guarded}, \code{CollectiveError}, block sum and broadcast & \ref{ch:parallel}, \ref{ch:notes}\\
 \code{kernel.hpp}, \code{kernel_rwg}, \code{kernel_synth} & entry providers, meshes & \ref{ch:integral}\\
 \code{far_pairs} & SIMD blocks of far triangle pairs & \ref{sec:farpairs}\\
-\code{h2.hpp}, \code{h2_build} & options, context, scaling, nested ID and its test, recompression, near blocks, product & \ref{ch:h2}\\
+\code{context} & options and their checks, counters, data that all modules share, matrix entries & \ref{ch:conventions}, \ref{ch:h2}\\
+\code{h2.hpp}, \code{h2_build} & scaling, nested ID and its test, recompression, near blocks, product & \ref{ch:h2}\\
 \code{rss} & RS-S LU and solve & \ref{ch:rss}, \ref{ch:parallel}\\
 \code{root} & distributed dense LU & \ref{ch:rss}\\
 \code{solver} & facade, scaling and size check of vectors, scatter, gather, sampled residual & \ref{ch:notes}\\

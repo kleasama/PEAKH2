@@ -27,11 +27,11 @@
 - id: limit.boxes
   is: a node number has 29 bits in a block key
   doc: [sec:types, eq:key]
-  src: [src/h2_build.cpp#Context::set_up, src/comm.cpp#key]
+  src: [src/context.cpp#Context::set_up, src/comm.cpp#key]
 - id: limit.shared_tree
   is: each process holds points, tree and lists of the full problem
   doc: [eq:replicated, tab:limits]
-  src: [src/h2.hpp#Context]
+  src: [src/context.hpp#Context]
 - id: limit.tolerance
   is: a Gram hides singular values below 1e-8 of the largest; eps < 1e-8 keeps the ID ranks
   doc: [tab:limits, sec:recompress, tab:smalleps]

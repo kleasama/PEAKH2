@@ -9,7 +9,7 @@
   is: local vector rows = contiguous tree positions, checked; scatter and gather change to DoF order
   doc: [sec:use, tab:errors]
   src: [src/solver.cpp#Solver::check, src/solver.cpp#Solver::scatter, src/solver.cpp#Solver::gather,
-        src/h2_build.cpp#Context::local_range]
+        src/context.cpp#Context::local_range]
   uses: [conv.numbering, par.partition, par.errors]
   tests: [test.input]
 - id: solver.residual
@@ -21,6 +21,6 @@
 - id: solver.keep_h2
   is: the LU consumes the H2 blocks; keep_h2 keeps a copy for products after the LU
   doc: [tab:data, tab:options]
-  src: [src/solver.cpp#Solver::apply, src/h2.hpp#keep_h2]
+  src: [src/solver.cpp#Solver::apply, src/context.hpp#keep_h2]
   uses: [h2.apply, rss.factor]
   tests: [test.solver]

@@ -20,7 +20,7 @@
   is: "build: 1 PEAKMOM call per touching pair and process; EFIE: 1 for (t, s), (s, t)"
   doc: [sec:nearpairs, alg:nearpairs, tab:touching]
   src: [src/kernel.hpp#with_memory, src/kernel_rwg.cpp#RwgKernel::Memory, src/kernel_rwg.cpp#RwgKernel::near_pair,
-        src/h2.hpp#memory]
+        src/context.hpp#memory]
   uses: [kernel.rwg, kernel.farpairs, dense.mat]
   tests: [test.nearpairs]
 - id: kernel.point

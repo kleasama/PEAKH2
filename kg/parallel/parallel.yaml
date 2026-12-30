@@ -46,11 +46,11 @@
 - id: par.communicator
   is: Context has its own copy of the communicator; no message of the caller can match
   doc: [sec:exchange]
-  src: [src/h2_build.cpp#MPI_Comm_dup, src/h2_build.cpp#MPI_Comm_free]
+  src: [src/context.cpp#MPI_Comm_dup, src/context.cpp#MPI_Comm_free]
 - id: par.errors
   is: "together: wrong input on 1 process throws on all; guarded: a later fault on 1 ends the job"
   doc: [sec:errors, tab:errors]
-  src: [src/comm.cpp#guarded, src/comm.cpp#together, src/solver.cpp#Solver::check, src/h2_build.cpp#Context::set_up,
+  src: [src/comm.cpp#guarded, src/comm.cpp#together, src/solver.cpp#Solver::check, src/context.cpp#Context::set_up,
         src/comm.hpp#CollectiveError, src/root.cpp#CollectiveError]
   tests: [test.abort, test.root, test.input]
 - id: par.wires
@@ -93,6 +93,6 @@
 - id: par.model
   is: "replay model of build, LU, solve: 1 measured rate per phase, then tasks and items on P clocks"
   doc: [sec:replay, tab:replaycost, eq:wave, fig:replay]
-  src: [bench/replay.cpp#Replay, bench/clock.hpp#Clock, bench/clock.hpp#Phase, src/rss.hpp#trace_, src/h2.hpp#trace]
+  src: [bench/replay.cpp#Replay, bench/clock.hpp#Clock, bench/clock.hpp#Phase, src/rss.hpp#trace_, src/context.hpp#trace]
   uses: [par.round, par.root_lu, par.cost, dense.tiles]
   tests: [test.rss, test.bench]

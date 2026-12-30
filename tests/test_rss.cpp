@@ -365,18 +365,20 @@ TEST(statistics_do_not_depend_on_the_process_number) {
   Options o = options(1e-4);
   o.guard = 0.3;
   Stats st[2];
+  double norm[2];
   int i = 0;
   for (MPI_Comm c : {MPI_COMM_WORLD, MPI_COMM_SELF}) {
     Solver s(*a, o, c);
     s.build();
     s.factor();
+    norm[i] = s.context().norm;
     st[i++] = s.context().st;
   }
   const auto& [p, q] = st;
   CHECK(q.guarded > 0 && q.fill_added > 0 && q.resampled > 0 && q.min_pivot < 1);
   CHECK(p.guarded == q.guarded && p.fill_added == q.fill_added);
   CHECK(p.resampled == q.resampled && p.root_size == q.root_size);
-  CHECK(p.scale == q.scale && p.min_pivot == q.min_pivot && p.root_pivot == q.root_pivot);
+  CHECK(norm[0] == norm[1] && p.min_pivot == q.min_pivot && p.root_pivot == q.root_pivot);
   CHECK(sum(double(p.entries)) == double(q.entries) && sum(double(p.updates)) == double(q.updates));
   CHECK(q.b_peak >= std::max(q.b_h2, q.b_factor) && q.b_peak < 16 * large * large);
   for (double t : {q.t_near, q.t_sample, q.t_id, q.t_coup, q.t_recomp, q.t_gram, q.t_pivot, q.t_panel, q.t_update,
