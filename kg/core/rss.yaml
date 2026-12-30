@@ -77,7 +77,7 @@
 - id: rss.screen
   is: skip an update with |G| |H| <= tau / screen
   doc: [eq:screen]
-  src: [src/rss_factor.cpp#cut_, src/context.hpp#screen]
+  src: [src/rss_factor.cpp#screen_, src/context.hpp#screen]
   uses: [rss.update, rss.scale]
   tests: [test.rss]
 - id: rss.order

@@ -100,13 +100,13 @@ void Rss::forward(std::vector<Mat>& x, std::vector<Mat>& y) const {
 
 // Every process holds the full root vector.
 void Rss::solve_root(std::vector<Mat>& x, int cols) const {
-  const int f = c_.tree.first(f_.root_level);
+  const int first = c_.tree.first(f_.root_level);
   const auto boxes = c_.homes(f_.root_level);
   Mat z(f_.root->size(), cols);
-  for (int p : boxes) z.set(f_.root_begin[p - f], 0, x[p]);
+  for (int p : boxes) z.set(f_.root_begin[p - first], 0, x[p]);
   share_sum(c_.comm, z);
   f_.root->solve(z, c_.st.c_solve);
-  for (int p : boxes) x[p] = z.block(f_.root_begin[p - f], 0, f_.k[p], cols);
+  for (int p : boxes) x[p] = z.block(f_.root_begin[p - first], 0, f_.k[p], cols);
 }
 
 // Reverse order, root to leaf level: y <- y - H_S x, y(p) -= H(p, q) x(q), then x <- V x + T^c y.  (eq:backward-sweep)

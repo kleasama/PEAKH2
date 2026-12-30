@@ -32,9 +32,9 @@ struct Panel {  // of a near slot; no matrix if this process does not have the p
   const Mat* m = nullptr;
   double norm = 0;
 };
-struct UpdateRow {  // the targets (x, y) of 1 panel G(x, b) with all panels H(b, y)
-  std::size_t g;    // slot of G(x, b)
-  Range h;          // slots of H(b, y)
+struct UpdateRow {     // the targets (x, y) of 1 panel G(x, b) with all panels H(b, y)
+  std::size_t g_slot;  // of G(x, b)
+  Range h_slots;       // of H(b, y)
   std::int64_t done, skipped;
   std::vector<std::array<int, 3>> trace;
 };
@@ -108,14 +108,14 @@ class Elimination {
   Context& c_;
   H2& h_;
   const double tau_;                       // absolute fill threshold eps * s
-  const double cut_;                       // a product with |G| |H| <= cut_ is skipped  (eq:screen)
+  const double screen_;                    // a product with |G| |H| <= screen_ is skipped  (eq:screen)
   std::array<std::vector<Mat>, 2> basis_;  // [side][box]: bases in active coordinates, at home
   BlockMap near_, fill_;                   // working blocks of the current level
   Factors f_;
 };
 
 Elimination::Elimination(Context& c, H2& h)
-    : c_(c), h_(h), tau_(c.opt.eps * c.norm), cut_(c.opt.screen > 0 ? tau_ / c.opt.screen : -1) {
+    : c_(c), h_(h), tau_(c.opt.eps * c.norm), screen_(c.opt.screen > 0 ? tau_ / c.opt.screen : -1) {
   const Tree& t = c.tree;
   f_.n.assign(t.nodes(), 0);
   f_.k.assign(t.nodes(), 0);
@@ -374,14 +374,14 @@ std::vector<Panel> Elimination::find_panels(const Round& r, const BlockMap& rece
 
 // A target gets at most 1 product in a round, so it has 1 writer.  (prop:writer)
 void Elimination::update_row(const Round& r, const std::vector<Panel>& panel, UpdateRow& row) {
-  const Panel& g = panel[row.g];
-  const int b = r.near[row.g].b, x = r.near[row.g].x;
+  const Panel& g = panel[row.g_slot];
+  const int b = r.near[row.g_slot].b, x = r.near[row.g_slot].x;
   std::vector<std::function<void()>> products;
-  for (std::size_t i = row.h.begin; i < row.h.end; i++) {
+  for (std::size_t i = row.h_slots.begin; i < row.h_slots.end; i++) {
     const Panel& h = panel[i];
     const int y = r.near[i].x;
     if (!owns(x, y)) continue;
-    if (g.norm * h.norm <= cut_) {
+    if (g.norm * h.norm <= screen_) {
       row.skipped++;
       continue;
     }
@@ -467,33 +467,33 @@ Mat Elimination::take_block(int x, int y) {
 
 // Dense matrix of all blocks of the root level, at the owners of its column tiles.  (sec:root)
 void Elimination::assemble_root() {
-  const int f = c_.tree.first(f_.root_level);
+  const int first = c_.tree.first(f_.root_level), boxes = c_.tree.count(f_.root_level);
   std::vector<int>& begin = f_.root_begin;
-  begin.assign(f + 1, 0);
-  for (int i = 0; i < f; i++) begin[i + 1] = begin[i] + f_.k[f + i];
-  f_.root = std::make_unique<RootLu>(c_.comm, begin[f], c_.opt.root_tile);
+  begin.assign(boxes + 1, 0);
+  for (int i = 0; i < boxes; i++) begin[i + 1] = begin[i] + f_.k[first + i];
+  f_.root = std::make_unique<RootLu>(c_.comm, begin[boxes], c_.opt.root_tile);
   RootLu& root = *f_.root;
   Exchange ex(c_.comm);
   BlockMap block;
   std::vector<BlockTask> tasks;
-  std::vector<std::vector<int>> use(f);  // [column box]: row boxes of the blocks for the tiles of this process
-  for (int y = f; y < 2 * f; y++) {
-    const std::vector<int> to = root.homes(begin[y - f], f_.k[y]);
+  std::vector<std::vector<int>> use(boxes);  // [column box]: row boxes of the blocks for the tiles of this process
+  for (int y = first; y < first + boxes; y++) {
+    const std::vector<int> to = root.processes_of(begin[y - first], f_.k[y]);
     const bool here = std::count(to.begin(), to.end(), c_.rank) > 0;
-    for (int x = f; x < 2 * f; x++) {
+    for (int x = first; x < first + boxes; x++) {
       const auto k = key(Kind::Aux, x, y);
       if (owns(x, y)) tasks.push_back({x, y, &block[k]});
       if (f_.k[x] == 0) continue;
       for (int p : to) ex.add(k, c_.owner.own(x, y), p);
-      if (here) use[y - f].push_back(x);
+      if (here) use[y - first].push_back(x);
     }
   }
   pfor_each(tasks, [&](const BlockTask& t) { *t.out = take_block(t.x, t.y); });
   ex.run(block, block, c_.st.c_factor);
-  pfor(f, [&](std::int64_t j) {
+  pfor(boxes, [&](std::int64_t j) {
     for (int x : use[j]) {
-      Mat& b = at(block, key(Kind::Aux, x, f + int(j)));
-      root.add(begin[x - f], begin[j], b);
+      Mat& b = at(block, key(Kind::Aux, x, first + int(j)));
+      root.add(begin[x - first], begin[j], b);
       b = Mat();
     }
   });
