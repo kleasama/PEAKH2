@@ -205,12 +205,17 @@ std::vector<IdSide> id_sides(Context& c, const H2& h, int level) {
   return sides;
 }
 
+// Data of the columns of all sides.
+struct Points {
+  std::vector<double> x;  // coordinates in tree order
+  Spread spread;
+};
 // Adds the columns of the next sample (alg:sample) and of its test (tab:testcolumns).
-void add_columns(const Context& c, const std::vector<double>& xyz, IdSide& w) {
+void add_columns(const Context& c, const Points& p, IdSide& w) {
   constexpr int tile = 64;  // columns of a tile
-  add_new(w.smp, far_sample(c.tree, c.lists, w.x, w.want));
+  add_new(w.smp, far_sample(c.tree, c.lists, p.spread, w.x, w.want));
   w.fit = int(w.smp.size());
-  add_new(w.smp, far_nearest(c.tree, c.lists, xyz, w.x, c.opt.check, w.smp));
+  add_new(w.smp, far_nearest(c.tree, c.lists, p.x, w.x, c.opt.check, w.smp));
   w.near = int(w.smp.size()) - w.fit;
   add_new(w.smp, far_random(c.tree, c.lists, w.x, c.opt.check, 2 * w.want + w.side));
   while (w.tile_begin.back() < int(w.smp.size()))
@@ -218,12 +223,12 @@ void add_columns(const Context& c, const std::vector<double>& xyz, IdSide& w) {
 }
 
 // Evaluates the new columns of the sides: tile i at group member i mod size.  The home gets all tiles.
-void sample_tiles(Context& c, const std::vector<double>& xyz, std::vector<IdSide>& sides, BlockMap& tiles) {
+void sample_tiles(Context& c, const Points& p, std::vector<IdSide>& sides, BlockMap& tiles) {
   const Timer timer{c.st.t_sample};
   std::vector<int> old(sides.size());  // number of tiles that exist
   pfor(std::int64_t(sides.size()), [&](std::int64_t q) {
     old[q] = sides[q].tiles();
-    add_columns(c, xyz, sides[q]);
+    add_columns(c, p, sides[q]);
   });
   struct Task { const IdSide* w; int i; Mat* out; };
   std::vector<Task> tasks;
@@ -281,13 +286,13 @@ bool find_basis(const Context& c, H2& h, const IdSide& w, const BlockMap& tiles)
 }
 
 // Nested ID of 1 level.  A side that fails the test keeps all its columns and gets 1.5 x the sample.  (alg:id)
-void id_level(Context& c, H2& h, int level, const std::vector<double>& xyz) {
+void id_level(Context& c, H2& h, int level, const Points& p) {
   std::vector<IdSide> sides = id_sides(c, h, level);
   BlockMap tiles;         // at home: A(cand, smp) of the sides that have not passed
   std::vector<int> fail;  // 1 flag for each side of the level, equal on all processes
   const auto flag = [&](const IdSide& w) -> int& { return fail[2 * (w.x - c.tree.first(level)) + w.side]; };
   for (int fails = 1; fails > 0;) {
-    sample_tiles(c, xyz, sides, tiles);
+    sample_tiles(c, p, sides, tiles);
     const Timer timer{c.st.t_id};
     fail.assign(2 * c.tree.count(level), 0);
     pfor_each(sides, [&](const IdSide& w) {
@@ -303,22 +308,23 @@ void id_level(Context& c, H2& h, int level, const std::vector<double>& xyz) {
   }
 }
 
-// Coordinates of process 0 in tree order: the columns of the ID test must be equal on all processes.
-std::vector<double> tree_points(const Context& c) {
+// Coordinates of process 0: the columns of the ID and of its test must be equal on all processes.
+Points tree_points(const Context& c) {
   auto p = c.a.points();
   share_from(c.comm, 0, p);
   std::vector<double> x(p.size());
   for (std::size_t i = 0; i < c.tree.perm.size(); i++)
     std::copy_n(&p[3 * std::size_t(c.tree.perm[i])], 3, &x[3 * i]);
-  return x;
+  auto spread = spread_points(c.tree, x);
+  return {std::move(x), std::move(spread)};
 }
 
 // Bases and skeletons, leaves first.
 void nested_bases(Context& c, H2& h) {
   for (auto* v : {&h.u, &h.v}) v->resize(c.tree.nodes());
   for (auto* v : {&h.su, &h.sv}) v->resize(c.tree.nodes());
-  const auto xyz = tree_points(c);  // 24 N bytes: during the ID only
-  for (int l = c.tree.depth; l >= c.lists.top; l--) id_level(c, h, l, xyz);
+  const Points p = tree_points(c);  // about 31 N bytes: during the ID only
+  for (int l = c.tree.depth; l >= c.lists.top; l--) id_level(c, h, l, p);
   h.share_ranks(c.comm);
 }
 

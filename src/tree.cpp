@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <functional>
+#include <numeric>
 #include <stdexcept>
 
 #include "threads.hpp"
@@ -200,8 +201,50 @@ std::vector<int> bit_reversed(int n, int count) {
 }
 
 namespace {
-// Adds `want` positions of the boxes g to out, or all if they have fewer: bit-reversed inside each box.
-void sample_group(const Tree& t, const std::vector<int>& g, int want, std::vector<int>& out) {
+// Not inline, as admissible(): on a regular mesh many distances are equal, up to the rounding.
+[[gnu::noinline]] double squared_distance(const double* x, const double* y) {
+  double s = 0;
+  for (int c = 0; c < 3; c++) s += (x[c] - y[c]) * (x[c] - y[c]);
+  return s;
+}
+// At most 16 of the positions `from` in the box b: first the one nearest to the centre, then always the one with the
+// largest distance to its nearest point in the list.  Equal distances: the first in `from`.
+std::vector<int> farthest_points(const std::vector<double>& x, const std::vector<int>& from, const Box3& b) {
+  const double centre[3] = {(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2};
+  const auto point = [&](int i) { return &x[3 * std::size_t(i)]; };
+  std::vector<double> d;  // squared distance to the nearest point in the list; -1: in the list
+  for (int i : from) d.push_back(squared_distance(point(i), centre));
+  std::size_t next = std::min_element(d.begin(), d.end()) - d.begin();
+  std::fill(d.begin(), d.end(), HUGE_VAL);
+  std::vector<int> out(std::min<std::size_t>(16, from.size()));
+  for (int& chosen : out) {
+    chosen = from[next];
+    d[next] = -1;
+    for (std::size_t i = 0; i < d.size(); i++) d[i] = std::min(d[i], squared_distance(point(from[i]), point(chosen)));
+    next = std::max_element(d.begin(), d.end()) - d.begin();
+  }
+  return out;
+}
+}  // namespace
+
+Spread spread_points(const Tree& t, const std::vector<double>& x) {
+  Spread s(t.nodes());
+  for (int l = t.depth; l >= 0; l--)
+    pfor(t.count(l), [&](std::int64_t i) {
+      const int b = t.first(l) + int(i);
+      std::vector<int> from(l == t.depth ? t.size(b) : 0);
+      std::iota(from.begin(), from.end(), t.beg[b]);
+      if (l < t.depth)
+        for (int ch : {2 * b, 2 * b + 1}) from.insert(from.end(), s[ch].begin(), s[ch].end());
+      s[b] = farthest_points(x, from, t.box[b]);
+    });
+  return s;
+}
+
+namespace {
+// Adds `want` positions of the boxes g to out, or all if they have fewer.  A box gives its spread points first, then
+// the others in bit-reversed order.
+void sample_group(const Tree& t, const Spread& spread, const std::vector<int>& g, int want, std::vector<int>& out) {
   std::int64_t total = 0;
   for (int c : g) total += t.size(c);
   int left = int(std::min<std::int64_t>(want, total));
@@ -217,12 +260,17 @@ void sample_group(const Tree& t, const std::vector<int>& g, int want, std::vecto
       left -= a;
     }
   }
-  for (std::size_t k = 0; k < g.size(); k++)
-    for (int p : bit_reversed(t.size(g[k]), take[k])) out.push_back(t.beg[g[k]] + p);
+  for (std::size_t k = 0; k < g.size(); k++) {
+    if (take[k] == 0) continue;
+    auto v = spread[g[k]], rest = bit_reversed(t.size(g[k]), take[k]);
+    for (int& p : rest) p += t.beg[g[k]];
+    add_new(v, rest);
+    out.insert(out.end(), v.begin(), v.begin() + take[k]);
+  }
 }
 }  // namespace
 
-std::vector<int> far_sample(const Tree& t, const Lists& l, int node, int count) {
+std::vector<int> far_sample(const Tree& t, const Lists& l, const Spread& spread, int node, int count) {
   std::vector<int> upper, out;
   for (int a = node >> 1; a >= 1; a >>= 1) upper.insert(upper.end(), l.far[a].begin(), l.far[a].end());
   const auto& same = l.far[node];
@@ -233,8 +281,8 @@ std::vector<int> far_sample(const Tree& t, const Lists& l, int node, int count) 
     return int(std::min<std::int64_t>(s, count));
   };
   const int a = std::min(points(same), std::max(count / 2, count - points(upper)));
-  sample_group(t, same, a, out);
-  sample_group(t, upper, count - a, out);
+  sample_group(t, spread, same, a, out);
+  sample_group(t, spread, upper, count - a, out);
   return out;
 }
 

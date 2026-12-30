@@ -37,7 +37,7 @@
   src: [tests/test_loops.cpp]
   uses: [test.harness, test.reference]
 - id: test.tree
-  is: split, admissibility, exact cover of all index pairs, ring, colours, samples
+  is: split, admissibility, exact cover of all index pairs, ring, colours, spread points, samples
   doc: [tab:tests]
   src: [tests/test_tree.cpp]
   uses: [test.harness]

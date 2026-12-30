@@ -39,11 +39,17 @@
   src: [src/tree.cpp#colour_level]
   uses: [tree.lists, tree.ring]
   tests: [test.tree]
+- id: tree.spread
+  is: farthest-point order of at most 16 points of a box; a parent uses the lists of its children
+  doc: [sec:sample]
+  src: [src/tree.cpp#spread_points, src/tree.cpp#farthest_points]
+  uses: [tree.cluster]
+  tests: [test.tree, test.h2]
 - id: tree.sample
-  is: "far-field sample: half own list, half ancestors; a short half passes the rest on; bit-reversed"
+  is: "far-field sample: half own list, half ancestors; in a box its spread points, then bit-reversed"
   doc: [alg:sample, eq:bitrev]
   src: [src/tree.cpp#far_sample, src/tree.cpp#sample_group, src/tree.cpp#bit_reversed]
-  uses: [tree.lists]
+  uses: [tree.lists, tree.spread]
   tests: [test.tree, test.h2]
 - id: tree.testcolumns
   is: "test columns of the ID: nearest new point of each near far box; pseudo-random far points"

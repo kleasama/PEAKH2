@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <set>
+#include <tuple>
 
 #include "solver_ref.hpp"
 
@@ -119,13 +120,13 @@ TEST(product_of_2_spheres_of_different_size) {
 
 // 3 points per wavelength: the first sample of some boxes is too small.
 TEST(boxes_that_fail_the_test_get_a_larger_sample) {
-  const PointKernel a(two_plates(1152, 0.3), 40);
-  Options o = options(1e-6, 50);
-  CHECK(check_product("k 40", a, o, 3).resampled > 0);
+  const PointKernel a(two_plates(1152, 0.5), 50);
+  Options o = options(1e-5, 50);
+  CHECK(check_product("k 50", a, o, 3).resampled > 0);  // 1.0
   o.check = 0;
   Context c(a, o, MPI_COMM_WORLD);
   const H2 h = build_blocks(c);
-  CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 3 * o.eps);  // the case needs the test
+  CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 3 * o.eps);  // 5.1: the case needs the test
 }
 
 // exp(20 i r^2) / (4 pi r): the phase turns faster far from the box, so only the random test columns see the fault.
@@ -264,6 +265,20 @@ TEST(product_on_a_graded_mesh) {
   }
   CHECK_LE(e[1], 1);
   CHECK(e[0] > 10);  // the case needs the scale
+}
+
+// The sample must find the few large cells of a far box: 9.6 and 13 eps without the spread points.
+TEST(product_of_a_box_with_small_and_large_cells) {
+  for (const auto& [levels, eps, eta] : {std::tuple(9, 1e-6, 2.0), {6, 1e-4, 3.0}}) {
+    const KernelPtr a = graded(levels).a;
+    Context c(*a, options(eps, 50, eta), MPI_COMM_WORLD);
+    H2 h = build_blocks(c);
+    recompress(c, h);
+    const Mat d = tree_order(c, dense(*a));
+    Mat e = as_dense(c, h);
+    for (std::int64_t i = 0; i < e.size(); i++) e.data()[i] -= d.data()[i];
+    within("levels " + std::to_string(levels), norm2(e) / norm2(d), 3 * eps);
+  }
 }
 
 TEST(recompression_lowers_ranks_and_keeps_the_error) {

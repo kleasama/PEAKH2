@@ -100,7 +100,7 @@ TEST(tiny_diagonal_entry) {
 }
 
 // Leaves of the second field only have a diagonal block of size q; the large entries are in other near blocks.
-// With a small guard the pivot ratio must see the full block of a box: 12 to 95 eps with the matrix scale alone.
+// With a small guard the pivot ratio must see the full block of a box: 380 eps with the matrix scale alone.
 TEST(tiny_diagonal_blocks) {
   struct Case {
     bool scaled;
@@ -111,10 +111,15 @@ TEST(tiny_diagonal_blocks) {
     const Mat ref = reference(*a);
     for (const auto& [scaled, guard, factor] : {Case{false, 2e-5, 1}, {true, 2e-5, 10}, {false, 1e-8, 10}}) {
       if (guard < 2e-5 && q != 1e-14) continue;
-      Options o = options(1e-4, 10, 0.5);
-      o.equilibrate = scaled, o.guard = guard;
+      Options o = options(1e-4, 10, 0.3);
+      o.equilibrate = scaled, o.guard = guard, o.gap = 0.3;
       const std::string name = "q " + sci(q) + ", guard " + sci(guard) + (scaled ? ", scaled" : "");
-      CHECK_LE(check_solve(name, *a, o, factor, ref).st.root_size, 1000);
+      const Result r = check_solve(name, *a, o, factor, ref);
+      CHECK_LE(r.st.root_size, 250);
+      std::vector<int> leaf(r.tree.n);
+      for (int x = r.tree.first(r.tree.depth); x < r.tree.nodes(); x++)
+        for (int k = r.tree.beg[x]; k < r.tree.end[x]; k++) leaf[r.tree.perm[k]] = x;
+      for (int i = 0; i < 700; i++) CHECK(r.lists.is_near(leaf[i], leaf[i + 700]));  // the scale sees near blocks only
     }
   }
 }

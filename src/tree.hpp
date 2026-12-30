@@ -49,8 +49,13 @@ std::vector<std::vector<int>> colour_level(const Tree& t, const Lists& l, int le
 // Local positions 0..n-1 in bit-reversed order (positions >= n are skipped).  (eq:bitrev)
 std::vector<int> bit_reversed(int n, int count);
 
-// Far-field sample of a node: tree positions, dense near the node, bit-reversed inside each far cluster.  (alg:sample)
-std::vector<int> far_sample(const Tree& t, const Lists& l, int node, int count);
+// For each node at most 16 of its tree positions in farthest-point order (x: coordinates in tree order).  A few large
+// cells between many small ones are found by their place, not by their number.  (sec:sample)
+using Spread = std::vector<std::vector<int>>;
+Spread spread_points(const Tree& t, const std::vector<double>& x);
+// Far-field sample of a node: tree positions, dense near the node; in each far cluster first its spread points, then
+// the others in bit-reversed order.  (alg:sample)
+std::vector<int> far_sample(const Tree& t, const Lists& l, const Spread& spread, int node, int count);
 // Columns for the test of the ID.  far_nearest: from each of the `count` nearest far boxes of the node the
 // nearest point that is not in `skip` (x: coordinates in tree order).  far_random: `count` pseudo-random
 // points of the full far field.  (tab:testcolumns)
