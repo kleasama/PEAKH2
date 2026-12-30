@@ -1,6 +1,6 @@
 # Public class.
 - id: solver.facade
-  is: "Solver: build, factor, solve; each call is collective; vectors get the diagonal scaling"
+  is: "Solver: build, factor; const: solve, apply; each call is collective; vectors get the row scaling"
   doc: [sec:use, tab:equilibrate-use]
   src: [src/solver.hpp#Solver, src/solver.cpp#Solver::factor, src/solver.cpp#Solver::scale]
   uses: [h2.recompress, h2.near, rss.factor, rss.solve, solver.vector, par.errors]

@@ -88,7 +88,7 @@ Local Solver::solve(const Local& b) const {
   });
   return x;
 }
-Local Solver::apply(const Local& x) {
+Local Solver::apply(const Local& x) const {
   if (!blocks_) throw std::logic_error("Solver: no H2 blocks (build() first; keep_h2 for products after factor())");
   check(x.m, rows());
   Local y;

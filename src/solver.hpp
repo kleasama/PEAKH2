@@ -31,7 +31,7 @@ class Solver {
   void build();    // H2 build and recompression; sets the counters of Stats to 0
   void factor();   // RS-S LU
   Local solve(const Local& b) const;
-  Local apply(const Local& x);        // H2 product; after factor() only with keep_h2
+  Local apply(const Local& x) const;  // H2 product; after factor() only with keep_h2
   std::vector<int> dofs() const;      // DoF number of each local row; no messages
   // For small problems: the full vector in DoF order on all processes.
   Local scatter(const Mat& full) const;

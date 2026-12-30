@@ -129,6 +129,19 @@ TEST(keep_h2_allows_products_and_a_second_lu) {
   CHECK(abs_diff(x[0].m, x[1].m) == 0);
 }
 
+// A function that only uses a solver can take it as const.
+TEST(const_solver_gives_products_and_solutions) {
+  const auto a = body(n2);
+  Options o = levels2(1e-4);
+  o.keep_h2 = true;
+  Solver s(*a, o);
+  s.build();
+  s.factor();
+  const Mat b = rhs(n2, 1);
+  const auto product_of_the_solution = [&](const Solver& c) { return c.gather(c.apply(c.solve(c.scatter(b)))); };
+  CHECK_LE(rel_diff(product_of_the_solution(s), b), 1e-3);
+}
+
 TEST(second_build_gives_the_same_bits) {
   const auto a = body(n2);
   const Mat b = rhs(n2, 1);
