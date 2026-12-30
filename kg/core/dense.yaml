@@ -56,7 +56,7 @@
   is: LU with partial pivoting, its triangular solves and the in-place trailing update
   doc: [tab:lapack, eq:records]
   src: [src/dense.cpp#lu, src/dense.cpp#lu_solve, src/dense.cpp#lu_left_lower,
-        src/dense.cpp#lu_right_upper, src/dense.cpp#lu_update]
+        src/dense.cpp#lu_left_upper, src/dense.cpp#lu_right_upper, src/dense.cpp#lu_update]
   uses: [dense.mat]
   tests: [test.dense]
 - id: dense.norm2

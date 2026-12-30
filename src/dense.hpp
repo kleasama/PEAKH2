@@ -97,6 +97,7 @@ Mat complement(const Mat& q);
 // In-place LU with partial pivoting; false if a pivot is exactly 0.
 bool lu(Mat& a, std::vector<int>& ipiv);
 void lu_solve(const Mat& f, const std::vector<int>& ipiv, Mat& b);
+void lu_left_upper(const Mat& f, Mat& b);  // b = U^-1 b
 // b = L^-1 P b (unit lower) and b = b U^-1 of a square LU factor; parallel over parts of b.
 void lu_left_lower(const Mat& f, const std::vector<int>& ipiv, Mat& b);
 void lu_right_upper(const Mat& f, Mat& b);

@@ -102,9 +102,8 @@ void RootLu::solve(Mat& b, CommStats& st) const {
     const int r = begin(k), w = width(k);
     Mat x;
     if (home(k) == rank_) {
-      Mat inverse = Mat::identity(w);
-      lu_right_upper(a_[k].block(r, 0, w, w), inverse);
-      x = mul(inverse, b.block(r, 0, w, b.cols()));
+      x = b.block(r, 0, w, b.cols());
+      lu_left_upper(a_[k].block(r, 0, w, w), x);
     }
     subtract_tile(k, x, 0, r, b, st);
   }

@@ -361,12 +361,15 @@ void lu_update(const Mat& pan, const std::vector<int>& ipiv, int r, Mat& a) {
   ztrsm_("L", "L", "N", "U", &w, &n, &one, pan.data(), &lp, p, &la);
   if (m > 0) zgemm_("N", "N", &m, &n, &w, &neg, pan.data() + w, &lp, p, &la, &one, p + w, &la);
 }
-void lu_solve(const Mat& f, const std::vector<int>& ipiv, Mat& b) {
+void lu_left_upper(const Mat& f, Mat& b) {
   const int n = f.cols(), m = b.cols(), lf = ld(f), lb = ld(b);
   if (n == 0 || m == 0) return;
-  lu_left_lower(f, ipiv, b);
   const cplx one = 1.0;
   ztrsm_("L", "U", "N", "N", &n, &m, &one, f.data(), &lf, b.data(), &lb);
+}
+void lu_solve(const Mat& f, const std::vector<int>& ipiv, Mat& b) {
+  lu_left_lower(f, ipiv, b);
+  lu_left_upper(f, b);
 }
 
 double norm2(const Mat& a) {

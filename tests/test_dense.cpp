@@ -284,9 +284,11 @@ TEST(lu_factors_and_solutions) {
   CHECK(lu(f, p));
   lu_solve(f, p, b);
   CHECK_LE(rel_diff(b, x), 1e-11);
-  lu_left_lower(f, p, e);  // L^-1 P A U^-1 = I
-  lu_right_upper(f, e);
+  lu_left_lower(f, p, e);  // L^-1 P A = U
+  Mat g = e;
+  lu_right_upper(f, e), lu_left_upper(f, g);
   CHECK_LE(abs_diff(e, Mat::identity(30)), 1e-11);
+  CHECK_LE(abs_diff(g, Mat::identity(30)), 1e-11);
 }
 
 // Right-hand sides in parallel parts.
@@ -345,7 +347,7 @@ TEST(lu_reports_a_zero_pivot) {
   CHECK(!lu(a, p));
   Mat e, b(0, 2), c(3, 0);
   CHECK(lu(e, p) && p.empty());
-  lu_solve(e, p, b), lu_left_lower(e, p, b), lu_right_upper(e, c);  // empty systems are legal
+  lu_solve(e, p, b), lu_left_lower(e, p, b), lu_left_upper(e, b), lu_right_upper(e, c);  // empty systems are legal
 }
 
 TEST(norm2_against_the_eigenvalues) {
