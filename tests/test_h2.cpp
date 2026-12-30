@@ -576,7 +576,7 @@ TEST(product_sends_only_the_segments) {
 TEST(options_are_checked) {
   const auto a = body(100);
   const double nan = std::nan("");
-  const auto bad = [&](const char* name, auto Options::*field, auto... values) {
+  const auto bad = [&](const char* rule, auto Options::*field, auto... values) {
     for (const double v : {double(values)...}) {
       Options o;
       o.*field = std::remove_reference_t<decltype(o.*field)>(v);
@@ -586,21 +586,21 @@ TEST(options_are_checked) {
       } catch (const std::invalid_argument& e) {
         what = e.what();
       }
-      if (what != std::string("Options: ") + name) check::fail(name, 0, sci(v) + " gives: " + what);
+      if (what != std::string("Options: ") + rule) check::fail(rule, 0, sci(v) + " gives: " + what);
     }
   };
-  bad("eps", &Options::eps, 0, -1, 1, nan);
-  bad("eta", &Options::eta, 0, -1, nan);
-  bad("nleaf", &Options::nleaf, 0, -1);
-  bad("id_factor", &Options::id_factor, 0, 0.9, nan);
-  bad("sample", &Options::sample, 0, -1, nan);
-  bad("check", &Options::check, -1);
-  bad("gap", &Options::gap, -0.1, nan);
-  bad("guard", &Options::guard, 0, -0.1, 1.1, nan);
-  bad("screen", &Options::screen, -1, nan);
-  bad("root_tile", &Options::root_tile, 0);
+  bad("eps must be > 0 and < 1", &Options::eps, 0, -1, 1, nan);
+  bad("eta must be > 0", &Options::eta, 0, -1, nan);
+  bad("nleaf must be >= 1", &Options::nleaf, 0, -1);
+  bad("id_factor must be >= 1", &Options::id_factor, 0, 0.9, nan);
+  bad("sample must be > 0", &Options::sample, 0, -1, nan);
+  bad("check must be >= 0", &Options::check, -1);
+  bad("gap must be >= 0", &Options::gap, -0.1, nan);
+  bad("guard must be >= 1e-8 and <= 1", &Options::guard, 0, -0.1, 1e-9, 1.1, nan);
+  bad("screen must be >= 0", &Options::screen, -1, nan);
+  bad("root_tile must be >= 1", &Options::root_tile, 0);
   Options least;  // these limits are legal
-  least.guard = 1e-12, least.root_tile = 1;
+  least.guard = 1e-8, least.root_tile = 1;
   Context(*a, least, MPI_COMM_WORLD);
 }
 

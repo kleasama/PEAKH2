@@ -45,10 +45,10 @@ inline const Setting kSettings[] = {
     {"sample", &ph2::Options::sample, "scale of the first far-field sample; larger for a sparse far field"},
     {"check", &ph2::Options::check, "near and random far columns (each) that test the ID; 0: no test"},
     {"equilibrate", &ph2::Options::equilibrate, "1: scale A to D A D, for meshes with small and large elements"},
-    {"id", &ph2::Options::id_factor, "ID tolerance = eps / id"},
-    {"guard", &ph2::Options::guard, "smallest pivot ratio (at least 1e-12); weaker directions go to the skeleton"},
+    {"id_factor", &ph2::Options::id_factor, "ID tolerance = eps / id_factor"},
+    {"guard", &ph2::Options::guard, "smallest pivot ratio (1e-8 or more); weaker directions go to the skeleton"},
     {"screen", &ph2::Options::screen, "skip Schur updates below eps x scale / screen; 0: skip none"},
-    {"root", &ph2::Options::root_tile, "column tile of the root LU"},
+    {"root_tile", &ph2::Options::root_tile, "column tile of the root LU"},
 };
 
 using Values = std::map<std::string, std::string>;

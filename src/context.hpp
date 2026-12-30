@@ -22,7 +22,7 @@ struct Options {
   int check = 16;          // near and random columns (each) that test the ID; a failure: 1.5 x the sample; 0: no test
   double gap = 0;          // > 0: cut a box at a coordinate gap above gap x side, near its middle; 0: rank median
   bool equilibrate = true; // scale A to D A D: the tolerance holds on small and large mesh elements
-  double guard = 2e-5;     // smallest pivot ratio of A_RR; weaker directions go to the skeleton
+  double guard = 2e-5;     // smallest pivot ratio of A_RR, 1e-8 or more; weaker directions go to the skeleton
   double screen = 200;     // skip a Schur update with |G| |H| <= eps * s / screen (0: never skip)
   int root_tile = 96;      // column tile of the distributed root LU
   bool keep_h2 = false;    // keep near and coupling blocks for products after the LU

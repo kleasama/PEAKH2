@@ -14,16 +14,16 @@ void need(bool ok, const char* what) {
   if (!ok) throw std::invalid_argument(what);
 }
 void check(const Options& o) {
-  need(o.eps > 0 && o.eps < 1, "Options: eps");
-  need(o.eta > 0, "Options: eta");
-  need(o.nleaf >= 1, "Options: nleaf");
-  need(o.id_factor >= 1, "Options: id_factor");
-  need(o.sample > 0, "Options: sample");
-  need(o.check >= 0, "Options: check");
-  need(o.gap >= 0, "Options: gap");
-  need(o.guard >= 1e-12 && o.guard <= 1, "Options: guard");
-  need(o.screen >= 0, "Options: screen");
-  need(o.root_tile >= 1, "Options: root_tile");
+  need(o.eps > 0 && o.eps < 1, "Options: eps must be > 0 and < 1");
+  need(o.eta > 0, "Options: eta must be > 0");
+  need(o.nleaf >= 1, "Options: nleaf must be >= 1");
+  need(o.id_factor >= 1, "Options: id_factor must be >= 1");
+  need(o.sample > 0, "Options: sample must be > 0");
+  need(o.check >= 0, "Options: check must be >= 0");
+  need(o.gap >= 0, "Options: gap must be >= 0");
+  need(o.guard >= 1e-8 && o.guard <= 1, "Options: guard must be >= 1e-8 and <= 1");
+  need(o.screen >= 0, "Options: screen must be >= 0");
+  need(o.root_tile >= 1, "Options: root_tile must be >= 1");
 }
 void check(const std::vector<double>& points, int n) {
   need(std::int64_t(points.size()) == 3 * std::int64_t(n), "Kernel: points() needs 3 x size() numbers");
