@@ -254,6 +254,23 @@ TEST(screen_drops_updates_and_keeps_the_error) {
   CHECK_LE(diff(on.x, off.x) / o.eps, 0.01);  // a screen at tau (not tau / 200) gives 0.3
 }
 
+// Each tile of the root is 1 message; narrow tiles also have more receivers.
+TEST(root_tile_has_its_effect) {
+  if (check::procs() == 1) return;
+  const auto a = body(n2);
+  double sent[2], tiles[2];
+  int i = 0;
+  for (int w : {16, 96}) {
+    Options o = levels2(1e-4);
+    o.root_tile = w;
+    const Stats st = run(*a, o, rhs(n2, 1)).st;
+    tiles[i] = (st.root_size - 1) / w + 1;
+    sent[i++] = sum(double(st.c_factor.messages));
+  }
+  CHECK(tiles[0] > tiles[1]);
+  CHECK_LE(tiles[0] - tiles[1], sent[0] - sent[1]);
+}
+
 TEST(trace_lists_each_update_once) {
   const auto a = body(n2);
   Options o = levels2(1e-4);

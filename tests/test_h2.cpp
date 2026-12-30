@@ -456,6 +456,24 @@ TEST(options_are_checked) {
   bad("root_tile", &Options::root_tile, 0);
 }
 
+TEST(eta_and_id_factor_have_their_effect) {
+  const auto a = body(1000);
+  const auto far_blocks = [&](double eta) {
+    const Context c(*a, options(1e-4, 32, eta), MPI_COMM_WORLD);
+    std::size_t n = 0;
+    for (const auto& v : c.lists.far) n += v.size();
+    return double(n);
+  };
+  CHECK_LE(1.5 * far_blocks(1), far_blocks(2));  // 148, 292
+  const auto id_ranks = [&](double factor) {  // before the recompression: it gives equal ranks
+    Options o = options(1e-4);
+    o.id_factor = factor;
+    Context c(*a, o, MPI_COMM_WORLD);
+    return double(total(build_h2(c).ru));
+  };
+  CHECK_LE(1.1 * id_ranks(20), id_ranks(200));  // 1276, 1545
+}
+
 TEST(errors) {
   const auto a = body(100);
   CHECK_THROWS(Context(PointKernel(PointCloud{}, 1), options(1e-4), MPI_COMM_WORLD), std::invalid_argument);
