@@ -350,6 +350,14 @@ TEST(memory_of_the_factorisation) {
   }
 }
 
+// Only packed Grams, records and panels travel.  With full Grams: 10.20 MB (P = 3), 21.26 MB (P = 6).
+TEST(volume_of_the_lu_messages) {
+  const int p = check::procs();
+  if (p != 3 && p != 6) return;
+  const Stats st = run(*body(1000), options(1e-4), rhs(1000, 1)).st;
+  CHECK_LE(sum(double(st.c_factor.bytes)), 1.03 * (p == 3 ? 8.891e6 : 19.666e6));
+}
+
 TEST(second_build_gives_the_same_bits) {
   const auto a = body(n2);
   const Mat b = rhs(n2, 1);

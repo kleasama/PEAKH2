@@ -91,7 +91,7 @@
   src: [tests/test_h2.cpp]
   uses: [test.harness, test.reference]
 - id: test.rss
-  is: "RS-S LU: skeletons, guard, screen, trace, small systems, more processes than boxes"
+  is: "RS-S LU: skeletons, guard, screen, trace, message volume, small systems, few boxes"
   doc: [tab:tests]
   src: [tests/test_rss.cpp]
   uses: [test.harness, test.reference]
