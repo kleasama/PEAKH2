@@ -1,0 +1,150 @@
+// Pivot of 1 box: basis extension, guard, factors and Schur complement.  No tree and no messages.
+#include "pivot.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "solver_ref.hpp"
+
+using namespace ref;
+
+namespace {
+Mat orthonormal(int n, int k, double c) {  // another c gives another space
+  Mat a(n, k), q, r;
+  for (int j = 0; j < k; j++)
+    for (int i = 0; i < n; i++) a(i, j) = std::polar(1.0, 0.7 * i * (j + 1) + c * i * i);
+  qr_thin(a, q, r);
+  return q;
+}
+Mat last(int n, int k) { return Mat::identity(n).block(0, n - k, n, k); }  // the last k unit vectors
+Split split(const Mat& u) { return extend(u, Mat(), 1); }                  // without fill
+Mat diagonal(const std::vector<double>& d) {
+  Mat a(int(d.size()), int(d.size()));
+  for (int i = 0; i < a.rows(); i++) a(i, i) = d[i];
+  return a;
+}
+Mat regular(int n) {  // I + E, |E| < 0.7
+  Mat a = rhs(n, n);
+  for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] *= 0.1 / n;
+  for (int i = 0; i < n; i++) a(i, i) += 1.0;
+  return a;
+}
+// [T^r; U^* - G_S T^r] A [T^c, V - T^c H_S] = [I, 0; 0, S].
+double defect(const Mat& a, const Mat& s, const Pivot& p) {
+  const int n = a.rows(), k = p.us.cols();
+  Mat low = p.us.adjoint(), right = p.vs;
+  gemm('N', 'N', -1.0, p.gs, p.tr, 1.0, low);
+  gemm('N', 'N', -1.0, p.tc, p.hs, 1.0, right);
+  Mat want = Mat::identity(n);
+  want.set(n - k, n - k, s);
+  return rel_diff(mul(mul(vcat(p.tr, low), a), hcat(p.tc, right)), want);
+}
+}  // namespace
+
+TEST(factors_reduce_the_box) {
+  for (int n : {1, 20, 100})  // 100: parallel statements
+    for (int k : {0, n / 3, n}) {
+      const Mat a = regular(n);
+      Mat s = a;
+      const Pivot p = eliminate_box(s, split(orthonormal(n, k, 0.3)), split(orthonormal(n, k, 0.5)), 1, 1e-5);
+      CHECK(p.us.cols() == k && p.vs.cols() == k && s.rows() == k && s.cols() == k);
+      CHECK(!p.guarded && p.added == 0);
+      CHECK_LE(defect(a, s, p), 1e-12);
+    }
+}
+
+// Fill in 3 directions on the row side, in 1 on the column side.
+TEST(bases_of_different_rank_get_a_common_size) {
+  const int n = 30;
+  const Mat a = regular(n), row = orthonormal(n, 3, 0.7), column = orthonormal(n, 1, 0.9);
+  const Split u = extend(orthonormal(n, 4, 0.3), mul(row, row, 'N', 'C'), 1e-3);
+  const Split v = extend(orthonormal(n, 9, 0.5), mul(column, column, 'N', 'C'), 1e-3);
+  Mat s = a;
+  const Pivot p = eliminate_box(s, u, v, 1, 1e-5);
+  CHECK(p.added == 4 && p.us.cols() == 10 && p.vs.cols() == 10);
+  CHECK_LE(rel_diff(mul(p.us, mul(p.us, row, 'C')), row), 1e-12);  // the skeleton holds the fill
+  CHECK_LE(rel_diff(mul(p.vs, mul(p.vs, column, 'C')), column), 1e-12);
+  CHECK_LE(defect(a, s, p), 1e-12);
+}
+
+// Rows and columns of size d: exactly these 3 directions go to the skeleton.
+TEST(weak_directions_go_to_the_skeleton) {
+  for (double d : {0.0, 1e-14, 1e-7}) {
+    std::vector<double> size(40, 1.0);
+    std::fill_n(size.begin(), 3, d);
+    const Mat a = diagonal(size), u = last(40, 6);
+    Mat s = a;
+    const Pivot p = eliminate_box(s, split(u), split(u), 1, 1e-5);
+    CHECK(p.guarded && p.us.cols() == 6 + 3 && p.ratio == 1);
+    CHECK_LE(defect(a, s, p), 1e-12);
+  }
+}
+
+TEST(only_directions_below_2_guards_are_weak) {
+  const double g = 1e-3;
+  std::vector<double> d(40, 1.0);
+  d[0] = 0, d[1] = 1.5 * g, d[2] = 10 * g;
+  Mat a = diagonal(d);
+  const Pivot p = eliminate_box(a, split(last(40, 6)), split(last(40, 6)), 1, g);
+  CHECK(p.guarded && p.us.cols() == 6 + 2);
+  CHECK_LE(std::abs(p.ratio / (10 * g) - 1), 1e-12);
+}
+
+// 1 large, 1 zero and 98 small singular values: without the zero the ratio is again below the guard.
+TEST(second_failure_keeps_all_directions) {
+  const int n = 100;
+  const double small = 5e-4;
+  Mat a(n, n);
+  for (int j = 0; j < n; j++)
+    for (int i = 0; i < n; i++) a(i, j) = 1.0 - small / n - small / n * ((i + j) % 2 ? -1 : 1) + (i == j ? small : 0);
+  Mat s = a;
+  const Pivot p = eliminate_box(s, split(Mat(n, 0)), split(Mat(n, 0)), 1e-9, 1e-5);
+  CHECK(p.guarded && p.us.cols() == n && p.ratio == 1);
+  CHECK_LE(defect(a, s, p), 1e-12);
+}
+
+TEST(box_far_below_the_matrix_scale_keeps_all_directions) {
+  const int n = 12;
+  const Mat a = regular(n);
+  Mat s = a;
+  const Pivot p = eliminate_box(s, split(orthonormal(n, 2, 0.3)), split(orthonormal(n, 2, 0.5)), 1e9, 1e-5);
+  CHECK(p.guarded && p.us.cols() == n && p.ratio == 1);
+  CHECK_LE(defect(a, s, p), 1e-12);
+}
+
+// The pivots are compared with |A_BB| / sqrt(n), also if the scale of the matrix is small.
+TEST(reference_is_the_mean_size_of_the_block) {
+  std::vector<double> d(100, 1.0);
+  Mat a = diagonal(d);
+  const Split u = split(last(100, 5));
+  CHECK(!eliminate_box(a, u, u, 1e-9, 0.5).guarded);
+  std::fill_n(d.begin(), 95, 1e-9);  // all of A_RR is rounding noise of A_SS
+  a = diagonal(d);
+  CHECK(eliminate_box(a, u, u, 1e-9, 1e-5).guarded);
+}
+
+// Fill energy 1, 1e-4 and 1e-12 in 3 directions of the complement.
+TEST(extension_takes_the_directions_above_tau) {
+  const int n = 30, k = 5;
+  const Mat u = Mat::identity(n).block(0, 0, n, k);
+  Mat gram(n, n);
+  gram(10, 10) = 1.0, gram(20, 20) = 1e-4, gram(25, 25) = 1e-12;
+  for (const auto& [tau, count] : {std::pair{2.0, 0}, {0.1, 1}, {1e-3, 2}, {1e-7, 3}}) {
+    const Split s = extend(u, gram, tau);
+    CHECK(s.added == count && s.s.cols() == k + count && s.r.cols() == n - k - count);
+    CHECK_LE(mul(s.s, s.r, 'C').norm(), 1e-13);
+    CHECK_LE(mul(s.r, mul(gram, s.r), 'C').norm(), std::max(1e-15, tau * tau));
+  }
+  gram(10, 10) = 0;
+  CHECK(extend(u, gram, 1e-3).added == 1);  // the norm of the fill energy is between tau^2 and tau
+}
+
+// Rounding errors give eigenvalues of both signs.
+TEST(size_of_the_fill_energy_decides) {
+  const int n = 30;
+  Mat gram(n, n);
+  gram(10, 10) = 1.0, gram(20, 20) = -0.5, gram(25, 25) = 1e-12;
+  const Split s = extend(Mat::identity(n).block(0, 0, n, 5), gram, 0.1);
+  CHECK(s.added == 2);
+  CHECK_LE(mul(s.r, mul(gram, s.r), 'C').norm(), 0.01);
+}
