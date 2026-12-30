@@ -51,6 +51,16 @@ void same_for_any_threads(const std::function<Mat()>& f) {
   }
   omp_set_num_threads(before);
 }
+// wait() ends when 2 threads are in it, or after 5 s.
+struct Meeting {
+  std::atomic<int> here{0};
+  void wait() {
+    here++;
+    const double t0 = omp_get_wtime();
+    while (here < 2 && omp_get_wtime() - t0 < 5) {}
+    if (here < 2) check::fail(__FILE__, __LINE__, "no second thread");
+  }
+};
 }  // namespace
 
 // The large sizes run as tiles.
@@ -372,18 +382,10 @@ TEST(idle_threads_join_an_inner_loop) {
   omp_set_num_threads(2);
   const std::vector<int> two(2);
   for (int outer : {1, 2}) {
-    std::atomic<int> here{0};
-    bool met = true;
+    Meeting m;
     pfor(outer, [&](std::int64_t i) {
-      if (i == 0 && outer == 2) return;
-      pfor_each(two, [&](int) {
-        here++;
-        const double t0 = omp_get_wtime();
-        while (here < 2 && omp_get_wtime() - t0 < 5) {}
-        if (here < 2) met = false;
-      });
+      if (i > 0 || outer == 1) pfor_each(two, [&](int) { m.wait(); });
     });
-    CHECK(met);
   }
   omp_set_num_threads(before);
 }
@@ -432,6 +434,11 @@ TEST(statements_of_pdo) {
   std::vector<int> order;
   pdo(64, {[&] { order.push_back(0); }, [&] { order.push_back(1); }, [&] { order.push_back(2); }});
   CHECK((order == std::vector<int>{0, 1, 2}));
+  const int before = omp_get_max_threads();
+  omp_set_num_threads(2);
+  Meeting m;
+  pdo(65, {[&] { m.wait(); }, [&] { m.wait(); }});
+  omp_set_num_threads(before);
 }
 
 TEST(blas_thread_control_is_linked) {

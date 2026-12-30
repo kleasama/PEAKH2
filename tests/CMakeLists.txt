@@ -48,6 +48,7 @@ endif()
 ph2_test(test_h2 PROCS 1 3 6)
 ph2_test(test_h2 THREADS 3)  # all cases with 3 threads, but not the 2 spheres
 ph2_test(test_rss PROCS 1 3 6)
+ph2_test(test_loops PROCS 3)  # 3: also the loops over messages
 # Passes only if the job ends with the message of the failed process.  TIMEOUT is below the alarm of test_abort:
 # ctest ignores the exit code, so a job that hangs and ends by the alarm would pass.
 function(ph2_abort_test fault text)

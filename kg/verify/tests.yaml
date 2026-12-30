@@ -31,6 +31,11 @@
   doc: [tab:tests]
   src: [tests/test_dense.cpp]
   uses: [test.harness, test.reference]
+- id: test.loops
+  is: "each parallel loop of src/ gives several tasks to pfor or pdo, on 3 processes"
+  doc: [sec:threads]
+  src: [tests/test_loops.cpp]
+  uses: [test.harness, test.reference]
 - id: test.tree
   is: split, admissibility, exact cover of all index pairs, ring, colours, samples
   doc: [tab:tests]
