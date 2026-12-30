@@ -47,7 +47,8 @@ mpirun -n 4 build/release/ph2_run case rwg n 5 k 3 alpha 0.5 dense 1     # CFIE 
 | `nrhs` | 1 | right-hand sides |
 | `dense` | 0 | 1: also the error against dense LU |
 
-The options of the solver (`eps`, `eta`, ...) are those of `ph2::Options` (handbook, section "Options"). Output: 1 JSON line for each run.
+The other options set `ph2::Options` (handbook, section "Options"): `eps`, `eta`, ...; `id` sets `id_factor`, `root` sets
+`root_tile`. Output: 1 JSON line for each run.
 
 | key | meaning |
 |---|---|
