@@ -143,8 +143,11 @@ TEST(extension_takes_the_directions_above_tau) {
     CHECK_LE(mul(s.s, s.r, 'C').norm(), 1e-13);
     CHECK_LE(mul(s.r, mul(gram, s.r), 'C').norm(), std::max(1e-15, tau * tau));
   }
-  gram(10, 10) = 0;
-  CHECK(extend(u, gram, 1e-3).added == 1);  // the norm of the fill energy is between tau^2 and tau
+  gram = Mat(n, n);  // energy near tau^2, on each side
+  gram(10, 10) = 1.1e-4;
+  CHECK(extend(u, gram, 1e-2).added == 1);
+  gram(20, 20) = 0.9e-4;
+  CHECK(extend(u, gram, 1e-2).added == 1);
 }
 
 // Rounding errors give eigenvalues of both signs.
