@@ -182,7 +182,7 @@ $\chi_B$, $\varrho_B$ & size of the pivot block, pivot ratio \eqref{eq:guard} & 
 $n_X$, $k_X$, $r_X$ & active size, skeleton size, redundant size $n_X-k_X$ & integers\\
 $n'_X$ & size of $X$ at the time of a step: $n_X$ before the elimination of $X$, $k_X$ after it & integer\\
 $A_{XY}$, $\Phi_{XY}$ & near block, fill block in active coordinates & $n'_X\times n'_Y$\\
-$\tilde U_B$, $\tilde V_B$ & bases in active coordinates (\code{ub_}, \code{vb_}) & $n_B\times k^U_B$, $n_B\times k^V_B$\\
+$\tilde U_B$, $\tilde V_B$ & bases in active coordinates (\code{basis_}) & $n_B\times k^U_B$, $n_B\times k^V_B$\\
 $\hat U_B$, $\hat V_B$ & skeleton bases (\code{us}, \code{vs}) & $n_B\times k_B$\\
 $\Up_B$, $\Vp_B$ & redundant bases & $n_B\times r_B$\\
 $\Psi^\rr_B$, $\Psi^\cc_B$ & fill Grams & $n_B\times n_B$\\
@@ -948,7 +948,7 @@ Rounding of size $u\lambda_1$ in \eqref{eq:trunc} hides singular values below $\
 \item \code{build_h2}: nested ID from level $L$ to $\ell_\text{top}$; ranks to all processes; couplings.
 \item \code{recompress}.
 \item \code{build_near}: the other near blocks. They are the largest part, so they come last.
-\item \code{Rss}: consumes the blocks. A basis moves at the start of its level. A child block has 1 reader and moves at the level change.
+\item \code{factorise}: consumes the blocks. A basis moves at the start of its level. A child block has 1 reader and moves at the level change.
 \end{enumerate}
 \begin{table}[H]
 \centering
@@ -1450,7 +1450,7 @@ The group of a child is a subset of the group of its parent. All processes compu
 
 \section{Colour round}
 \label{sec:round}
-\code{Rss::eliminate} eliminates all boxes of 1 colour in 4 compute steps K0 to K3 with 3 message waves W1 to W3.
+\code{Elimination::eliminate} eliminates all boxes of 1 colour in 4 compute steps K0 to K3 with 3 message waves W1 to W3.
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[node distance=6mm]
@@ -1493,9 +1493,9 @@ root & $S\times S$ block & $k_X\times k_Y$ & $\own(X,Y)$ & tile owners\\
 \end{itemize}
 
 \paragraph{Slots.}
-A slot is a triple (pivot box $B$, partner box, side). \code{Rss::eliminate} makes 1 array of slots for all rings and 1 for all neighbours of the colour; for each box first the row side, then the column side. Each compute step is 1 \code{pfor} over an array. A result that is used in the round only has the index of its slot, not a map entry.
+A slot is a triple (pivot box $B$, partner box, side). \code{Elimination::make_round} makes 1 array of slots for all rings and 1 for all neighbours of the colour; for each box first the row side, then the column side. Each compute step is 1 \code{pfor} over an array. A result that is used in the round only has the index of its slot, not a map entry.
 \paragraph{Open level.}
-\code{Rss::open_level} inserts the map entries of all $G_{XY}$, $H_{XY}$ and $\Phi_{XY}$ of this process at the start of a level; the matrices are empty. After that no loop changes a map. So the threads look up blocks without locks.
+\code{Elimination::open_level} inserts the map entries of all $G_{XY}$, $H_{XY}$ and $\Phi_{XY}$ of this process at the start of a level; the matrices are empty. After that no loop changes a map. So the threads look up blocks without locks.
 \paragraph{Messages of the build.}
 The same rules apply (Table~\ref{tab:buildmessages}). \code{build_near} sends nothing.
 \begin{table}[H]
@@ -1656,13 +1656,13 @@ data & size & bytes\\
 $D$ & $N$ reals & $8N$\\
 half functions & $2N$ integers & $8N$\\
 mesh & vertices, triangles & $16N$\\
-boxes, $n_\text{leaf}=50$ & $0.08N\times532$, \eqref{eq:leaves} & $43N$\\
+boxes, $n_\text{leaf}=50$ & $0.08N\times548$, \eqref{eq:leaves} & $44N$\\
 \midrule
 during the ID only & coordinates in tree order & $24N$\\
 \bottomrule
 \end{tabular}
 \end{table}
-A box has 532 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 224 of headers and sizes in \code{H2} and \code{Rss}. The sum without the last row is
+A box has 548 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 240 of headers and sizes in \code{H2}, \code{Elimination} and \code{Factors}. The sum without the last row is
 \begin{equation}
 \mathcal M_\text{rep}\approx80\,N\ \text{bytes for each process}.
 \label{eq:replicated}
@@ -1830,11 +1830,11 @@ name & type & size & owner & lifetime\\
 \code{H2::ru,rv} & \code{vector<int>} & $2^{L+1}$ integers & all & build to end\\
 \code{H2::near} & \code{BlockMap} & $|X|\times|Y|$ & $\own(X,Y)$ & $Y=X$: build; $Y\ne X$: \code{build_near}; moves to the LU\\
 \code{H2::coup} & \code{BlockMap} & $k^U_X\times k^V_Y$ & $\own(X,Y)$ & build to level change\\
-\code{Rss::n_,k_} & \code{vector<int>} & $2^{L+1}$ integers & all (\code{k_}: at the level end) & LU to end\\
-\code{Rss::ub_,vb_} & \code{vector<Mat>} & $n_B\times k^U_B$, $n_B\times k^V_B$ & $\home(B)$ & level start to pivot\\
-\code{Rss::piv_} & \code{vector<Pivot>} & \code{tr,us,gs,tc,vs,hs}: $2(n_B^2+k_Br_B)$ & $\home(B)$ & LU to end\\
-\code{Rss::near_} & \code{BlockMap} & $n_X\times n_Y$, later $k_X\times k_Y$ & $\own(X,Y)$ & 1 level, moves to the parent\\
-\code{Rss::fill_} & \code{BlockMap} & the same; empty if the block is 0 & $\own(X,Y)$ & 1 level, moves to the parent\\
+\code{Elimination::basis_} & 2 \code{vector<Mat>} & $n_B\times k^U_B$, $n_B\times k^V_B$ & $\home(B)$ & level start to pivot\\
+\code{Elimination::near_} & \code{BlockMap} & $n_X\times n_Y$, later $k_X\times k_Y$ & $\own(X,Y)$ & 1 level, moves to the parent\\
+\code{Elimination::fill_} & \code{BlockMap} & the same; empty if the block is 0 & $\own(X,Y)$ & 1 level, moves to the parent\\
+\code{Factors::n,k} & \code{vector<int>} & $2^{L+1}$ integers & all (\code{k}: at the level end) & LU to end\\
+\code{Factors::pivot} & \code{vector<Pivot>} & \code{tr,us,gs,tc,vs,hs}: $2(n_B^2+k_Br_B)$ & $\home(B)$ & LU to end\\
 \code{Level::colours} & vectors & boxes that touch the process & local & LU to end\\
 \code{Level::g} & \code{BlockMap} & $G_{XB}$: $n'_X\times r_B$ & $\own(X,B)$ & LU to end\\
 \code{Level::h} & \code{BlockMap} & $H_{BY}$: $r_B\times n'_Y$ & $\own(B,Y)$ & LU to end\\
@@ -1893,7 +1893,8 @@ file (\code{src/}) & content & chapter\\
 \code{h2.hpp}, \code{h2_build} & \code{H2}; scaling, nested ID and its test, coupling and near blocks & \ref{ch:h2}\\
 \code{h2_recompress}, \code{h2_apply} & Gram recompression; product & \ref{sec:recompress}, \ref{sec:apply}\\
 \code{pivot} & work on 1 box: basis extension, guarded LU, generators; no MPI & \ref{ch:rss}\\
-\code{rss} & RS-S LU and solve & \ref{ch:rss}, \ref{ch:parallel}\\
+\code{rss_factor} & RS-S LU: class \code{Elimination} with levels, colour rounds, level change, root assembly & \ref{ch:rss}, \ref{ch:parallel}\\
+\code{rss} & \code{Factors}: result of the LU; the solve & \ref{ch:rss}\\
 \code{root} & distributed dense LU & \ref{ch:rss}\\
 \code{solver} & facade, scaling and size check of vectors, scatter, gather, sampled residual & \ref{ch:notes}\\
 \midrule
