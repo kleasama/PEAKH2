@@ -33,7 +33,7 @@
   uses: [test.harness, test.reference]
 - id: test.loops
   is: "each parallel loop of src/ gives several tasks to pfor or pdo, on 3 processes"
-  doc: [sec:threads]
+  doc: [tab:tests, sec:threads]
   src: [tests/test_loops.cpp]
   uses: [test.harness, test.reference]
 - id: test.tree
@@ -158,7 +158,7 @@
   uses: [test.harness, test.reference]
 - id: test.clock
   is: "clocks of the scaling model by hand: a long broadcast, a large product on 4 threads"
-  doc: [sec:replay, eq:wave]
+  doc: [tab:tests, sec:replay, eq:wave]
   src: [tests/test_clock.cpp]
   uses: [test.harness]
 - id: test.abort
