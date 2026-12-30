@@ -126,7 +126,7 @@ CMake: `add_subdirectory(peakh2)`, `target_link_libraries(app peakh2)`.
 | item | rule |
 |---|---|
 | kernel | threads call `block` at the same time: it writes to `out` only, no work arrays in the class; an entry has the same bits in each call; entries finite; relative noise below `eps` / 20, else the build is slow |
-| wrong input on 1 of several processes | exception on all |
+| wrong input on 1 of several processes; options or points that differ between the processes | exception on all; the points can differ by rounding; the entries must be equal, without a check |
 | later error on 1 of several processes | 1 line on `stderr`, then the MPI job ends; on 1 process: exception |
 | singular matrix | exception on all if a pivot of the root is 0; else `s.context().st.root_pivot` below 1e-9 after `factor()` |
 

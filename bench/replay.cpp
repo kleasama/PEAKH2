@@ -159,6 +159,7 @@ class Replay {
 
 // Build without tree, lists and owner map.  (sec:buildorder)
 Result Replay::build() {
+  for (int i = 0; i < 2; i++) clock_.to_all(3 * sizeof(double) * double(t_.n));  // points: constructor, ID
   near_blocks(true);
   for (int step = 0; r_.context().opt.equilibrate && step < 6; step++) clock_.reduce(sizeof(double) * double(t_.n));
   for (int l = t_.depth; l >= ls_.top; l--) id_level(l);

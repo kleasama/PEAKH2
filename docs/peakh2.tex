@@ -1508,6 +1508,7 @@ The same rules apply (Table~\ref{tab:buildmessages}). \code{build_near} sends no
 \toprule
 step & block & size & from & to\\
 \midrule
+tree, ID & points & $3N$ reals & process 0 & all\\
 scaling & $D$ & $N$ reals & all & all (sum)\\
 ID & $\hat X_a$ & $k$ & $\home(X_a)$ & group of $X$\\
  & sample tile $i$ of new columns & $c\times{\le}64$ & $a_X+(i\bmod g_X)$ & $\home(X)$\\
@@ -1551,7 +1552,7 @@ A block changes only by BLAS and LAPACK calls on complete blocks or on fixed til
 \toprule
 step & reason for equal bits\\
 \midrule
-tree, lists, colours, samples & each process computes them from the coordinates; strict sort key\\
+tree, lists, colours, samples & each process computes them from the coordinates of process 0; strict sort key\\
 scaling $D$ & $d_i$ is a function of 1 leaf block, computed by 1 task; the sum over the processes adds 1 value and zeros: exact\\
 sample matrix, near blocks & an entry does not depend on the tile or on the kernel call (Section~\ref{sec:peakmom})\\
 test of the sample & the test columns are a function of the tree, the box, the side and $m$; the failures are shared with the maximum\\
@@ -1585,7 +1586,7 @@ memory alignment & all matrices start at 64-byte addresses\\
 \end{algorithm}
 Both sides know the item list, so no key travels. The receiver compares the length of the message with the sum of its headers; a difference shows that the 2 lists differ. All sends are non-blocking, so there is no deadlock. MPI keeps the order of messages between 2 processes, so 1 tag is sufficient for all rounds. A message holds the headers of all its blocks, then all data. All messages are packed before the first send: a missing block or a message that is too long throws while no send uses a buffer, and 1 map can hold the sources and the received blocks. The parallel loops are \code{pfor} loops, 1 task for each block; the map entries of the received blocks are inserted before the loop. With \code{spent} the sources and the received blocks are not in memory at the same time (weight terms, sample tiles, child blocks of the level change).
 
-\code{share_sum} and \code{share_from} (sum, broadcast of 1 block) use at most $2^{28}$ entries for each MPI call, because MPI counts are 32-bit.
+\code{share_sum} and \code{share_from} (sum, broadcast) use at most $2^{28}$ entries for each MPI call, because MPI counts are 32-bit.
 \paragraph{Communicator.}
 \code{Context} works on its own copy of the communicator (\code{MPI_Comm_dup}). So its messages cannot meet messages of the caller. The destructor frees the copy if MPI is active. \code{Context} and \code{Solver} cannot be copied. The constructor is collective and evaluates no entry of the kernel.
 
@@ -2004,7 +2005,7 @@ fault & seen by & effect\\
 option out of range, wrong number of points, a point that is not finite, too many boxes, an exception of \code{Kernel::points} & 1 or more processes & \code{together}: an exception on all\\
 \code{scatter}, \code{solve}, \code{apply}, \code{gather}, \code{sampled_residual}: wrong number of rows & 1 or more processes & \code{together}: an exception on all\\
 different numbers of columns & all processes: 1 maximum & \code{std::invalid_argument} on all\\
-options, order of the DoFs, sizes of the boxes or near lists that differ between the processes & all processes: 1 maximum of a hash and of its complement & \code{std::invalid_argument} on all\\
+options, numbers of points, or points (by more than $10^{-9}$ of the size of the body) that differ from those of process 0 & all processes: 1 broadcast and 1 maximum & \code{std::invalid_argument} on all\\
 wrong order of calls, for example \code{factor} before \code{build} & all processes: equal state & \code{std::logic_error} on all\\
 singular root & all processes: the tile owner sends the status & \code{CollectiveError} on all\\
 entry not finite (\code{Context::entries} checks each entry and gives its DoF numbers), block missing (\code{at} gives its kind and boxes), LAPACK error, message too long or with other blocks than expected, no memory, error in \code{Kernel::block} & 1 process & \code{guarded}: the exception or abort\\
@@ -2016,7 +2017,7 @@ entry not finite (\code{Context::entries} checks each entry and gives its DoF nu
 \item \code{together(comm, f)}: \code{f} has no MPI call. 1 maximum over the processes tells if there is an error. A process with an error throws it; the others throw \code{CollectiveError}. The program can continue. Use: checks of the input.
 \item \code{guarded(comm, f)}: \code{f} has MPI calls. \code{CollectiveError} goes to the caller on all processes. All other errors, also an exception that is not a \code{std::exception}: with $P=1$ the exception goes to the caller. With $P>1$ the process prints 1 line on \code{stderr} and calls \code{MPI_Abort}.
 \end{itemize}
-Reason for the abort: the other processes wait for messages of the process with the fault, so an exception there is a deadlock. All functions that read entries, send blocks or allocate vectors use \code{guarded}: \code{build}, \code{factor}, \code{solve}, \code{apply}, \code{scatter}, \code{gather}, \code{sampled_residual}. Code inside \code{guarded} must throw \code{CollectiveError} only if all processes throw it. The options and the kernel must be equal on all processes. The constructor compares 1 hash (\code{input_hash}) of all options, of the order of the DoFs, of the sizes of the boxes and of the near lists. No function compares the coordinates (their last bits can depend on the type of the CPU) or the entries. Coordinates that differ can give other near columns of the ID test (Table~\ref{tab:testcolumns}) with an equal hash, also if only the last bits differ. Then the messages of the build do not match: the result can be wrong, and the program can crash or not end. After a \code{build} that fails, \code{factor}, \code{solve} and \code{apply} throw \code{std::logic_error}.
+Reason for the abort: the other processes wait for messages of the process with the fault, so an exception there is a deadlock. All functions that read entries, send blocks or allocate vectors use \code{guarded}: \code{build}, \code{factor}, \code{solve}, \code{apply}, \code{scatter}, \code{gather}, \code{sampled_residual}. Code inside \code{guarded} must throw \code{CollectiveError} only if all processes throw it. The options and the kernel must be equal on all processes. The last bits of the coordinates can depend on the type of the CPU, and on a regular mesh the tree, the lists and the near test columns (Table~\ref{tab:testcolumns}) depend on these bits. So all processes use the points of process 0 (\code{common_points}, \code{tree_points}): each message has the same blocks on both sides. No function compares the entries. After a \code{build} that fails, \code{factor}, \code{solve} and \code{apply} throw \code{std::logic_error}.
 
 \section{LAPACK calls}
 \label{sec:lapack}
@@ -2090,7 +2091,7 @@ suite & checks\\
 \code{test_pivot} & 1 box: factors \eqref{eq:records} and Schur complement; common skeleton size; guard \eqref{eq:guard}: weak directions, second failure, each term of $\chi_B$; extension with $|\lambda|>\tau^2$\\
 \code{test_rss} & error against dense LU, for the first kind down to $\varepsilon=10^{-12}$; tiny diagonal entry; graded mesh; skeletons hold bases and fill \eqref{eq:dropped}; guard \eqref{eq:guard}; screen \eqref{eq:screen}; tiny diagonal blocks (Table~\ref{tab:twofields}); trace; volume of the messages; bytes of the factors and peak; equal counters for each $P$; CFIE and EFIE spheres and an open EFIE plate against dense LU; CFIE sphere against the Mie series\\
 \code{test_root} & root LU against LAPACK; equal bits; bytes and messages; singular matrix; pivot ratio\\
-\code{test_solver} & error against dense LU for $\varepsilon=10^{-3},10^{-5},10^{-7}$; equal bits against 1 process with 1 thread, also with threads in 1 box; 1 BLAS thread; options and points that differ between the processes; process memory after the LU at most $1.16$ times the factors $+$ 4\,MB on 1 process, $1.3$ times the factors $+$ 4\,MB on more; second \code{build} and second LU; sampled residual; messages and communicator of the user; \code{build} that fails; entries that are not finite; wrong input and vectors of a wrong size on 1 process\\
+\code{test_solver} & error against dense LU for $\varepsilon=10^{-3},10^{-5},10^{-7}$; equal bits against 1 process with 1 thread, also with threads in 1 box; 1 BLAS thread; options and points that differ between the processes, also by rounding only; process memory after the LU at most $1.16$ times the factors $+$ 4\,MB on 1 process, $1.3$ times the factors $+$ 4\,MB on more; second \code{build} and second LU; sampled residual; messages and communicator of the user; \code{build} that fails; entries that are not finite; wrong input and vectors of a wrong size on 1 process\\
 \code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process: error in \code{build}; in \code{sampled_residual}; not a \code{std::exception}; no memory in \code{solve}\\
 \bottomrule
 \end{tabular}

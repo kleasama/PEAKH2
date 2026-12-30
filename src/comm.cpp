@@ -240,5 +240,10 @@ void share_from(MPI_Comm c, int root, Mat& m, std::int64_t chunk) {
   for (std::int64_t i = 0; i < m.size(); i += chunk)
     MPI_Bcast(m.data() + i, int(std::min(chunk, m.size() - i)), MPI_C_DOUBLE_COMPLEX, root, c);
 }
+void share_from(MPI_Comm c, int root, std::vector<double>& v) {
+  constexpr std::size_t chunk = 1 << 28;
+  for (std::size_t i = 0; i < v.size(); i += chunk)
+    MPI_Bcast(v.data() + i, int(std::min(chunk, v.size() - i)), MPI_DOUBLE, root, c);
+}
 
 }  // namespace ph2

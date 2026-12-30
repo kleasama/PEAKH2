@@ -91,16 +91,8 @@ class Clock {
     to_all(sizeof(ph2::cplx) * words);
     total_.bytes += sizeof(ph2::cplx) * words, total_.messages++;
   }
-  // Sum or maximum over all processes; not in the counters of the solver.
+  // Sum or maximum over all processes; as to_all not in the counters of the solver.
   void reduce(double bytes) { to_all(bytes), to_all(bytes); }
-
-  Result result() const {
-    Result r = total_;
-    r.time = *std::max_element(t_.begin(), t_.end());
-    return r;
-  }
-
- private:
   // From 1 process to all, or back.  Tree; a long block goes as parts through a ring, each byte 2 times.
   void to_all(double bytes) {
     const double depth = std::ceil(std::log2(double(t_.size())));
@@ -109,6 +101,13 @@ class Clock {
     std::fill(t_.begin(), t_.end(), end);
   }
 
+  Result result() const {
+    Result r = total_;
+    r.time = *std::max_element(t_.begin(), t_.end());
+    return r;
+  }
+
+ private:
   const Machine& m_;
   std::vector<double> t_, sum_, chain_;  // clock; time of all tasks and longest chain of the step
   std::vector<std::tuple<int, int, std::uint64_t, double>> items_;  // from, to, key, words

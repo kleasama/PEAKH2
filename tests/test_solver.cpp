@@ -60,7 +60,7 @@ TEST(factor_gives_the_free_memory_back) {
 }
 #endif
 // P processes with t threads against 1 process with 1 thread: many levels, and boxes that split into tasks.
-TEST(same_bits_as_one_process) {
+TEST(solution_has_the_same_bits_as_on_one_process) {
   struct Run {
     Mat x, y;  // solution, H2 product
     std::int64_t factors;  // bytes on this process
@@ -204,7 +204,7 @@ TEST(sampled_residual_is_the_residual) {
   CHECK_LE(std::abs(s.sampled_residual(Mat(xl.rows(), 2), bl, 100) - 1), 1e-14);
 }
 
-TEST(errors) {
+TEST(calls_in_a_wrong_order_and_a_singular_matrix) {
   const auto a = body(100);
   Solver s(*a, options(1e-4, 100), MPI_COMM_SELF);
   CHECK_THROWS(s.factor(), std::logic_error);  // before build
@@ -216,6 +216,12 @@ TEST(errors) {
   z.build();
   CHECK_THROWS(z.factor(), CollectiveError);
 }
+
+// The points of this process can change; the entries stay.
+struct Moved : Derived {
+  using Derived::Derived;
+  void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override { g_->block(r, c, m); }
+};
 
 // Wrong input on 1 process is an exception on all.
 TEST(wrong_input_on_1_process) {
@@ -255,21 +261,16 @@ TEST(wrong_input_on_1_process) {
   Options wrong = o;
   if (bad) wrong.eps = -1;
   all("options", [&] { Solver z(*a, wrong); });
-  struct Points : Derived {
-    std::vector<double> p;
-    Points(KernelPtr g) : Derived(std::move(g)), p(x_) {}
-    std::vector<double> points() const override { return p; }
-    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override { g_->block(r, c, m); }
-  } k(a);
-  if (bad) k.p[7] = std::nan("");
+  Moved k(a);
+  if (bad) k.x_[7] = std::nan("");
   all("point", [&] { Solver z(k, o); });
-  k.p = k.x_;
-  if (bad) k.p.resize(3 * n2 + 3);
+  k.x_ = a->points();
+  if (bad) k.x_.resize(3 * n2 + 3);
   all("number of points", [&] { Solver z(k, o); });
   CHECK_LE(rel_diff(s.gather(s.apply(s.scatter(rhs(n2, 1)))), mul(dense(*a), rhs(n2, 1))), 1e-3);  // still usable
 }
 
-// Each process makes the tree and the lists from its own options and points.
+// All processes use the points of process 0; options and points that differ are an error on all.
 TEST(options_and_points_that_differ_between_processes) {
   const bool several = check::procs() > 1, other = several && check::rank() == check::procs() - 1;
   const auto rejected = [](const PointCloud& c, const Options& o) {
@@ -284,8 +285,7 @@ TEST(options_and_points_that_differ_between_processes) {
   const PointCloud c = ellipsoid(500, {1, 0.6, 0.35});
   Options o;
   CHECK(!rejected(c, o));
-  // Each option alone: a new option does not compile without a name here.  The values give the same tree and lists,
-  // so only the hash of the option differs.
+  // Each option alone: a new option does not compile without a name here.
   auto& [eps, eta, nleaf, id_factor, sample, near, gap, equilibrate, guard, screen, root_tile, keep_h2, trace] = o;
   const auto found = [&](auto& option, auto value) {
     const auto old = option;
@@ -307,23 +307,36 @@ TEST(options_and_points_that_differ_between_processes) {
   CHECK(found(root_tile, 64));
   CHECK(found(keep_h2, true));
   CHECK(found(trace, true));
-  PointCloud exchanged = c, rounded = c;
+  PointCloud exchanged = c;
   if (other) std::swap_ranges(&exchanged.x[0], &exchanged.x[3], &exchanged.x[3]);
-  if (other) for (double& v : rounded.x) v = std::nextafter(v, 2);
   CHECK(rejected(exchanged, o) == several);
   CHECK(rejected(ellipsoid(500 - other, {1, 0.6, 0.35}), o) == several);
-  CHECK(!rejected(rounded, o));  // the coordinates are not compared
-  // 200 points on a line, a gap after `cut` points: always the same order.
-  const auto line = [](int cut, double gap) {
-    PointCloud p;
-    for (int i = 0; i < 200; i++) p.x.insert(p.x.end(), {i / 200.0 + (i < cut ? 0 : gap), 0, 0});
-    p.n = p.x;
-    return p;
-  };
-  o.nleaf = 100;
-  CHECK(rejected(line(100, other ? 10 : 0), o) == several);  // only the near lists differ
-  o.gap = 0.1;
-  CHECK(rejected(line(other ? 80 : 120, 10), o) == several);  // only the sizes of the boxes differ
+  // 1 coordinate that differs by a part of the size of the body, which is about 2, at any distance from the origin.
+  for (double shift : {0.0, 1e3})
+    for (const auto& [difference, limit] : {std::pair(1e-8, true), {1e-10, false}})
+      for (int i : {0, 749, 1499}) {
+        PointCloud moved = c;
+        for (double& v : moved.x) v += shift;
+        if (other) moved.x[i] += difference;
+        CHECK(rejected(moved, o) == (several && limit));
+      }
+}
+
+// On a regular mesh the order of the DoFs, the near lists and the columns of the ID test depend on the last bits.
+// A small first sample: the test fails for many boxes, so its columns change the bits of the solution.
+TEST(points_that_differ_by_rounding) {
+  Options o = options(1e-3, 20);
+  o.sample = 0.3;
+  for (int n : {512, 1058}) {  // 16 x 16, 23 x 23 points on each plate
+    PointCloud c = two_plates(n, 0.3);
+    const auto a = std::make_shared<PointKernel>(c, 5);
+    const Mat b = rhs(n, 1), x = run(*a, o, b).x;
+    for (double& v : c.x) v *= 1 + 1e-15 * check::rank();
+    Moved k(a);
+    k.x_ = c.x;
+    CHECK(rel_diff(run(k, o, b).x, x) == 0);
+    within("rounded entries", rel_diff(run(PointKernel(c, 5), o, b).x, dense_solve(dense(*a), b)), o.eps);
+  }
 }
 
 // The blocks of the first build() are gone when the second one fails.
