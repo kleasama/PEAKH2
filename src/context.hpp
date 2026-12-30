@@ -56,7 +56,7 @@ struct Context {
   Owner owner;
   // The solver works on D A D.  build_h2 sets both values.
   std::vector<double> d;          // diagonal of D in tree order  (eq:equilibrate)
-  double norm = 0;                // s: largest 2-norm of a leaf diagonal block of D A D  (eq:scale)
+  double norm = 0;                // s: largest 2-norm of a leaf diagonal block of D A D, 1 or more with D  (eq:scale)
   Stats st;
   // Collective.  The tree is that of the points of process 0; options and points that differ are an error on all.
   Context(const Kernel& k, const Options& o, MPI_Comm c);

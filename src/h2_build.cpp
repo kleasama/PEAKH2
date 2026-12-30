@@ -149,7 +149,7 @@ void diagonal_blocks(Context& c, H2& h) {
   if (c.opt.equilibrate) equilibrate(c, h.near);
   std::vector<double> norm(tasks.size());
   pfor(std::int64_t(tasks.size()), [&](std::int64_t i) { norm[i] = norm2(*tasks[i].out); });
-  c.norm = 0;
+  c.norm = c.opt.equilibrate ? 1 : 0;  // the largest near entry of a row of D A D is about 1, in any near block
   for (double v : norm) c.norm = std::max(c.norm, v);
   MPI_Allreduce(MPI_IN_PLACE, &c.norm, 1, MPI_DOUBLE, MPI_MAX, c.comm);
 }

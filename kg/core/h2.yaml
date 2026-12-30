@@ -22,7 +22,7 @@
   uses: [h2.entries, tree.cluster, tree.lists]
   tests: [test.scaling]
 - id: h2.scale
-  is: "s: largest 2-norm of a leaf diagonal block of D A D; unit of all absolute thresholds"
+  is: "s: largest 2-norm of a leaf diagonal block of D A D, 1 or more with D; unit of absolute thresholds"
   doc: [eq:scale, sec:buildorder]
   src: [src/h2_build.cpp#diagonal_blocks, src/context.hpp#norm]
   uses: [h2.equilibrate, dense.norm2]

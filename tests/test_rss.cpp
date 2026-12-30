@@ -124,6 +124,28 @@ TEST(tiny_diagonal_blocks) {
   }
 }
 
+// All leaf diagonal blocks are q (I + G), the block of each leaf with its sibling is I + G: condition number 1.5.
+// With s from the diagonal blocks only, s is 1e-15 and the guard accepts pivots of rounding size: 1.2e5 eps.
+TEST(all_diagonal_blocks_are_tiny) {
+  const auto pts = body(512)->points();
+  const Options o = options(1e-4);
+  const Tree t = build_tree(pts, {o.nleaf, o.gap});
+  std::vector<int> leaf(t.n), twin(t.n);
+  for (int x = t.first(t.depth); x < t.nodes(); x++) {
+    CHECK(t.size(x) == o.nleaf);
+    for (int k = 0; k < o.nleaf; k++) {
+      const int i = t.perm[t.beg[x] + k];
+      leaf[i] = x, twin[i] = t.perm[t.beg[x ^ 1] + k];
+    }
+  }
+  const double w = 2 * std::numbers::pi / t.n;
+  const Formula a(pts, [&](int i, int j, double r) {
+    const cplx g = std::polar(w / (4 * std::numbers::pi * std::sqrt(r * r + w)), 5 * r);
+    return (leaf[i] == leaf[j] ? 1e-14 : 1) * (double(j == twin[i]) + g);
+  });
+  CHECK_LE(check_solve("siblings", a, o, 0.5).st.root_size, 200);
+}
+
 // N = 800: the smallest eigenvalues of the fill Grams are noise of both signs.  With lambda in place of |lambda|:
 // 51 eps at 1e-12 (threshold), 2 to 4.5 eps at 3e-11 (order).  Correct: 0.85 eps at 1e-9, below 0.42 eps at the others.
 TEST(small_tolerances_are_reached) {
