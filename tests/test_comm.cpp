@@ -177,6 +177,26 @@ TEST(exchange_with_local_item_lists_and_large_messages) {
   if (p > 1) CHECK(same(got[key(Kind::Fill, prev)], stamp(400, 360, prev)));
 }
 
+// The LU and the solve use 1 map as source and target: all sources are packed before the first receive.
+TEST(exchange_within_1_map) {
+  // Block (s, 0) goes from s to all.  Block (p, 0) is on each process: the next one gets it in place of its own.
+  const int me = check::rank(), p = check::procs(), next = (me + 1) % p, prev = (me + p - 1) % p;
+  const auto id = [](int s) { return key(Kind::Vec, s); };
+  BlockMap m;
+  m[id(me)] = stamp(me + 1, 3, me);
+  m[id(p)] = stamp(5, me + 1, 100 + me);
+  Exchange ex(MPI_COMM_WORLD);
+  for (int s = 0; s < p; s++)
+    for (int d = 0; d < p; d++) ex.add(id(s), s, d);
+  ex.add(id(p), me, next);
+  ex.add(id(p), prev, me);
+  CommStats st;
+  ex.run([&](std::uint64_t k) -> const Mat& { return m.at(k); }, m, st);
+  CHECK(int(m.size()) == p + 1);
+  for (int s = 0; s < p; s++) CHECK(same(m.at(id(s)), stamp(s + 1, 3, s)));
+  CHECK(same(m.at(id(p)), stamp(5, prev + 1, 100 + prev)));
+}
+
 TEST(exchange_rejects_a_message_above_the_count_limit) {
   if (check::procs() == 1 || check::rank() != 0) return;
   const Mat b(1024, 1024);
