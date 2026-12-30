@@ -313,12 +313,12 @@ TEST(rwg_rejects_wrong_input) {
       for (int c = 0; c < 3; c++) m.v[3 * m.t[22] + c] = f(m.v[3 * m.t[21] + c], c);
     });
   };
-  bad("has no area", changed(good, [](Mesh& m) { m.t[22] = m.t[21]; }));
+  bad("triangle 7 has no area", changed(good, [](Mesh& m) { m.t[22] = m.t[21]; }));
   bad("has no area", moved([](double a, double) { return a; }));
   bad("has no area", moved([](double a, double c) { return a + 1e-13 * c; }));
   for (double x : {inf, nan}) bad("not finite", moved([&](double a, double c) { return c == 1 ? x : a; }));
 
-  // Seam: half of the triangles have their own vertices.  STL: all.
+  // Seam: half of the triangles have their own vertices.  STL: all.  Points without a triangle can be equal.
   bad(" are 1 point", changed(good, [&](Mesh& m) {
         for (int i = 0; i < 3 * nv; i++) m.v.push_back(m.v[i]);
         for (int i = 120; i < 240; i++) m.t[i] += nv;
@@ -328,18 +328,24 @@ TEST(rwg_rejects_wrong_input) {
         for (int i = 0; i < int(m.t.size()); i++)
           for (double x : at(open.v, std::exchange(m.t[i], i))) m.v.push_back(x);
       }));
+  CHECK(RwgKernel(changed(good, [](Mesh& m) { m.v.insert(m.v.end(), 6, 0.0); }), 1, 0.5).size() == 120);
 
   // Longest edge of the cube: sqrt(2) m.
   for (cplx k : {cplx(4.4), cplx(-4.4), cplx(0, 4.4)}) CHECK(RwgKernel(box(1), k, 0.5).size() == 18);
   for (cplx k : {cplx(4.5), cplx(-4.5), cplx(3.3, 3.3)})
     bad("triangle 0 has an edge of 1.0", box(1), {0, 0.5, 1}, k);
+  bad("triangle 80 has an edge of 1.59", joined(good, {{0, 0, 5, 10, 0, 5, 0, 1, 5}, {0, 1, 2}}));
   bad("is the mesh in metres?", changed(good, [](Mesh& m) { for (double& x : m.v) x *= 1000; }));
 
-  bad("edge of the vertices 0 and 1 has more than 2 triangles, one is 0",
-      {{0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0}, {0, 1, 2, 0, 1, 3, 0, 1, 4}});
+  bad("edge of the vertices 22 and 23 has more than 2 triangles, one is 29", changed(good, [&](Mesh& m) {
+        m.v.insert(m.v.end(), {0, 0, 3});
+        m.t.insert(m.t.end(), {22, 23, nv});
+      }));
   bad("no edge has 2 triangles", {});
   bad("no edge has 2 triangles", {{0, 0, 0, 1, 0, 0, 0, 1, 0}, {0, 1, 2}}, {1});
   bad("triangle 0 has no neighbour at the edge of the vertices 0 and 1", open, {0, 0.5});
+  bad("triangle 2 has no neighbour at the edge of the vertices 2 and 4",
+      changed(good, [](Mesh& m) { m.t.erase(m.t.begin() + 21, m.t.begin() + 24); }), {0, 0.5});
   bad("triangles 2 and 7 have a common edge, but opposite normals",
       changed(good, [](Mesh& m) { flip(m, 7); }), {0, 0.5});
 }
@@ -361,10 +367,12 @@ TEST(rwg_accepts_each_legal_orientation) {
   Mesh two = joined(good, mapped(small, [](V3 x) { return x + V3{1e6, 2e6, 3e6}; }));  // 80 and 20 triangles
   CHECK(RwgKernel(two, 1, 0.5).plane_wave(pol, dir).rows() == 150);
   for (int t = 80; t < 100; t++) flip(two, t);
-  const RwgKernel inward(two, 1, 0.5);
-  Mat z(1, 1);
-  inward.block({149}, {149}, z);
-  stops("the body of triangle 80 has inward normals", [&] { inward.plane_wave(pol, dir); });
+  for (double alpha : {0.0, 0.5}) {
+    const RwgKernel inward(two, 1, alpha);
+    Mat z(1, 1);
+    inward.block({149}, {149}, z);
+    stops("the body of triangle 80 has inward normals", [&] { inward.plane_wave(pol, dir); });
+  }
   CHECK(RwgKernel(two, 1, 1).plane_wave(pol, dir).rows() == 150);
 }
 
@@ -807,12 +815,13 @@ TEST(waves_reject_wrong_input) {
   stops("x has 17 rows and 1 columns, not 18 and 1", [&] { a.far_field(Mat(17, 1), pol, dir); });
   stops("x has 18 rows and 2 columns, not 18 and 1", [&] { a.far_field(Mat(18, 2), pol, dir); });
   stops("x has 18 rows and 1 columns, not 2 and 1", [&] { a.far_field(x, pol, dir, {3, 4}); });
-  for (const V3& d : {V3{0, 0, 1.001}, {0, 0, 0}, {0, 0, std::nan("")}}) {
+  for (const V3& d : {V3{0, 0, 1 + 1e-9}, {0, 0, 0}, {0, 0, std::nan("")}}) {
     stops("not a unit vector", [&] { a.far_field(x, pol, d); });
     stops(std::isnan(d[2]) ? "not normal" : "not a unit vector", [&] { a.plane_wave(pol, d); });
   }
   for (const V3& p : {V3{0, 0, 1}, {1, 0, 1e-9}, {std::nan(""), 0, 0}})
     stops("polarisation is not normal", [&] { a.plane_wave(p, dir); });
+  a.plane_wave({-0.6e6 * (1 + 1e-15), 0, 0.8e6}, {0.8, 0, 0.6});  // legal: the limit is relative to |pol|
   for (int i : {-1, 18}) {
     stops("DoF " + std::to_string(i) + " of 18", [&] { a.plane_wave(pol, dir, {0, i}); });
     stops("DoF " + std::to_string(i) + " of 18", [&] { a.far_field(Mat(2, 1), pol, dir, {0, i}); });
