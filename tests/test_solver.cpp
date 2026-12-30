@@ -31,21 +31,19 @@ double diff(const Mat& a, const Mat& b) {
   for (std::int64_t i = 0; i < d.size(); i++) d.data()[i] -= b.data()[i];
   return d.norm() / b.norm();
 }
-double error(const Kernel& a, const Options& o, MPI_Comm c = MPI_COMM_WORLD) {
-  Solver s(a, o, c);
-  s.build();
-  s.factor();
-  const Mat b = rhs(a.size(), 2);
-  return diff(s.gather(s.solve(s.scatter(b))), dense_solve(a, b));
-}
 }  // namespace
 
 TEST(error_follows_the_tolerance) {
   const PointKernel a(ellipsoid(1500, {1, 0.6, 0.35}), 5);
+  const Mat b = rhs(a.size(), 2), ref = dense_solve(a, b);
   for (double eps : {1e-3, 1e-5, 1e-7}) {
     Options o;
     o.eps = eps, o.nleaf = 32;
-    CHECK_LE(error(a, o), eps);  // 0.4 eps; a fill threshold of 10 eps gives 1.3 to 2.4 eps
+    Solver s(a, o);
+    s.build();
+    s.factor();
+    // 0.4 eps; a fill threshold of 10 eps gives 1.3 to 2.4 eps
+    CHECK_LE(diff(s.gather(s.solve(s.scatter(b))), ref), eps);
   }
 }
 
