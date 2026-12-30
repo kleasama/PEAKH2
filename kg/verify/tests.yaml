@@ -172,6 +172,7 @@
   src: [tests/test_solver.cpp#keep_h2_allows_products_and_a_second_lu,
         tests/test_solver.cpp#local_part_of_a_vector, tests/test_solver.cpp#right_hand_sides_are_independent,
         tests/test_solver.cpp#sampled_residual_is_the_residual,
+        tests/test_solver.cpp#sampled_residual_of_a_unit_vector, tests/test_solver.cpp#sampled_residual_keeps_a_nan,
         tests/test_solver.cpp#second_build_gives_the_same_bits,
         tests/test_solver.cpp#calls_in_a_wrong_order_and_a_singular_matrix]
   uses: [test.harness, test.reference]

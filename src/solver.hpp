@@ -31,7 +31,8 @@ class Solver {
   // For small problems: the full vector in DoF order on all processes.
   Local scatter(const Mat& full) const;
   Mat gather(const Local& x) const;
-  // Relative residual on `count` rows of the true matrix (bit-reversed row sample).
+  // |(A x - b)_I| / (|b| sqrt(m / N)) with a bit-reversed sample I of m <= `count` rows of the true matrix: the largest
+  // value of the columns.  0 if the residual is 0, infinity if only b is 0.  The last digits depend on P.
   double sampled_residual(const Local& x, const Local& b, int count) const;
   Context& context() { return c_; }
   const H2& h2() const { return h_; }

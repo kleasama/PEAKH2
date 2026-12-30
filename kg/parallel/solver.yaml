@@ -13,7 +13,7 @@
   uses: [conv.numbering, par.partition, par.errors]
   tests: [test.input]
 - id: solver.residual
-  is: relative residual of the true matrix on a bit-reversed row sample
+  is: "residual of the true matrix on a bit-reversed row sample against |b|; largest value of the columns"
   doc: [sec:use]
   src: [src/solver.cpp#Solver::sampled_residual]
   uses: [solver.vector, tree.sample, h2.entries]

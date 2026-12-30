@@ -8,6 +8,11 @@
 
 namespace ph2 {
 
+namespace {
+// The larger value; a NaN stays.
+double larger(double a, double b) { return b > a || std::isnan(b) ? b : a; }
+}  // namespace
+
 Solver::Solver(const Kernel& a, const Options& opt, MPI_Comm comm) : c_(a, opt, comm) { set_blas_threads(1); }
 
 void Solver::check(const Mat& x, std::int64_t rows) const {
@@ -123,9 +128,9 @@ double Solver::sampled_residual(const Local& x, const Local& b, int count) const
   const int m = int(sample.size()), nr = x.m.cols();
   constexpr int chunk = 64;
   const int nc = (hi - lo + chunk - 1) / chunk;
-  double rest = 0, size = 0;  // norms of the residual and of the right-hand side
+  double worst = 0;
   guarded(c_.comm, [&] {
-    Mat r(2 * m, nr);  // residual rows, then right-hand side rows
+    Mat r(m + 1, nr);  // residual rows, then |b|^2 with all rows: b can be 0 in the sample
     std::vector<Mat> part(nc);
     pfor(nc, [&](std::int64_t q) {
       std::vector<int> cols;
@@ -135,11 +140,15 @@ double Solver::sampled_residual(const Local& x, const Local& b, int count) const
     for (const Mat& p : part) r.add(0, 0, p);
     for (int i = 0; i < m; i++)
       if (sample[i] >= lo && sample[i] < hi)
-        for (int j = 0; j < nr; j++) r(i, j) -= b.m(sample[i] - lo, j), r(m + i, j) = b.m(sample[i] - lo, j);
+        for (int j = 0; j < nr; j++) r(i, j) -= b.m(sample[i] - lo, j);
+    for (int j = 0; j < nr; j++) r(m, j) = std::pow(b.m.block(0, j, hi - lo, 1).norm(), 2);
     share_sum(c_.comm, r);
-    rest = r.block(0, 0, m, nr).norm(), size = r.block(m, 0, m, nr).norm();
+    for (int j = 0; j < nr; j++) {
+      const double rest = r.block(0, j, m, 1).norm();
+      worst = larger(worst, rest == 0 ? 0 : rest / std::sqrt(r(m, j).real() * m / double(c_.tree.n)));
+    }
   });
-  return rest / size;
+  return worst;
 }
 
 }  // namespace ph2

@@ -229,16 +229,60 @@ TEST(sampled_residual_is_the_residual) {
   s.factor();
   const Mat m = dense(*a), b = rhs(n2, 2);
   const Local bl = s.scatter(b), xl = s.solve(bl);
-  const double r = rel_diff(mul(m, s.gather(xl)), b);
+  const Mat y = mul(m, s.gather(xl));
+  const auto part = [](const Mat& v, int j) { return v.block(0, j, v.rows(), 1); };
+  const double r = std::max(rel_diff(part(y, 0), part(b, 0)), rel_diff(part(y, 1), part(b, 1)));
   CHECK_LE(std::abs(s.sampled_residual(xl, bl, n2) / r - 1), 1e-9);
   CHECK_LE(std::abs(s.sampled_residual(xl, bl, 5000) / r - 1), 1e-9);  // more than N: all rows
   CHECK_LE(std::abs(std::log2(s.sampled_residual(xl, bl, n2 / 4) / r)), 1);
-  CHECK_LE(std::abs(s.sampled_residual({Mat(xl.m.rows(), 2)}, bl, 100) - 1), 1e-14);
-  Local wrong = s.scatter(mul(m, b));  // residual of bl: only in the second half of the rows
+  const Local zero{Mat(xl.m.rows(), 2)};
+  CHECK_LE(std::abs(s.sampled_residual(zero, bl, 100) - 1), 1e-14);
+  CHECK(s.sampled_residual(zero, zero, 100) == 0);
+  CHECK(s.sampled_residual(xl, zero, 100) == HUGE_VAL);
+  // Column 1 of b is small and its x is 0.
+  Local small = bl, wrong = xl;
+  for (int i = 0; i < small.m.rows(); i++) small.m(i, 1) *= 1e-6, wrong.m(i, 1) = 0;
+  CHECK_LE(std::abs(s.sampled_residual(wrong, small, 100) - 1), 1e-14);
+  Local half = s.scatter(mul(m, b));  // residual of bl: only in the second half of the rows
   const int lo = s.context().local_range().first;
   for (int j = 0; j < 2; j++)
-    for (int i = std::max(n2 / 2 - lo, 0); i < wrong.m.rows(); i++) wrong.m(i, j) = 0;
-  CHECK(s.sampled_residual(bl, wrong, n2 / 8) > 0.5);
+    for (int i = std::max(n2 / 2 - lo, 0); i < half.m.rows(); i++) half.m(i, j) = 0;
+  CHECK(s.sampled_residual(bl, half, n2 / 8) > 0.5);
+}
+
+// b is 0 in the sample, as for a feed on a few edges.
+TEST(sampled_residual_of_a_unit_vector) {
+  const auto a = body(n2);
+  Solver s(*a, levels2(1e-3));
+  s.build();
+  s.factor();
+  constexpr int count = 200;
+  const auto rows = bit_reversed(n2, count);
+  int i = 0;
+  while (std::find(rows.begin(), rows.end(), i) != rows.end()) i++;
+  Mat unit(n2, 1);
+  unit(s.context().tree.perm[i], 0) = 1;
+  const Local b = s.scatter(unit), x = s.solve(b);
+  CHECK_LE(std::abs(std::log2(s.sampled_residual(x, b, count) / s.sampled_residual(x, b, n2))), 1);
+}
+
+// The products of 1 column overflow; the other column has the residual 0.
+TEST(sampled_residual_keeps_a_nan) {
+  struct Scaled : Derived {
+    using Derived::Derived;
+    double factor = 1;
+    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
+      g_->block(r, c, m);
+      for (std::int64_t i = 0; i < m.size(); i++) m.data()[i] *= factor;
+    }
+  } a(body(n2));
+  const Solver s(a, levels2(1e-3));
+  a.factor = 1e200;
+  for (int bad : {0, 1}) {
+    Mat x(n2, 2);
+    for (int i = 0; i < n2; i++) x(i, bad) = std::polar(1e200, 0.7 * i);
+    CHECK(std::isnan(s.sampled_residual(s.scatter(x), s.scatter(Mat(n2, 2)), 100)));
+  }
 }
 
 TEST(calls_in_a_wrong_order_and_a_singular_matrix) {
