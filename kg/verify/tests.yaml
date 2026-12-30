@@ -35,7 +35,7 @@
   src: [tests/test_tree.cpp]
   uses: [test.harness]
 - id: test.comm
-  is: partition, owner map, keys and block exchange for 1 to 9 processes
+  is: partition, owner map, keys, block exchange and Timer for 1 to 9 processes
   doc: [tab:tests]
   src: [tests/test_comm.cpp]
   uses: [test.harness]
