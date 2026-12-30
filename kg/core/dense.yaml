@@ -1,6 +1,6 @@
 # Dense layer: matrix type, BLAS/LAPACK calls, parallel loops.
 - id: dense.mat
-  is: column-major complex matrix with owned memory, 64-byte alignment
+  is: column-major complex matrix with owned memory, 64-byte alignment; range check in the sanitizer build
   doc: [sec:keys]
   src: [src/dense.hpp#Mat, src/dense.cpp#malloc]
   uses: [dense.mem]
