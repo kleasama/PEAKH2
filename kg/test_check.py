@@ -46,7 +46,7 @@ class Tree(unittest.TestCase):
     def test_missing_file(self):
         self.assertEqual(self.faults(NODE.replace("m.cpp", "z.cpp")),
                          ["a: src -> missing file src/z.cpp", "src/m.cpp: no node names this file"])
-        new = ("src/x.cpp", "tests/x.cpp", "bench/x.cpp")
+        new = ("src/x.cpp", "tests/x.cpp", "bench/x.cpp", "examples/x.cpp")
         self.assertEqual(self.faults(NODE, dict.fromkeys(new, "")), [f"{p}: no node names this file" for p in new])
 
     def test_missing_label(self):

@@ -21,7 +21,7 @@ Entry nodes: `solver.facade`, `h2.build`, `rss.factor`, `par.round`.
 |---|---|
 | dependencies, build, test | `make deps`, `make build test` |
 | 1 suite | `ctest --test-dir build/release -R '^test_solver' --output-on-failure` (`test_solver.p3t1`: P = 3, t = 1) |
-| 1 case | `mpirun -n 3 build/release/tests/test_solver <case>` |
+| 1 case | `mpirun --bind-to none -n 3 build/release/tests/test_solver <case>` |
 | run | `mpirun -n 4 build/release/ph2_run case ellipsoid n 8000 k 5 eps 1e-4` |
 | graph, lint | `make graph lint` |
 | before a push | `make gates`; memory or index code: `make asan` |

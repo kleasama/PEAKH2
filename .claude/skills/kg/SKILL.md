@@ -13,6 +13,6 @@ Read:
 Write:
 
 1. Schema of a node: top of `kg/check.py`. Folders: `theory/`, `core/`, `parallel/`, `verify/` (tests), `bench/`.
-2. Each file in `src/`, `tests/` and `bench/` is in the `src` of a node.
+2. Each file in `src/`, `tests/`, `bench/` and `examples/` is in the `src` of a node.
 3. After a change: correct the text of each node whose `src` you changed. The check finds a wrong name, not a wrong text.
 4. `make graph`.
