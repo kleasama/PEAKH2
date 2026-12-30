@@ -41,7 +41,7 @@ TEST(error_follows_the_tolerance) {
   for (double eps : {1e-3, 1e-5, 1e-7}) {
     Options o;
     o.eps = eps, o.nleaf = 32;
-    CHECK_LE(error(a, o), 10 * eps);
+    CHECK_LE(error(a, o), eps);  // 0.4 eps; a fill threshold of 10 eps gives 1.3 to 2.4 eps
   }
 }
 

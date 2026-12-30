@@ -101,8 +101,10 @@ TEST(tiny_diagonal_blocks) {
     }
 }
 
+// N = 800: the smallest eigenvalues of the fill Grams are noise of both signs (51 eps without |lambda|).
 TEST(small_tolerances_are_reached) {
-  for (int d : {9, 10, 12}) check_solve("first kind, eps 1e-" + std::to_string(d), *body(n2, 5, true), options(std::pow(10, -d)), 2);
+  const auto a = body(800, 5, true);
+  for (double eps : {1e-9, 1e-10, 1e-12}) check_solve("first kind, eps " + sci(eps), *a, options(eps), 1);
 }
 
 // The condition number is 1.4, but A_RR of some boxes is weak or only rounding noise (its pivots have equal size).
@@ -122,7 +124,7 @@ TEST(weak_pivots_go_to_the_skeleton) {
 }
 
 // Fill threshold far below the H2 error: the LU must solve the H2 system itself.
-// The floor is sqrt(1e-16) because the fill energy comes from Gram matrices.
+// Measured on 3 CPU types: at most 3e-12.  Without |lambda| in the extension: at least 8e-11.
 TEST(lu_without_truncation_solves_the_h2_system) {
   for (bool first : {false, true}) {
     const auto a = body(1000, 5, first);
@@ -131,7 +133,7 @@ TEST(lu_without_truncation_solves_the_h2_system) {
     const Mat h = h2_dense(s), b = rhs(1000, 1);
     s.context().opt.eps = 1e-12;
     s.factor();
-    within("solve", diff(s.gather(s.solve(s.scatter(b))), dense_solve(h, b)), 1e-7);
+    within("solve", diff(s.gather(s.solve(s.scatter(b))), dense_solve(h, b)), 3e-11);
   }
 }
 
