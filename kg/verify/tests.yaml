@@ -58,10 +58,12 @@
         tests/test_kernel.cpp#plate_has_the_correct_area_and_boundary]
   uses: [test.harness]
 - id: test.rwg
-  is: RWG entries against point moments; symmetry, loop currents, shifted mesh, any block, bad meshes
+  is: RWG entries against point moments; symmetry, loops, DoF order, sign, shift, any block, bad meshes
   doc: [tab:tests]
   src: [tests/test_kernel.cpp#rwg_entries_against_point_moments, tests/test_kernel.cpp#efie_is_symmetric,
         tests/test_kernel.cpp#waves_with_loss_follow_a_shift_of_the_mesh,
+        tests/test_kernel.cpp#rwg_functions_have_the_order_of_their_second_triangle,
+        tests/test_kernel.cpp#long_wave_gives_the_sign_of_each_rwg_function,
         tests/test_kernel.cpp#loop_currents_have_no_charge,
         tests/test_kernel.cpp#block_entries_do_not_depend_on_the_request,
         tests/test_kernel.cpp#rwg_rejects_an_edge_with_3_triangles]
