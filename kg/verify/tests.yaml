@@ -53,69 +53,37 @@
 - id: test.point_kernel
   is: "point kernels: weights, normals, finite differences, potentials of a sphere"
   doc: [tab:tests]
-  src: [tests/test_kernel.cpp#point_weights_integrate_polynomials,
-        tests/test_kernel.cpp#second_kind_entries_against_finite_differences,
-        tests/test_kernel.cpp#row_sums_against_the_potentials_of_a_sphere,
-        tests/test_kernel.cpp#normals_point_out_of_the_body]
+  src: [tests/test_kernel.cpp]
   uses: [test.harness]
 - id: test.mesh
   is: "meshes: closed and oriented icosphere and cube; plate area and boundary"
   doc: [tab:tests]
-  src: [tests/test_kernel.cpp#icosphere_is_closed_and_oriented,
-        tests/test_kernel.cpp#plate_has_the_correct_area_and_boundary,
-        tests/test_kernel.cpp#box_is_closed_and_oriented, tests/geometry.hpp]
+  src: [tests/test_kernel.cpp, tests/geometry.hpp]
   uses: [test.harness]
 - id: test.rwg
   is: RWG entries against point moments; symmetry, loops, DoF order, sign, waves, far field, any block
   doc: [tab:tests]
-  src: [tests/test_rwg.cpp#rwg_entries_against_point_moments, tests/test_rwg.cpp#efie_is_symmetric,
-        tests/test_rwg.cpp#waves_with_loss_follow_a_shift_of_the_mesh,
-        tests/test_rwg.cpp#waves_call_peakmom_once_for_each_triangle,
-        tests/test_rwg.cpp#waves_skip_a_triangle_without_a_function,
-        tests/test_rwg.cpp#waves_of_some_rows, tests/test_rwg.cpp#waves_reject_wrong_input,
-        tests/test_rwg.cpp#edges_against_a_search_in_the_mesh,
-        tests/test_rwg.cpp#long_wave_gives_the_sign_of_each_rwg_function,
-        tests/test_rwg.cpp#far_field_against_the_rows_of_a_plane_wave,
-        tests/test_rwg.cpp#loop_currents_have_no_charge,
-        tests/test_rwg.cpp#block_entries_do_not_depend_on_the_request,
-        tests/test_rwg.cpp#entries_ask_only_for_their_operators,
-        tests/test_rwg.cpp#results_are_analytic_in_k]
+  src: [tests/test_rwg.cpp]
   uses: [test.harness]
 - id: test.mesh_rules
   is: "each wrong mesh, k, alpha, order has its message; seams, orientation; PEAKMOM errors; plane mesh"
   doc: [tab:tests, tab:mesh]
-  src: [tests/test_rwg.cpp#rwg_rejects_wrong_input, tests/test_rwg.cpp#rwg_rejects_2_vertices_for_1_point,
-        tests/test_rwg.cpp#input_check_of_a_plane_mesh_is_fast,
-        tests/test_rwg.cpp#rwg_accepts_each_legal_orientation,
-        tests/test_rwg.cpp#rwg_reports_a_peakmom_error, tests/test_rwg.cpp#peakmom_error_names_the_triangles]
+  src: [tests/test_rwg.cpp]
   uses: [test.harness]
 - id: test.farpairs
   is: far-pair blocks against order 32 of PEAKMOM and against PEAKMOM alone, choice of the rule, mesh size
   doc: [tab:tests]
-  src: [tests/test_rwg.cpp#far_pairs_have_the_accuracy_of_peakmom,
-        tests/test_rwg.cpp#far_rule_leaves_all_other_pairs_to_peakmom,
-        tests/test_rwg.cpp#far_pairs_have_the_bits_of_their_rule,
-        tests/test_rwg.cpp#entries_follow_the_size_of_the_mesh,
-        tests/test_rwg.cpp#blocks_of_far_pairs_against_peakmom_alone]
+  src: [tests/test_rwg.cpp]
   uses: [test.harness]
 - id: test.pair
   is: "cube against order 32 of PEAKMOM; vertex in an edge against conforming parts; 1 plane; small folds"
   doc: [tab:tests]
-  src: [tests/test_rwg.cpp#cube_against_direct_calls_of_peakmom,
-        tests/test_rwg.cpp#triangles_in_one_plane_need_no_operator_k,
-        tests/test_rwg.cpp#small_fold_keeps_the_operator_k,
-        tests/test_rwg.cpp#crossed_planes_keep_the_operator_k,
-        tests/test_rwg.cpp#small_tilt_of_a_small_triangle_keeps_the_operator_k,
-        tests/test_rwg.cpp#plates_with_different_cells_and_a_common_line,
-        tests/test_rwg.cpp#cubes_with_different_cells_and_a_common_edge,
-        tests/test_rwg.cpp#contact_inside_an_edge_of_another_body]
+  src: [tests/test_rwg.cpp]
   uses: [test.harness]
 - id: test.nearpairs
   is: "1 PEAKMOM call per touching pair, equal bits on 4 threads, bytes, limit; build uses the memory"
   doc: [tab:tests]
-  src: [tests/test_rwg.cpp#memory_computes_each_touching_pair_once, tests/test_rwg.cpp#memory_has_a_limit,
-        tests/test_rwg.cpp#memory_does_not_block_other_pairs, tests/test_rwg.cpp#memory_on_a_large_mesh,
-        tests/test_h2.cpp#build_uses_the_kernel_with_memory]
+  src: [tests/test_rwg.cpp, tests/test_h2.cpp]
   uses: [test.harness]
 - id: test.mie
   is: far field of a PEC sphere against the Mie series, dense LU and RS-S LU
@@ -141,33 +109,17 @@
 - id: test.scaling
   is: "scaling: rows and columns about 1; zero, tiny or empty diagonal; tiny diagonal blocks; graded mesh"
   doc: [tab:tests, eq:maxscaling, sec:accuracy]
-  src: [tests/test_h2.cpp#scale_makes_each_row_and_column_about_1, tests/test_h2.cpp#product_on_a_graded_mesh,
-        tests/test_rss.cpp#small_elements_of_a_graded_mesh, tests/test_rss.cpp#tiny_diagonal_entry,
-        tests/test_h2.cpp#scale_sees_all_entries_of_the_near_blocks,
-        tests/test_rss.cpp#tiny_diagonal_blocks, tests/test_rss.cpp#all_diagonal_blocks_are_tiny,
-        tests/test_rss.cpp#small_matrix_without_scaling]
+  src: [tests/test_h2.cpp, tests/test_rss.cpp]
   uses: [test.harness, test.reference]
 - id: test.id
   is: "test of the ID: columns against an independent rule; first sample of any size; each column kind"
   doc: [tab:tests, eq:idtest]
-  src: [tests/test_tree.cpp#columns_that_test_the_id, tests/test_tree.cpp#each_far_box_has_a_test_column,
-        tests/test_tree.cpp#test_columns_of_the_far_boxes_leave_no_point_out,
-        tests/test_h2.cpp#test_column_also_in_a_box_with_a_near_column,
-        tests/test_h2.cpp#boxes_that_fail_the_test_get_a_larger_sample,
-        tests/test_h2.cpp#product_of_2_spheres_with_different_points,
-        tests/test_h2.cpp#product_of_a_plate_and_a_small_sphere,
-        tests/test_h2.cpp#random_columns_find_a_fault_in_the_distant_field,
-        tests/test_h2.cpp#product_on_a_plate_with_thin_triangles,
-        tests/test_h2.cpp#test_columns_from_the_lists_of_the_ancestors,
-        tests/test_h2.cpp#first_sample_of_any_size, tests/test_h2.cpp#larger_sample_finds_a_sparse_far_field,
-        tests/test_rss.cpp#two_plates_at_a_high_wave_number]
+  src: [tests/test_tree.cpp, tests/test_h2.cpp, tests/test_rss.cpp]
   uses: [test.harness, test.reference]
 - id: test.floor
   is: absolute floor against singular values; the error for a smooth vector at large N
   doc: [tab:tests]
-  src: [tests/test_dense.cpp#row_id_floor_is_absolute, tests/test_h2.cpp#weak_far_field_has_rank_0,
-        tests/test_h2.cpp#error_for_a_smooth_vector_grows_slowly,
-        tests/test_h2.cpp#weights_give_the_singular_values_of_the_far_field]
+  src: [tests/test_dense.cpp, tests/test_h2.cpp]
   uses: [test.harness, test.reference]
 - id: test.small_eps
   is: error follows eps down to 1e-12 for the first kind
@@ -177,19 +129,12 @@
 - id: test.memory
   is: byte account of the build, of the work arrays of recompression, product and solve, and of the LU
   doc: [tab:tests]
-  src: [tests/test_h2.cpp#memory_of_the_recompression, tests/test_h2.cpp#memory_of_the_build,
-        tests/test_h2.cpp#tiles_live_for_1_level,
-        tests/test_h2.cpp#memory_of_the_sweeps, tests/test_rss.cpp#memory_of_the_factorisation]
+  src: [tests/test_h2.cpp, tests/test_rss.cpp]
   uses: [test.harness, test.reference]
 - id: test.input
   is: "wrong input throws, also on 1 process only: options, points, entries, vectors, failed build()"
   doc: [tab:tests, tab:errors]
-  src: [tests/test_h2.cpp#options_are_checked, tests/test_h2.cpp#far_entry_that_is_not_finite,
-        tests/test_solver.cpp#entries_that_are_not_finite, tests/test_solver.cpp#wrong_input_on_1_process,
-        tests/test_solver.cpp#vector_that_is_not_finite,
-        tests/test_solver.cpp#build_that_fails_after_a_good_one,
-        tests/test_solver.cpp#options_and_points_that_differ_between_processes,
-        tests/test_solver.cpp#points_that_differ_by_rounding]
+  src: [tests/test_h2.cpp, tests/test_solver.cpp]
   uses: [test.harness, test.reference]
 - id: test.clock
   is: "clocks of the scaling model by hand: a long broadcast, a large product on 4 threads"
@@ -203,13 +148,5 @@
 - id: test.solver
   is: "facade: keep_h2, local vectors, right-hand sides, residual, condition, second build, wrong use"
   doc: [tab:tests]
-  src: [tests/test_solver.cpp#keep_h2_allows_products_and_a_second_lu,
-        tests/test_solver.cpp#const_solver_gives_products_and_solutions,
-        tests/test_solver.cpp#local_part_of_a_vector, tests/test_solver.cpp#right_hand_sides_are_independent,
-        tests/test_solver.cpp#sampled_residual_is_the_residual,
-        tests/test_solver.cpp#sampled_residual_of_a_unit_vector, tests/test_solver.cpp#sampled_residual_keeps_a_nan,
-        tests/test_solver.cpp#condition_estimate_against_singular_values,
-        tests/test_solver.cpp#condition_estimate_shows_a_singular_matrix,
-        tests/test_solver.cpp#second_build_gives_the_same_bits,
-        tests/test_solver.cpp#calls_in_a_wrong_order_and_a_singular_matrix]
+  src: [tests/test_solver.cpp]
   uses: [test.harness, test.reference]
