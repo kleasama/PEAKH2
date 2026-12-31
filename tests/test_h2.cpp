@@ -380,12 +380,12 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
   H2 h = build_blocks(c);
   const Mat d = tree_order(c, dense(*a));
-  const int ru = total(h.rank[kRow]), rv = total(h.rank[kCol]);
+  const int rows = total(h.rank[kRow]), cols = total(h.rank[kCol]);
   const double b = bytes(h);
   CHECK_LE(error(c, h, d).far / c.opt.eps, 0.5);  // the ID uses eps / 20
   recompress(c, h);
-  CHECK_LE(total(h.rank[kRow]), 0.7 * ru);
-  CHECK_LE(total(h.rank[kCol]), 0.7 * rv);
+  CHECK_LE(total(h.rank[kRow]), 0.7 * rows);
+  CHECK_LE(total(h.rank[kCol]), 0.7 * cols);
   CHECK_LE(bytes(h), 0.95 * b);
   CHECK_LE(error(c, h, d).far / c.opt.eps, 3);
 }
