@@ -63,6 +63,11 @@ P <= 2, so give `--bind-to none`: `OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 
 | cores shared with other programs | `GOMP_SPINCOUNT=1000` (GCC): without it the LU can be 10 times slower; no cost on a quiet node |
 | more processes x threads than cores (tests only) | `--oversubscribe` and `OMP_WAIT_POLICY=passive` |
 
+Several nodes: `RUNS="1x16 2x16 4x16" N=128000 K=10 scripts/nodes.sh hosts` runs the pairs P x t with 1 process in each
+NUMA domain and prints a table. `hosts` has 1 node name in each line; ssh needs no password. With Slurm: no hosts file.
+The script stops if the program, a library or the CPU type differs between nodes, if messages go over TCP
+(`NET=10.0.0.0/24` permits it), if `x_hash` differs or if `residual` is above 10 `eps`. All variables: top of the script.
+
 ## C++ use
 
 CMake: `add_subdirectory(peakh2)`, `target_link_libraries(app peakh2)`.

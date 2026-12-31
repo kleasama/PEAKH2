@@ -8,6 +8,7 @@ description: Measure or model the parallel scaling of PEAKH2. Use after a change
 | step | command |
 |---|---|
 | all points and the model | `make bench` (`CASE= N= K= EPS= REPEAT=`, `RUNS="1x1 2x2"`: pairs P x t) |
+| several nodes | `RUNS="1x16 2x16" scripts/nodes.sh hosts`; Slurm: no hosts file; TCP: `NET=10.0.0.0/24` |
 | 1 point | `OMP_NUM_THREADS=t mpirun --bind-to none -n P build/release/ph2_run case ellipsoid n N k K eps E` |
 | table | `python3 scripts/show.py N,P,t,t_factor,s_comm_factor,MB_msg_factor,MB_peak_max < reports/bench.jsonl`; model: `reports/replay.jsonl` |
 | model for more processes | `mpirun -n 1 build/release/ph2_replay case ellipsoid n N k K pmax 256 threads t` (all options: `ph2_replay help`) |
