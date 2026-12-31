@@ -756,7 +756,7 @@ Figure~\ref{fig:blocks} shows the blocks. \begin{figure}[t]
 \caption{Block partition \eqref{eq:h2}. Ellipsoid \eqref{eq:second}, $N=1000$, $\kappa=5$, $\varepsilon=10^{-4}$, $n_\text{leaf}=50$, $\eta=2$. Rank: $\min(k^U_X,k^V_Y)$.}
 \label{fig:blocks}
 \end{figure}
-The nested ID gives a first matrix $A_\text{ID}$ of the form \eqref{eq:h2}; the recompression (Section~\ref{sec:recompress}) makes $A_{\mathcal H^2}$ from it, with new $U$, $E$, $C$, $V$, $F$. A leaf stores $U_X$, $V_X$. A parent stores the stacks $[E_{X_1};E_{X_2}]$ and $[F_{X_1};F_{X_2}]$ (\code{H2::u}, \code{H2::v}). The far field of $X$ is the set of DoFs $\mathcal F_X$ in the interaction lists of $X$ and of its ancestors:
+The nested ID gives a first matrix $A_\text{ID}$ of the form \eqref{eq:h2}; the recompression (Section~\ref{sec:recompress}) makes $A_{\mathcal H^2}$ from it, with new $U$, $E$, $C$, $V$, $F$. A leaf stores $U_X$, $V_X$. A parent stores the stacks $[E_{X_1};E_{X_2}]$ and $[F_{X_1};F_{X_2}]$ (\code{H2::basis}). The far field of $X$ is the set of DoFs $\mathcal F_X$ in the interaction lists of $X$ and of its ancestors:
 \begin{equation}
 \mathcal F_X=\Big(\bigcup_{Y\in\Far(X)}Y\Big)\cup\mathcal F_{X^+},\qquad \mathcal F_{X^+}\subset\mathcal F_X .
 \label{eq:farfield}
@@ -1817,7 +1817,7 @@ An exchange has few open messages: at most 225 sends and receives of 1 process f
 \paragraph{Sums and broadcasts.}
 \code{share_sum} and \code{share_from} use at most $2^{28}$ entries for each MPI call, because MPI counts are 32-bit.
 \paragraph{Communicator.}
-\code{Context} works on its own copy of the communicator (\code{MPI_Comm_dup}). So its messages cannot meet messages of the caller. An MPI error on the copy ends the job (\code{MPI_ERRORS_ARE_FATAL}), also if the caller has another error handler. The destructor frees the copy if MPI is active. \code{Context} and \code{Solver} cannot be copied. The constructor is collective and evaluates no entry of the kernel.
+\code{Context} works on its own copy of the communicator (\code{MPI_Comm_dup}). So its messages cannot meet messages of the caller. An MPI error on the copy ends the job (\code{MPI_ERRORS_ARE_FATAL}), also if the caller has another error handler. The destructor frees the copy, so the solver must end before \code{MPI_Finalize}. \code{Context} and \code{Solver} cannot be copied. The constructor is collective and evaluates no entry of the kernel.
 
 \section{Threads}
 \label{sec:threads}
@@ -1988,7 +1988,7 @@ The bytes of build and solve are equal to the counters of \code{ph2_run} for eac
 \label{ch:data}
 \section{Main objects}
 \label{sec:data}
-Table~\ref{tab:data} gives the size, the owner and the lifetime of all data of the solver. Sizes are in complex numbers (16 bytes) if no unit is given. \emph{All}: equal copy on each process. Blocks with 2 box numbers are in a \code{BlockMap} (Section~\ref{sec:keys}).
+Table~\ref{tab:data} gives the size, the owner and the lifetime of the main data of the solver. Sizes are in complex numbers (16 bytes) if no unit is given. \emph{All}: equal copy on each process. Blocks with 2 box numbers are in a \code{BlockMap} (Section~\ref{sec:keys}).
 \begin{longtable}{@{}lL{50mm}lL{37mm}@{}}
 \caption{Data of the solver.}\label{tab:data}\\
 \toprule
@@ -2016,6 +2016,7 @@ name & size & owner & lifetime\\
 \code{Elimination::fill_} & the same; empty if it is 0 & $\own(X,Y)$ & 1 level\\
 \code{Factors::active,kept} & $2^{L+1}$ integers & all & LU to end\\
 \code{Factors::pivot} & 6 matrices: $2(n_B^2+k_Br_B)$ & $\home(B)$ & LU to end\\
+\code{Factors::root_begin} & 1 integer for each box of \code{root_level}, $+1$ & all & LU to end\\
 \code{Level::colours} & boxes that touch the process & local & LU to end\\
 \code{Level::g} & $G_{XB}$: $n'_X\times r_B$ & $\own(X,B)$ & LU to end\\
 \code{Level::h} & $H_{BY}$: $r_B\times n'_Y$ & $\own(B,Y)$ & LU to end\\
@@ -2075,7 +2076,7 @@ file (\code{src/}) & content & chapter\\
 \code{dense} & \code{Mat}, packed Hermitian form, BLAS and LAPACK calls & \ref{ch:data}, \ref{ch:notes}\\
 \code{tree} & tree, lists, colours & \ref{ch:tree}\\
 \code{sample} & far-field samples and test columns of the ID & \ref{ch:h2}\\
-\code{comm} & owner map, keys, \code{Exchange}, \code{Timer}, \code{guarded}, \code{CollectiveError}, block sum and broadcast & \ref{ch:parallel}, \ref{ch:notes}\\
+\code{comm} & owner map, keys, \code{Exchange}, \code{Timer}, \code{guarded}, \code{together}, \code{CollectiveError}, block sum and broadcast & \ref{ch:parallel}, \ref{ch:notes}\\
 \code{kernel.hpp} & class \code{Kernel}: interface of all entry providers & \ref{ch:integral}\\
 \code{kernel_point} & point clouds, \code{PointKernel} & \ref{ch:integral}\\
 \code{mesh} & \code{Mesh}; \code{icosphere}, \code{plate}, \code{box}; no PEAKMOM & \ref{ch:integral}\\
