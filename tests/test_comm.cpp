@@ -16,9 +16,7 @@ struct Setup {
   Tree t;
   Lists l;
   Setup(int n, int nleaf) {
-    TreeOptions o;
-    o.nleaf = nleaf;
-    t = build_tree(ellipsoid(n, {1, 0.6, 0.2}).x, o);
+    t = build_tree(ellipsoid(n, {1, 0.6, 0.2}).x, nleaf, 0.3);
     l = build_lists(t, 2);
   }
 };

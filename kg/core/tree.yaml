@@ -7,7 +7,7 @@
 - id: tree.gap
   is: cut at a coordinate gap in the middle 25 %; else a leaf joins 2 sheets or sides, with long lists
   doc: [eq:gap, tab:gap]
-  src: [src/tree.cpp#gap_split, src/tree.hpp#TreeOptions]
+  src: [src/tree.cpp#gap_split, src/context.hpp#gap]
   uses: [tree.cluster]
   tests: [test.tree]
 - id: tree.admissible

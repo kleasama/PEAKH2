@@ -78,12 +78,12 @@ int gap_split(Dof* p, int n, const Along& less, double least, int need) {
 }
 }  // namespace
 
-Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
+Tree build_tree(const std::vector<double>& x, int nleaf, double gap) {
   Tree t;
   t.n = std::int64_t(x.size() / 3);
-  if (t.n < 1 || opt.nleaf < 1) throw std::invalid_argument("build_tree: empty input");
+  if (t.n < 1 || nleaf < 1) throw std::invalid_argument("build_tree: empty input");
   // No leaf is empty: 2^depth <= n.
-  while (((t.n - 1) >> t.depth) + 1 > opt.nleaf && (t.n >> (t.depth + 1)) > 0) t.depth++;
+  while (((t.n - 1) >> t.depth) + 1 > nleaf && (t.n >> (t.depth + 1)) > 0) t.depth++;
   std::vector<Dof> dofs(t.n);
   for (std::int64_t i = 0; i < t.n; i++) dofs[i] = {{x[3 * i], x[3 * i + 1], x[3 * i + 2]}, int(i)};
   t.perm.resize(t.n);
@@ -103,8 +103,8 @@ Tree build_tree(const std::vector<double>& x, const TreeOptions& opt) {
       return;
     }
     int cut = n / 2;
-    if (opt.gap > 0)
-      cut = gap_split(p, n, less, opt.gap * (b.hi[less.ax] - b.lo[less.ax]), 1 << (t.depth - level - 1));
+    if (gap > 0)
+      cut = gap_split(p, n, less, gap * (b.hi[less.ax] - b.lo[less.ax]), 1 << (t.depth - level - 1));
     else
       std::nth_element(p, p + cut, p + n, less);
     t.beg[2 * i] = t.beg[i];
@@ -132,14 +132,14 @@ void for_runs(const Tree& t, int level, const std::function<void(int, int)>& f) 
   });
 }
 // near and far of a level from the near lists of its parents: these are sorted, so the new lists are sorted too.
-void near_and_far(const Tree& t, int level, Lists& l) {
+void near_and_far(const Tree& t, int level, double eta, Lists& l) {
   for_runs(t, level, [&](int from, int to) {
     std::vector<int> near, far;  // the lists are copies: no spare capacity
     for (int s = from; s < to; s++) {
       near.clear(), far.clear();
       for (int parent : l.near[s / 2])
         for (int r : {2 * parent, 2 * parent + 1})
-          (s != r && admissible(t.box[s], t.box[r], l.eta) ? far : near).push_back(r);
+          (s != r && admissible(t.box[s], t.box[r], eta) ? far : near).push_back(r);
       l.near[s] = near, l.far[s] = far;
     }
   });
@@ -163,12 +163,11 @@ void rings(const Tree& t, int level, Lists& l) {
 
 Lists build_lists(const Tree& t, double eta) {
   Lists l;
-  l.eta = eta;
   l.near.resize(t.nodes());
   l.far.resize(t.nodes());
   l.ring.resize(t.nodes());
   l.near[1] = {1};
-  for (int level = 1; level <= t.depth; level++) near_and_far(t, level, l), rings(t, level, l);
+  for (int level = 1; level <= t.depth; level++) near_and_far(t, level, eta, l), rings(t, level, l);
   // The nodes are in the order of the levels.
   const auto coarsest = std::find_if(l.far.begin(), l.far.end(), [](const auto& far) { return !far.empty(); });
   l.top = coarsest == l.far.end() ? t.depth + 1 : level_of(int(coarsest - l.far.begin()));

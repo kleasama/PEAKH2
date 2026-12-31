@@ -12,11 +12,6 @@ struct Box3 {
 double diam(const Box3& a);
 double dist(const Box3& a, const Box3& b);
 
-struct TreeOptions {
-  int nleaf = 50;    // largest leaf size with gap 0; each cut at a gap can make a leaf up to 5/4 larger
-  double gap = 0.3;  // cut at a coordinate gap above gap * side in the middle 25 %; 0: always at the median  (eq:gap)
-};
-
 struct Tree {
   std::int64_t n = 0;
   int depth = 0;                  // leaf level L
@@ -30,11 +25,11 @@ struct Tree {
 };
 int level_of(int node);
 
-// points: 3 x n coordinates.  The order is a pure function of the coordinates and the DoF numbers.  (sec:split)
-Tree build_tree(const std::vector<double>& points, const TreeOptions& opt);
+// points: 3 x n coordinates.  nleaf, gap: as in Options (eq:gap).  The order is a pure function of the coordinates and
+// the DoF numbers.  (sec:split)
+Tree build_tree(const std::vector<double>& points, int nleaf, double gap);
 
 struct Lists {
-  double eta = 2;
   std::vector<std::vector<int>> near, far, ring;  // N (with the node itself), I, D2; sorted
   int top = 0;             // coarsest level with a far pair; depth + 1 if there is none
   bool is_near(int s, int t) const;

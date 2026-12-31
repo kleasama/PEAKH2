@@ -129,7 +129,7 @@ TEST(tiny_diagonal_blocks) {
 TEST(all_diagonal_blocks_are_tiny) {
   const auto pts = body(512)->points();
   const Options o = options(1e-4);
-  const Tree t = build_tree(pts, {o.nleaf, o.gap});
+  const Tree t = build_tree(pts, o.nleaf, o.gap);
   std::vector<int> leaf(t.n), twin(t.n);
   for (int x = t.first(t.depth); x < t.nodes(); x++) {
     CHECK(t.size(x) == o.nleaf);
@@ -290,7 +290,7 @@ TEST(singular_leaf_blocks) {
   const auto g = body(1000);
   Options o = options(1e-4);
   o.sample = 100;
-  const Tree t = build_tree(g->points(), {o.nleaf, o.gap});
+  const Tree t = build_tree(g->points(), o.nleaf, o.gap);
   std::vector<int> p = range(0, 1000);
   const int x = t.first(t.depth) + 4;
   CHECK(t.size(x) <= t.size(x + 1));

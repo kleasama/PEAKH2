@@ -76,7 +76,7 @@ Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o
   MPI_Comm_size(user, &procs);
   const auto points = common_points(a, opt, user);
   together(user, [&] {
-    tree = build_tree(points, {opt.nleaf, opt.gap});
+    tree = build_tree(points, opt.nleaf, opt.gap);
     need(tree.nodes() < 1 << 29, "Context: too many boxes");
     lists = build_lists(tree, opt.eta);
     owner = build_owner(tree, lists, procs);

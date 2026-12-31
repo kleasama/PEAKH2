@@ -255,7 +255,7 @@ inline Result run(const Kernel& a, const Options& o, const Mat& b) {
 }
 // 1 on the DoFs of the lower half of the tree, 0 on the others.
 inline std::vector<double> lower_half(const Kernel& a, const Options& o) {
-  const Tree t = build_tree(a.points(), {o.nleaf, o.gap});
+  const Tree t = build_tree(a.points(), o.nleaf, o.gap);
   std::vector<double> m(std::size_t(t.n), 0.0);
   for (int i = t.beg[2]; i < t.end[2]; i++) m[t.perm[i]] = 1;
   return m;

@@ -14,9 +14,7 @@ using namespace ph2;
 
 namespace {
 Tree tree(const std::vector<double>& x, int nleaf, double gap = 0) {  // 0: always at the median
-  TreeOptions o;
-  o.nleaf = nleaf, o.gap = gap;
-  return build_tree(x, o);
+  return build_tree(x, nleaf, gap);
 }
 std::vector<double> tree_order(const Tree& t, const std::vector<double>& pts) {
   std::vector<double> x(pts.size());
@@ -164,19 +162,19 @@ TEST(split_is_equal_to_a_split_after_a_full_sort) {
 // Such a leaf is as wide as the body is thick, and all leaves around it are its neighbours.
 TEST(leaves_do_not_join_2_sides_of_a_body) {
   const auto x = flat_half(32000);
-  const auto colours = [&](const TreeOptions& o) {
-    const Tree t = build_tree(x, o);
+  const auto colours = [&](double gap) {
+    const Tree t = tree(x, 50, gap);
     return colour_level(t, build_lists(t, 2), t.depth).size();
   };
-  CHECK(colours({}) <= 40);        // 25
-  CHECK(colours({50, 0}) >= 100);  // 150: the case needs the gap split
+  CHECK(colours(0.3) <= 40);  // 25
+  CHECK(colours(0) >= 100);   // 150: the case needs the gap split
 }
 
 TEST(ellipsoid_and_sphere_have_no_gap) {
   for (int n : {1000, 8000, 32000})
     for (double y : {0.6, 1.0}) {
       const auto x = ellipsoid(n, {1, y, y == 1 ? 1 : 0.35}).x;
-      CHECK(build_tree(x, {}).perm == tree(x, 50).perm);
+      CHECK(tree(x, 50, 0.3).perm == tree(x, 50).perm);
     }
 }
 

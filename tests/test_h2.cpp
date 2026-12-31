@@ -733,7 +733,6 @@ TEST(options_are_checked) {
   Options least;  // these limits are legal
   least.guard = 1e-8, least.root_tile = 1;
   Context(*a, least, MPI_COMM_WORLD);
-  CHECK(Options{}.gap == TreeOptions{}.gap && Options{}.nleaf == TreeOptions{}.nleaf);  // test_tree guards the gap
 }
 
 TEST(eta_and_id_factor_have_their_effect) {
