@@ -15,8 +15,16 @@ double diam(const Box3& a) {
   for (int c = 0; c < 3; c++) s += (a.hi[c] - a.lo[c]) * (a.hi[c] - a.lo[c]);
   return std::sqrt(s);
 }
-// Not inline: each inlined copy can round in its own way (fused products), and on a regular mesh 2 boxes can be
-// exactly at the limit.
+// dist and admissible are not inline: each inlined copy can round in its own way (fused products), and on a regular
+// mesh many distances are equal or exactly at the limit.
+[[gnu::noinline]] double dist(const Box3& a, const Box3& b) {
+  double s = 0;
+  for (int c = 0; c < 3; c++) {
+    const double d = std::max({0.0, a.lo[c] - b.hi[c], b.lo[c] - a.hi[c]});
+    s += d * d;
+  }
+  return std::sqrt(s);
+}
 [[gnu::noinline]] bool admissible(const Box3& a, const Box3& b, double eta) {
   const double d = dist(a, b);
   return d > 0 && std::max(diam(a), diam(b)) <= eta * d;

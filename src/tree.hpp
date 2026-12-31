@@ -1,8 +1,6 @@
 // Cluster tree (split at a gap or at the median), dual tree traversal lists, distance-2 colours.
 // Nodes use heap numbers: root 1, children 2i and 2i+1, level l = nodes [2^l, 2^(l+1)).
 #pragma once
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -12,15 +10,7 @@ struct Box3 {
   double lo[3], hi[3];
 };
 double diam(const Box3& a);
-// Inline: a call rounds in another way (fused products), which changes the order of boxes at equal distance.
-inline double dist(const Box3& a, const Box3& b) {
-  double s = 0;
-  for (int c = 0; c < 3; c++) {
-    const double d = std::max({0.0, a.lo[c] - b.hi[c], b.lo[c] - a.hi[c]});
-    s += d * d;
-  }
-  return std::sqrt(s);
-}
+double dist(const Box3& a, const Box3& b);  // 0 if they touch or overlap
 
 struct Tree {
   std::int64_t n = 0;
