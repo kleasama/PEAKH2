@@ -25,6 +25,31 @@ extern "C" int MPI_Comm_free(MPI_Comm* c) {
   return PMPI_Comm_free(c);
 }
 
+#if defined(__linux__) && defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+// Memory of the process that the matrices do not explain (bytes).
+double unexplained_memory() {
+  std::ifstream f("/proc/self/status");
+  for (std::string w; f >> w;)
+    if (double kib; w == "VmRSS:" && f >> kib) return kib * 1024 - double(mem::current());
+  throw std::runtime_error("no VmRSS");
+}
+// The first case: malloc_trim keeps the free end of a thread arena, so 1 to 8 MB of another case would hide the value.
+TEST(factor_gives_the_free_memory_back) {
+  Options o;
+  o.eps = 1e-4;
+  const PointKernel a(ellipsoid(8000, {1, 0.6, 0.35}), 5);
+  Solver s(a, o);
+  const double before = unexplained_memory();
+  s.build();
+  s.factor();
+  CHECK(s.h2().near.empty() && s.h2().coup.empty());
+  // 1 process: 14 MB; 24 MB with aligned_alloc in Mat: only this process count finds it.  32 MB without mem::release.
+  const double part = check::procs() == 1 ? 0.16 : 0.3, used = unexplained_memory() - before;
+  CHECK(used > 0);
+  CHECK_LE(used, 4e6 + part * double(s.context().st.b_factor));
+}
+#endif
+
 TEST(error_follows_the_tolerance) {
   const PointKernel a(ellipsoid(1500, {1, 0.6, 0.35}), 5);
   const Mat b = rhs(a.size(), 2), ref = dense_solve(dense(a), b);
@@ -47,31 +72,6 @@ TEST(solver_uses_1_blas_thread) {
   const Solver s(a, Options{});
   CHECK(openblas_get_num_threads() == 1);
 }
-
-#if defined(__linux__) && defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-// Memory of the process that the matrices do not explain (bytes).
-double unexplained_memory() {
-  std::ifstream f("/proc/self/status");
-  for (std::string w; f >> w;)
-    if (double kib; w == "VmRSS:" && f >> kib) return kib * 1024 - double(mem::current());
-  throw std::runtime_error("no VmRSS");
-}
-TEST(factor_gives_the_free_memory_back) {
-  Options o;
-  o.eps = 1e-4;
-  const PointKernel a(ellipsoid(8000, {1, 0.6, 0.35}), 5);
-  Solver s(a, o);
-  mem::release();  // else the free pages of the other cases hide the value
-  const double before = unexplained_memory();
-  s.build();
-  s.factor();
-  CHECK(s.h2().near.empty() && s.h2().coup.empty());
-  // 1 process: 10 to 14 MB; 21 to 24 MB with aligned_alloc in Mat: only this process count finds it.
-  const double part = check::procs() == 1 ? 0.16 : 0.3, used = unexplained_memory() - before;
-  CHECK(used > 0);
-  CHECK_LE(used, 4e6 + part * double(s.context().st.b_factor));
-}
-#endif
 // P processes with t threads against 1 process with 1 thread: many levels, and boxes that split into tasks.
 TEST(solution_has_the_same_bits_as_on_one_process) {
   struct Run {
