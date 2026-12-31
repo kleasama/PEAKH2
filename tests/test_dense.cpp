@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <memory>
 #include <utility>
 
 #include "check.hpp"
@@ -141,6 +142,22 @@ TEST(byte_account_follows_the_live_matrices) {
     CHECK(mem::peak() - base == 201 * 16);
   }
   CHECK(mem::current() == base);
+}
+TEST(peak_has_the_matrices_of_all_threads) {
+  int bad = 0;
+  for (int i = 0; i < 20000; i++) {
+    const auto base = mem::current();
+    mem::reset_peak();
+    Meeting begin, end;
+#pragma omp parallel num_threads(2)
+    {
+      begin.wait();
+      const Mat a(1, 1);
+      end.wait();
+    }
+    bad += mem::peak() - base != 32;
+  }
+  CHECK(bad == 0);
 }
 
 TEST(row_id_error_follows_the_tolerance) {
@@ -370,6 +387,27 @@ TEST(pfor_runs_each_task_one_time_and_throws_after_the_loop) {
   CHECK(std::count(n.begin(), n.end(), 2) == 1000);
 }
 
+// 2 tasks throw at the same time: 1 exception goes on, both objects die.
+TEST(pfor_with_2_exceptions) {
+  struct Fault {
+    std::shared_ptr<int> alive;
+  };
+  const auto alive = std::make_shared<int>();
+  const int before = omp_get_max_threads();
+  omp_set_num_threads(2);
+  for (int i = 0; i < 5000; i++) {
+    Meeting m;
+    const auto both = [&](std::int64_t) {
+      const Fault f{alive};
+      m.wait();
+      throw f;
+    };
+    CHECK_THROWS(pfor(2, both), Fault);
+  }
+  CHECK(alive.use_count() == 1);
+  omp_set_num_threads(before);
+}
+
 TEST(pfor_each_gives_each_element_one_time) {
   std::vector<int> v = range(0, 1000);
   pfor_each(v, [](int& e) { e = 2 * e + 1; });
@@ -407,6 +445,20 @@ TEST(long_inner_loops_use_the_idle_threads) {
   });
   CHECK(std::count(who.begin(), who.end(), 0) > 0 && std::count(who.begin(), who.end(), 1) > 0);
   omp_set_num_threads(before);
+}
+
+TEST(long_iteration_of_an_inner_loop_holds_no_other_one) {
+  std::atomic<int> done{0};
+  int seen = 0;
+#pragma omp parallel num_threads(2)
+#pragma omp single
+  pfor(16, [&](std::int64_t i) {
+    const double t0 = omp_get_wtime();
+    while (i == 0 && done < 15 && omp_get_wtime() - t0 < 5) {}
+    if (i == 0) seen = done;
+    done++;
+  });
+  CHECK(seen == 15);
 }
 
 TEST(inner_loops_run_each_task_one_time_and_throw) {
