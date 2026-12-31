@@ -2264,7 +2264,7 @@ suite & checks\\
 This section says which error of the solution to expect for a tolerance $\varepsilon$, and what to do if it is too large.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \emph{Second-kind point kernel, MFIE}: the error is below $\varepsilon$ (Table~\ref{tab:accuracy}). Set \code{eps} to the accuracy that you need.
-\item \emph{CFIE}: the error is below $\varepsilon$ with at most about 20 edges for each wavelength. On a finer mesh it grows, because the CFIE contains the EFIE: 0.7, 1.8, 5.3\,$\varepsilon$ with 17, 52, 174 edges for each wavelength (sphere of Table~\ref{tab:accuracy}, $\kappa=3$, 1, 0.3). Then use a smaller \code{eps}.
+\item \emph{CFIE}: the error is below $\varepsilon$ with at most about 20 edges for each wavelength. On a finer mesh it grows, because the CFIE contains the EFIE: 0.6, 1.7, 5.0\,$\varepsilon$ with 17, 52, 174 edges for each wavelength (sphere of Table~\ref{tab:accuracy}, $\kappa=3$, 1, 0.3). Then use a smaller \code{eps}.
 \item \emph{First kind, EFIE}: the error is above $\varepsilon$, because \eqref{eq:solution-error} contains $\cond_2(A)$. For the EFIE $\cond_2(A)\propto1/(\kappa l)^2$ on a fine mesh ($l$: edge length) \cite{adrian2021}, and the runs of Figure~\ref{fig:efie} give
 \begin{equation}
 \frac{\norm{\hat x-x}_2}{\norm x_2}\approx\frac{\varepsilon}{2(\kappa l)^2},\qquad\kappa l<0.5 .
@@ -2273,7 +2273,7 @@ This section says which error of the solution to expect for a tolerance $\vareps
 With 10 edges for each wavelength the runs give $2\,\varepsilon$, with 30 the formula gives $11\,\varepsilon$. On a fine mesh the CFIE has a smaller error: use it if the body is closed, else a smaller \code{eps}.
 \item The residual shows this loss only in part: in the runs of Figure~\ref{fig:efie} it is 0.15 to 1.5 times the error.
 % MEASURE: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 20 k 10 alpha 1; k 9.98, 10.02; k 10 alpha 0.5   (keys residual, condition)
-EFIE sphere, $N=12\,000$, $\varepsilon=10^{-4}$: the residual is 3.4, 3.3, $3.4\,\varepsilon$ for $\kappa=9.98$, 10, 10.02, the condition estimate 330, 62, 36. The CFIE has $0.6\,\varepsilon$ and 4.1 for $\kappa=10$.
+EFIE sphere, $N=12\,000$, $\varepsilon=10^{-4}$: the residual is 3.4, 3.6, $3.5\,\varepsilon$ for $\kappa=9.98$, 10, 10.02, the condition estimate 330, 62, 36. The CFIE has $0.6\,\varepsilon$ and 4.1 for $\kappa=10$.
 \item $\varepsilon$ does not contain the error of the mesh. The far field of the sphere of Section~\ref{sec:mie} with $N=12\,000$ has an error of 0.6\,\% for $\varepsilon=10^{-4}$ and for $10^{-5}$.
 \end{itemize}
 \begin{figure}[htbp]
@@ -2283,10 +2283,10 @@ EFIE sphere, $N=12\,000$, $\varepsilon=10^{-4}$: the residual is 3.4, 3.3, $3.4\
  xtick={0.0625,0.125,0.25,0.5,1},xticklabels={$\frac1{16}$,$\frac18$,$\frac14$,$\frac12$,1},xmin=0.05,xmax=1.2,ymin=0.5,ymax=200,ytick={1,10,100},yticklabels={1,10,100},
  legend pos=outer north east,legend style={font=\scriptsize,draw=none},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
 % MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case rwg_plate n 12 k 2 dense 1; n 16, 20, 32; k 6, 12; eps 1e-6 with n 12, 32 and k 2, 6
-\addplot[blue!70!black,only marks,mark=*] coordinates {(0.1667,15.6)(0.125,29.2)(0.1,57.2)(0.0625,104)};
-\addplot[orange!90!black,only marks,mark=square*] coordinates {(0.5,1.85)(0.375,4.85)(0.3,5.80)(0.1875,14.6)};
-\addplot[green!50!black,only marks,mark=triangle*] coordinates {(1,0.925)(0.75,1.50)(0.6,1.98)(0.375,4.60)};
-\addplot[black,only marks,mark=o,mark size=2.6pt] coordinates {(0.1667,12.3)(0.0625,122)(0.5,0.83)(0.1875,13.0)};
+\addplot[blue!70!black,only marks,mark=*] coordinates {(0.1667,16.0)(0.125,32.2)(0.1,67.8)(0.0625,118)};
+\addplot[orange!90!black,only marks,mark=square*] coordinates {(0.5,1.85)(0.375,4.94)(0.3,6.15)(0.1875,16.9)};
+\addplot[green!50!black,only marks,mark=triangle*] coordinates {(1,0.931)(0.75,1.43)(0.6,1.98)(0.375,4.47)};
+\addplot[black,only marks,mark=o,mark size=2.6pt] coordinates {(0.1667,12.3)(0.0625,105)(0.5,0.84)(0.1875,13.7)};
 \addplot[black,dashed,domain=0.0525:1] {0.5/x^2};
 \legend{$\kappa=2$,$\kappa=6$,$\kappa=12$,{$\kappa=2$, 6; $\varepsilon=10^{-6}$},{$1/(2(\kappa l)^2)$, \eqref{eq:efie-error}}}
 \end{loglogaxis}
@@ -2309,28 +2309,28 @@ ellipsoid \eqref{eq:second} & 4000 & 5 & $10^{-3}$ & $5.0\cdot10^{-4}$ & $5.8\cd
  & &  & $10^{-5}$ & $4.8\cdot10^{-6}$ & $5.5\cdot10^{-6}$ & 89 & 36 & 15\,\% & 397\\
  & &  & $10^{-6}$ & $4.7\cdot10^{-7}$ & $4.5\cdot10^{-7}$ & 124 & 49 & 21\,\% & 332\\
  & &  & $10^{-7}$ & $4.1\cdot10^{-8}$ & $4.2\cdot10^{-8}$ & 162 & 61 & 36\,\% & 319\\
-2 plates, gap 0.1\,m & 4050 & 5 & $10^{-4}$ & $3.4\cdot10^{-5}$ & $3.3\cdot10^{-5}$ & 62 & 27 & 44\,\% & 341\\
- & &  & $10^{-6}$ & $3.5\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 118 & 56 & 62\,\% & 277\\
+2 plates, gap 0.1\,m & 4050 & 5 & $10^{-4}$ & $3.5\cdot10^{-5}$ & $3.4\cdot10^{-5}$ & 62 & 27 & 44\,\% & 324\\
+ & &  & $10^{-6}$ & $3.5\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 117 & 55 & 62\,\% & 264\\
 first kind \eqref{eq:first} & 4000 & 5 & $10^{-4}$ & $6.3\cdot10^{-4}$ & $3.0\cdot10^{-4}$ & 66 & 28 & 3\,\% & 231\\
  & &  & $10^{-6}$ & $7.5\cdot10^{-6}$ & $3.0\cdot10^{-6}$ & 115 & 51 & 10\,\% & 361\\
 % MEASURE (all RWG rows): mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 10 k 3 alpha 0.5 eps 1e-4 dense 1; eps 1e-6; alpha 1 and 0; case rwg_plate n 32 k 6, eps 1e-4 and 1e-6
-RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $6.6\cdot10^{-5}$ & $6.5\cdot10^{-5}$ & 282 & 55 & 15\,\% & 222\\
- & &  & $10^{-6}$ & $3.7\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 524 & 87 & 63\,\% & 136\\
+RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $6.2\cdot10^{-5}$ & $6.9\cdot10^{-5}$ & 287 & 55 & 15\,\% & 213\\
+ & &  & $10^{-6}$ & $3.5\cdot10^{-7}$ & $3.3\cdot10^{-7}$ & 526 & 88 & 63\,\% & 136\\
 % MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 10 k 1 alpha 0.5 dense 1; the same with k 0.3
- & & 1 & $10^{-4}$ & $1.8\cdot10^{-4}$ & $2.0\cdot10^{-4}$ & 190 & 48 & 15\,\% & 255\\
- & & 0.3 & $10^{-4}$ & $5.3\cdot10^{-4}$ & $6.0\cdot10^{-4}$ & 160 & 47 & 14\,\% & 250\\
-RWG EFIE, sphere & 3000 & 3 & $10^{-4}$ & $7.5\cdot10^{-4}$ & $8.0\cdot10^{-4}$ & 266 & 52 & 13\,\% & 222\\
- & &  & $10^{-6}$ & $3.8\cdot10^{-6}$ & $4.2\cdot10^{-6}$ & 483 & 83 & 52\,\% & 133\\
-RWG EFIE, open plate & 3008 & 6 & $10^{-4}$ & $1.5\cdot10^{-3}$ & $2.7\cdot10^{-4}$ & 341 & 57 & 0\,\% & 237\\
- & &  & $10^{-6}$ & $1.3\cdot10^{-5}$ & $2.2\cdot10^{-6}$ & 584 & 98 & 7\,\% & 315\\
-RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.0\cdot10^{-5}$ & 257 & 43 & 17\,\% & 120\\
- & &  & $10^{-6}$ & $2.3\cdot10^{-7}$ & $2.4\cdot10^{-7}$ & 461 & 75 & 39\,\% & 104\\
+ & & 1 & $10^{-4}$ & $1.7\cdot10^{-4}$ & $1.9\cdot10^{-4}$ & 187 & 46 & 15\,\% & 238\\
+ & & 0.3 & $10^{-4}$ & $5.0\cdot10^{-4}$ & $6.0\cdot10^{-4}$ & 160 & 47 & 14\,\% & 240\\
+RWG EFIE, sphere & 3000 & 3 & $10^{-4}$ & $7.2\cdot10^{-4}$ & $7.6\cdot10^{-4}$ & 270 & 51 & 13\,\% & 215\\
+ & &  & $10^{-6}$ & $3.7\cdot10^{-6}$ & $4.4\cdot10^{-6}$ & 483 & 83 & 52\,\% & 127\\
+RWG EFIE, open plate & 3008 & 6 & $10^{-4}$ & $1.7\cdot10^{-3}$ & $2.6\cdot10^{-4}$ & 342 & 57 & 0\,\% & 209\\
+ & &  & $10^{-6}$ & $1.4\cdot10^{-5}$ & $2.1\cdot10^{-6}$ & 588 & 99 & 6\,\% & 304\\
+RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.0\cdot10^{-5}$ & 258 & 43 & 17\,\% & 125\\
+ & &  & $10^{-6}$ & $2.3\cdot10^{-7}$ & $2.4\cdot10^{-7}$ & 461 & 75 & 39\,\% & 99\\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item $\cond_2(A)$ is 7.6 for the second kind and 138 for the first kind (matrices of Table~\ref{tab:backward}).
-\item The smallest pivot ratio in the runs of the table is $1.1\cdot10^{-3}$: far above \code{guard}.
+\item The smallest pivot ratio in the runs of the table is $1.7\cdot10^{-3}$: far above \code{guard}.
 \item The ellipsoid with $\varepsilon=10^{-4}$ and \code{screen} 0 has the same error: the skipped updates do not matter.
 \end{itemize}
 
@@ -2338,7 +2338,7 @@ RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.0\cdot10^{-5}$ 
 In all cases of Table~\ref{tab:conditionestimate} the error is below $\varepsilon$ times the value of \code{condition_estimate}.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item A product of 1 or more is a warning, not a proof: the last row but one has a small error.
-\item Plate with $\kappa=0.1$, $\varepsilon=10^{-4}$: the estimate is 2.9 times too high; the solution has no correct digit.
+\item Plate with $\kappa=0.1$, $\varepsilon=10^{-4}$: the estimate is 15 times too high; the solution has no correct digit.
 \item If the rows and the columns need different scales, the estimate is much too low: 26 times in the last row.
 \end{itemize}
 \begin{table}[htbp]
@@ -2352,14 +2352,14 @@ case & $N$ & $\kappa$ & $\varepsilon$ & $s/\sigma_{\min}$ & estimate & $\varepsi
 % MEASURE (RWG rows): dense SVD of D A D, dense LU, Solver::condition_estimate, sampled_residual on 200 rows (no program of the repository)
 ellipsoid \eqref{eq:second} & 1000 & 5 & $10^{-4}$ & 3.0 & 2.4 & $2.3\cdot10^{-4}$ & $4.4\cdot10^{-5}$ & $5.3\cdot10^{-5}$\\
 first kind \eqref{eq:first} & 1000 & 5 & $10^{-4}$ & 45 & 30 & $3.0\cdot10^{-3}$ & $3.2\cdot10^{-4}$ & $2.9\cdot10^{-4}$\\
-singular & 1000 & 5 & $10^{-4}$ & $3\cdot10^{13}$ & $2.4\cdot10^7$ & $2.4\cdot10^3$ & 1.0 & 2.1\\
-RWG CFIE, sphere & 480 & 2.776 & $10^{-4}$ & 3.1 & 2.6 & $2.6\cdot10^{-4}$ & $1.7\cdot10^{-5}$ & $2.7\cdot10^{-5}$\\
-RWG EFIE, resonance & 480 & 2.776 & $10^{-4}$ & $4.8\cdot10^3$ & $4.8\cdot10^3$ & 0.48 & $5.0\cdot10^{-4}$ & $7.6\cdot10^{-5}$\\
-RWG EFIE, open plate & 736 & 6 & $10^{-4}$ & 79 & 65 & $6.5\cdot10^{-3}$ & $3.5\cdot10^{-4}$ & $1.1\cdot10^{-4}$\\
- & & 0.1 & $10^{-4}$ & $2.9\cdot10^5$ & $8.3\cdot10^5$ & 83 & 1.3 & $4.9\cdot10^{-4}$\\
- & & 0.1 & $10^{-6}$ & $2.9\cdot10^5$ & $2.4\cdot10^5$ & 0.24 & $6.7\cdot10^{-3}$ & $2.0\cdot10^{-6}$\\
+singular & 1000 & 5 & $10^{-4}$ & $3\cdot10^{13}$ & $3.3\cdot10^7$ & $3.3\cdot10^3$ & 1.0 & 3.0\\
+RWG CFIE, sphere & 480 & 2.776 & $10^{-4}$ & 3.1 & 2.6 & $2.6\cdot10^{-4}$ & $1.1\cdot10^{-5}$ & $1.3\cdot10^{-5}$\\
+RWG EFIE, resonance & 480 & 2.776 & $10^{-4}$ & $4.8\cdot10^3$ & $4.8\cdot10^3$ & 0.48 & $6.0\cdot10^{-4}$ & $5.3\cdot10^{-3}$\\
+RWG EFIE, open plate & 736 & 6 & $10^{-4}$ & 79 & 65 & $6.5\cdot10^{-3}$ & $4.9\cdot10^{-4}$ & $5.9\cdot10^{-4}$\\
+ & & 0.1 & $10^{-4}$ & $2.9\cdot10^5$ & $4.4\cdot10^6$ & 440 & 3.8 & 7.7\\
+ & & 0.1 & $10^{-6}$ & $2.9\cdot10^5$ & $2.4\cdot10^5$ & 0.24 & $1.1\cdot10^{-2}$ & $1.5\cdot10^{-2}$\\
 second kind, $\Delta A\Delta^{-1}$ & 500 & 5 & $10^{-6}$ & $3.9\cdot10^7$ & $5.9\cdot10^6$ & 5.9 & $7.8\cdot10^{-5}$ & $4.4\cdot10^{-3}$\\
- & 1000 & 5 & $10^{-6}$ & $9.7\cdot10^4$ & $3.7\cdot10^3$ & $3.7\cdot10^{-3}$ & $5.0\cdot10^{-6}$ & $1.6\cdot10^{-6}$\\
+ & 1000 & 5 & $10^{-6}$ & $9.6\cdot10^4$ & $3.7\cdot10^3$ & $3.7\cdot10^{-3}$ & $4.6\cdot10^{-6}$ & $1.1\cdot10^{-6}$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2377,7 +2377,7 @@ case & $\kappa$ & no test & test & no test & test & rep.\\
 \midrule
 ellipsoid \eqref{eq:second} & 5 & 0.5 & 0.5 & 0.64 & 0.93 & 232\\
 ellipsoid \eqref{eq:second} & 25 & 1.9 & 1.1 & 1.01 & 1.19 & 72\\
-2 plates, gap 0.5\,m & 40 & 3.5 & 0.4 & 0.89 & 1.28 & 219\\
+2 plates, gap 0.5\,m & 40 & 3.6 & 0.5 & 0.89 & 1.28 & 222\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2393,7 +2393,7 @@ Limits of the suites for the error of the solution, $\varepsilon=10^{-4}$:
 \end{itemize}
 \begin{table}[htbp]
 \centering
-\caption{Long thin triangles: $E=\norm{A_D-A_{\mathcal H^2}}_2/(\varepsilon\norm{A_D}_2)$. Plates: EFIE, 30 plates with $12\times12$ to $22\times22$ squares, $x\to x^2$ or $x^3$ on both sides, some turned or with a shear. Other bodies: 67 graded plates, wedges, needles, strips, close sheets, small bodies near a plate; EFIE, MFIE, CFIE. Cylinder: radius 1\,m, height 0.1\,m, 20 sectors, 8 rings; EFIE, CFIE. $N=408$ to 1408, $\varepsilon=10^{-3}$ to $10^{-10}$, $\eta=1$ to 3. Entries: mean.}\label{tab:thintriangles}
+\caption{Long thin triangles: $E=\norm{A_D-A_{\mathcal H^2}}_2/(\varepsilon\norm{A_D}_2)$. Plates: EFIE, 30 plates with $12\times12$ to $22\times22$ squares, $x\to x^2$ or $x^3$ on both sides, some turned or with a shear. Other bodies: 67 graded plates, wedges, needles, strips, close sheets, small bodies near a plate; EFIE, MFIE, CFIE. Flat cylinder: closed, radius 1\,m, height 0.1\,m, 20 sectors, 8 rings; EFIE, CFIE. $N=408$ to 1408, $\varepsilon=10^{-3}$ to $10^{-10}$, $\eta=1$ to 3. Entries: mean.}\label{tab:thintriangles}
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
  & & \multicolumn{3}{c}{defaults} & \multicolumn{3}{c@{}}{\code{sample} 4}\\
@@ -2409,7 +2409,7 @@ plates, $n_\text{leaf}=$ 8 & 30 & 2 & 2.02 & 2.27 & 0 & 0.22 & 4.42\\
 plates, all & 643 & 40 & 279 & 1.59 & 0 & 0.56 & 2.70\\
 \midrule
 other bodies & 871 & 51 & 102 & 1.71 & 2 & 1.22 & 2.98\\
-closed flat cylinder, 25:1 & 20 & 11 & 19.2 & 1.63 & 0 & 0.89 & 2.82\\
+flat cylinder, 25:1 & 20 & 11 & 19.2 & 1.63 & 0 & 0.89 & 2.82\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2464,7 +2464,7 @@ The Mie series is the exact solution for a sphere, so it checks the entries, the
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
 % MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 20 k 10   (keys mie, residual); right panel of fig:mie: case rwg n 5 k 3, n 7, 10, 14, 20 (key mie); left panel: Kernel::far_field, no program prints it
-\item $N=12\,000$, $\kappa=10$: far-field error 0.61\,\% for the angles of the figure, 0.56\,\% for 13 angles on each plane (\code{ph2_run case rwg n 20 k 10}, key \code{mie}); residual $6.2\cdot10^{-5}$.
+\item $N=12\,000$, $\kappa=10$: far-field error 0.61\,\% for the angles of the figure, 0.56\,\% for 13 angles on each plane (\code{ph2_run case rwg n 20 k 10}, key \code{mie}); residual $6.0\cdot10^{-5}$.
 \item The residual is the backward error times $\norm y_2/\norm{Db}_2$, $y=D^{-1}x$ \eqref{eq:equilibrate}. For the EFIE part $d_m\sim(\kappa/l)^{1/2}$ and $b_m\sim l^2$, so
 \begin{equation}
 \frac{\norm y_2}{\norm{Db}_2}\sim\frac{(l/\kappa)^{1/2}}{l^2(\kappa/l)^{1/2}}=\frac1{\kappa l}.
@@ -2479,16 +2479,16 @@ Table~\ref{tab:densemesh} agrees: the ratio is proportional to $1/\kappa$, and t
 \toprule
 $\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm y_2/\norm{Db}_2$ & backward error$/\varepsilon$, upper limit\\
 \midrule
-% MEASURE: residual: mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 5 k 3 alpha 0.5; n 10, 20 and the other k, alpha; |y| / |D b| from Context::d (no program prints it)
+% MEASURE: sampled_residual on 200 rows and |y| / |D b| from Context::d for b = RwgKernel::plane_wave, icosphere(5), (10), (20) (no program prints it: the residual of ph2_run is for another b)
 0.5 & 750 & 3 & 0.42 & 1.16 & 0.36\\
-0.5 & 3\,000 & 3 & 1.07 & 2.25 & 0.48\\
-0.5 & 12\,000 & 3 & 2.41 & 4.47 & 0.54\\
+0.5 & 3\,000 & 3 & 0.95 & 2.25 & 0.42\\
+0.5 & 12\,000 & 3 & 2.56 & 4.47 & 0.57\\
 0.5 & 3\,000 & 1 & 3.72 & 7.93 & 0.47\\
-0.5 & 3\,000 & 10 & 0.29 & 0.70 & 0.42\\
+0.5 & 3\,000 & 10 & 0.28 & 0.70 & 0.40\\
 0 & 750 & 3 & 0.22 & 0.71 & 0.31\\
-0 & 3\,000 & 3 & 0.49 & 0.70 & 0.70\\
+0 & 3\,000 & 3 & 0.51 & 0.70 & 0.73\\
 1 & 750 & 3 & 0.67 & 1.49 & 0.45\\
-1 & 3\,000 & 3 & 1.85 & 3.11 & 0.60\\
+1 & 3\,000 & 3 & 2.06 & 3.11 & 0.66\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2546,7 +2546,7 @@ entries & $N$ & $\kappa$ & $n_\text{leaf}$ & $N/2^L$ & build (s) & LU (s) & fact
 \midrule
 % MEASURE: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 12 k 6 nleaf 50; the same with nleaf 90   (3 runs each, in turn)
 RWG & 4320 & 6 & 50 & 34 & 2.6 & 0.45 & 127\\
- & & & 90 & 68 & 2.3 & 0.39 & 127\\
+ & & & 90 & 68 & 2.3 & 0.39 & 126\\
 % MEASURE: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 32000 k 10 nleaf 50; the same with nleaf 90   (3 runs each, in turn)
 point \eqref{eq:second} & 32\,000 & 10 & 50 & 31 & 1.8 & 1.3 & 338\\
  & & & 90 & 63 & 1.2 & 1.3 & 490\\
@@ -2620,7 +2620,7 @@ RWG & 5\,880 & 6 & $1\times1$ & 12.8 & 2.06 & 14.9 & 0.027 & 177 & 307 & 0.6\\
  & & & $4\times1$ & 3.51 & 0.92 & 4.43 & 0.015 & & 104 & \\
 \addlinespace
 % MEASURE: make bench CASE=rwg N=20 K=10 RUNS="1x4"
- & 12\,000 & 10 & $1\times4$ & 8.86 & 2.07 & 10.9 & 0.032 & 452 & 765 & 0.7\\
+ & 12\,000 & 10 & $1\times4$ & 8.86 & 2.07 & 10.9 & 0.032 & 451 & 765 & 0.6\\
 % MEASURE: make bench CASE=rwg N=40 K=10 RUNS="1x4"
  & 48\,000 & 10 & $1\times4$ & 30.8 & 8.20 & 39.0 & 0.11 & 1\,704 & 2\,447 & 1.1\\
 \bottomrule
