@@ -559,24 +559,6 @@ j=\operatorname*{arg\,max}_{\lfloor3n/8\rfloor\le j\le\lfloor5n/8\rfloor}(c_j-c_
 The range of $j$ also obeys $2^{L-\ell-1}\le j\le n-2^{L-\ell-1}$: 1 DoF for each leaf below a child. $\gamma=0$ permits no cut at a gap.
 \paragraph{Reason.}
 A median plane that is no mirror plane of a body leaves some points of the upper side in a box with the lower side. Such a leaf is as wide as the body is thick, and all leaves around it are its neighbours. Then the largest near list and the number of colours (Section~\ref{sec:colouring}) grow with $N$ (Table~\ref{tab:gap}). The 2 plates of the table have 954 near entries for each DoF with $\gamma=0$, 338 with $\gamma=0.3$. The gap split does not help a thin body that is not parallel to an axis. With RWG functions a gap can be the inside of 1 wide cell: the cut then divides the 2 sides of this cell (Table~\ref{tab:thintriangles}). A body without a gap, for example the ellipsoid 1, 0.6, 0.35, has the same tree for $\gamma=0$ and 0.3.
-\begin{table}[htbp]
-\centering
-\caption{Largest number of colours of a level. Uniform points, $N=512\,000$, $\eta=2$, $n_\text{leaf}=50$; sizes in m.}\label{tab:gap}
-\begin{tabular}{@{}lrr@{}}
-\toprule
-body & $\gamma=0$ & $\gamma=0.3$\\
-\midrule
-% size of the largest colour_level(build_tree(x, {50, gap}), build_lists(tree, 2), level) over the levels; no program of the repository prints it
-ellipsoid, semi-axes 1, 0.6, 0.35 & 32 & 32\\
-ellipsoid, semi-axes 1, 0.6, 0.1 & 317 & 62\\
-the same, rotated by 0.3\,rad about $x$, then $y$ & 559 & 558\\
-half ellipsoids, 1, 0.6, 0.35 (top) and 1, 0.6, 0.2 (bottom) & 855 & 30\\
-2 plates of side 1 at the distance 0.1 & 790 & 33\\
-closed box $1\times0.7\times0.1$ & 1120 & 151\\
-closed wedge $1\times0.7$, height 0 to 0.2 & 2033 & 127\\
-\bottomrule
-\end{tabular}
-\end{table}
 \paragraph{Sizes.}
 \begin{prop}\label{prop:sizes}
 In a tree without a cut at a gap each box of level $\ell$ has
@@ -594,6 +576,24 @@ By \eqref{eq:depth} and \eqref{eq:sizes} no leaf of such a tree is larger than $
 \label{eq:leaves}
 \end{equation}
 A cut at a gap gives a child at most $\frac58$ of the DoFs, the median $\frac12$. So each such cut can make a leaf up to $\frac54$ larger, and $|X|\le n_\text{leaf}(5/4)^L$ for each leaf $X$, up to the rounding of less than 1 DoF for each cut. Points on a line in nested clusters of $\frac58$ and $\frac38$ of the points, $N=2000$: leaves of 6 to 118 DoFs with $\gamma=0.3$, 31 to 32 with $\gamma=0$.
+\begin{table}[H]
+\centering
+\caption{Largest number of colours of a level. Uniform points, $N=512\,000$, $\eta=2$, $n_\text{leaf}=50$; sizes in m.}\label{tab:gap}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+body & $\gamma=0$ & $\gamma=0.3$\\
+\midrule
+% size of the largest colour_level(build_tree(x, 50, gap), build_lists(tree, 2), level) over the levels; no program of the repository prints it
+ellipsoid, semi-axes 1, 0.6, 0.35 & 32 & 32\\
+ellipsoid, semi-axes 1, 0.6, 0.1 & 317 & 62\\
+the same, rotated by 0.3\,rad about $x$, then $y$ & 559 & 558\\
+half ellipsoids, 1, 0.6, 0.35 (top) and 1, 0.6, 0.2 (bottom) & 855 & 30\\
+2 plates of side 1 at the distance 0.1 & 790 & 33\\
+closed box $1\times0.7\times0.1$ & 1120 & 151\\
+closed wedge $1\times0.7$, height 0 to 0.2 & 2033 & 127\\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Admissibility and dual tree traversal}
 \label{sec:adm}
@@ -1208,54 +1208,7 @@ The method is RS-S: recursive skeletonisation with strong admissibility \cite{mi
 
 \section{State and order}
 \label{sec:state}
-The LU goes from level $L$ to $\ell_\text{top}$, then to the dense root. The active unknowns of a box are its DoFs (leaf) or the skeleton coordinates of its 2 children. Let $\tilde U_B$ be $U_B$ (leaf) or the padded stack \eqref{eq:parentbasis} (parent), and $\tilde V_B$ the same for the columns. Both have orthonormal columns.
-\begin{table}[H]
-\centering
-\caption{Blocks of a level in active coordinates.}\label{tab:state}
-\begin{tabular}{@{}llll@{}}
-\toprule
-block & pairs & form & start\\
-\midrule
-near $A_{XY}$ & $Y\in\Near(X)$ & dense & leaf: \eqref{eq:h2}; parent: \eqref{eq:parentnear}\\
-fill $\Phi_{XY}$ & $Y\in\Ring(X)$ & dense, only if not 0 & leaf: 0; parent: \eqref{eq:parentfill}\\
-far & this level or coarser & $\tilde U_XC_{XY}\tilde V_Y^{*}$ & \eqref{eq:newcoupling}; the LU never writes $C_{XY}$\\
-\bottomrule
-\end{tabular}
-\end{table}
-The elimination order is (level, colour, node number). It is fixed by the tree. Boxes of the same colour commute (Proposition~\ref{prop:disjoint}). Boxes at distance 2 do not commute at truncation level, because one changes the fill that the other compresses.
-\begin{algorithm}[H]
-\caption{RS-S LU}\label{alg:rss}
-\begin{algorithmic}[1]
-\State $\tau\gets\varepsilon s$ with $s$ of \eqref{eq:scale}
-\For{$\ell=L,\dots,\ell_\text{top}$}
-\If{$\ell<L$} level change, Section~\ref{sec:level} \EndIf
-\For{each colour, ascending}
-\For{each box $B$ of the colour \textbf{in parallel}}
-\State fill Grams \eqref{eq:fillgram}; extension and pivot, Algorithm~\ref{alg:pivot}
-\State panels \eqref{eq:panels}; skeleton rows and columns \eqref{eq:schur-skeleton}
-\State updates \eqref{eq:schur} with the screen \eqref{eq:screen}
-\EndFor
-\EndFor
-\EndFor
-\State root: assemble and factor, Section~\ref{sec:root}
-\end{algorithmic}
-\end{algorithm}
-
-\section{Unitary change}
-\label{sec:unitary}
-The bases of $B$ separate the unknowns that couple to the far field from the others. Let $[\Up_B\ \hat U_B]$ and $[\Vp_B\ \hat V_B]$ be unitary $n_B\times n_B$ matrices. The first $k^U_B$ columns of $\hat U_B$ are $\tilde U_B$; the first $k^V_B$ columns of $\hat V_B$ are $\tilde V_B$. Change the unknowns and the equations of $B$:
-\begin{equation}
-x_B=\Vp_Bx_R+\hat V_Bx_S,\qquad
-\text{rows }R:\ \Ups_{\!B}(\cdot),\qquad \text{rows }S:\ \hat U^{*}_B(\cdot).
-\label{eq:split}
-\end{equation}
-$\Ups_{\!B}\tilde U_B=0$, so the rows $R$ of each far block of this level are 0. A coarser basis restricted to $B$ is $\tilde U_BE_B\cdots$, so the rows $R$ of the coarser far blocks are 0 too. The same is true for the columns. $R$ stays coupled to
-\begin{equation}
-\text{near blocks }A_{BY},A_{XB}\qquad\text{and}\qquad \Ups_{\!B}\Phi_{BM},\quad\Phi_{MB}\Vp_B\quad(M\in\Ring(B)).
-\label{eq:coupled}
-\end{equation}
-The extension makes the last 2 terms small. Then the LU drops them (Figure~\ref{fig:elimination}).
-\begin{figure}[htbp]
+\begin{figure}[t]
 \centering
 \begin{tikzpicture}[x=5.6mm,y=5.6mm,font=\scriptsize]
 % columns, rows: R 0-1.3, S 1.3-2.1, X 2.1-3.7, Y 3.7-5.3, M 5.3-6.7, far 6.7-8.1
@@ -1304,6 +1257,53 @@ The extension makes the last 2 terms small. Then the LU drops them (Figure~\ref{
 \caption{Elimination of box $B$. $X,Y\in\Near(B)$ with $Y\in\Ring(X)$; $M\in\Ring(B)$. (b)~The rows and columns $R$ have no far field; their fill has a norm of at most $\tau_B$, \eqref{eq:dropped}, and is dropped. (c)~The update makes fill in the far block $(X,Y)$. $G$, $H$ are stored.}
 \label{fig:elimination}
 \end{figure}
+The LU goes from level $L$ to $\ell_\text{top}$, then to the dense root. The active unknowns of a box are its DoFs (leaf) or the skeleton coordinates of its 2 children. Let $\tilde U_B$ be $U_B$ (leaf) or the padded stack \eqref{eq:parentbasis} (parent), and $\tilde V_B$ the same for the columns. Both have orthonormal columns.
+\begin{table}[H]
+\centering
+\caption{Blocks of a level in active coordinates.}\label{tab:state}
+\begin{tabular}{@{}llll@{}}
+\toprule
+block & pairs & form & start\\
+\midrule
+near $A_{XY}$ & $Y\in\Near(X)$ & dense & leaf: \eqref{eq:h2}; parent: \eqref{eq:parentnear}\\
+fill $\Phi_{XY}$ & $Y\in\Ring(X)$ & dense, only if not 0 & leaf: 0; parent: \eqref{eq:parentfill}\\
+far & this level or coarser & $\tilde U_XC_{XY}\tilde V_Y^{*}$ & \eqref{eq:newcoupling}; the LU never writes $C_{XY}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+The elimination order is (level, colour, node number). It is fixed by the tree. Boxes of the same colour commute (Proposition~\ref{prop:disjoint}). Boxes at distance 2 do not commute at truncation level, because one changes the fill that the other compresses.
+\begin{algorithm}[H]
+\caption{RS-S LU}\label{alg:rss}
+\begin{algorithmic}[1]
+\State $\tau\gets\varepsilon s$ with $s$ of \eqref{eq:scale}
+\For{$\ell=L,\dots,\ell_\text{top}$}
+\If{$\ell<L$} level change, Section~\ref{sec:level} \EndIf
+\For{each colour, ascending}
+\For{each box $B$ of the colour \textbf{in parallel}}
+\State fill Grams \eqref{eq:fillgram}; extension and pivot, Algorithm~\ref{alg:pivot}
+\State panels \eqref{eq:panels}; skeleton rows and columns \eqref{eq:schur-skeleton}
+\State updates \eqref{eq:schur} with the screen \eqref{eq:screen}
+\EndFor
+\EndFor
+\EndFor
+\State root: assemble and factor, Section~\ref{sec:root}
+\end{algorithmic}
+\end{algorithm}
+
+\section{Unitary change}
+\label{sec:unitary}
+The bases of $B$ separate the unknowns that couple to the far field from the others. Let $[\Up_B\ \hat U_B]$ and $[\Vp_B\ \hat V_B]$ be unitary $n_B\times n_B$ matrices. The first $k^U_B$ columns of $\hat U_B$ are $\tilde U_B$; the first $k^V_B$ columns of $\hat V_B$ are $\tilde V_B$. Change the unknowns and the equations of $B$:
+\begin{equation}
+x_B=\Vp_Bx_R+\hat V_Bx_S,\qquad
+\text{rows }R:\ \Ups_{\!B}(\cdot),\qquad \text{rows }S:\ \hat U^{*}_B(\cdot).
+\label{eq:split}
+\end{equation}
+$\Ups_{\!B}\tilde U_B=0$, so the rows $R$ of each far block of this level are 0. A coarser basis restricted to $B$ is $\tilde U_BE_B\cdots$, so the rows $R$ of the coarser far blocks are 0 too. The same is true for the columns. $R$ stays coupled to
+\begin{equation}
+\text{near blocks }A_{BY},A_{XB}\qquad\text{and}\qquad \Ups_{\!B}\Phi_{BM},\quad\Phi_{MB}\Vp_B\quad(M\in\Ring(B)).
+\label{eq:coupled}
+\end{equation}
+The extension makes the last 2 terms small. Then the LU drops them (Figure~\ref{fig:elimination}).
 
 \section{Basis extension}
 \label{sec:extension}
@@ -1962,7 +1962,7 @@ The bytes of build and solve are equal to the counters of \code{ph2_run} for eac
 \section{Main objects}
 \label{sec:data}
 Table~\ref{tab:data} gives the size, the owner and the lifetime of all data of the solver. Sizes are in complex numbers (16 bytes) if no unit is given. \emph{All}: equal copy on each process. Blocks with 2 box numbers are in a \code{BlockMap} (Section~\ref{sec:keys}).
-\begin{longtable}{@{}L{41mm}L{52mm}L{25mm}L{34mm}@{}}
+\begin{longtable}{@{}lL{50mm}lL{37mm}@{}}
 \caption{Data of the solver.}\label{tab:data}\\
 \toprule
 name & size & owner & lifetime\\
@@ -1979,23 +1979,23 @@ name & size & owner & lifetime\\
 \code{Lists::near,far,ring} & $\sum_X(|\Near|+|\Far|+|\Ring|)$ integers & all & solver\\
 \code{Owner::cut_rank} & $2^{\ell_\text{cut}}$ integers & all & solver\\
 \code{Context::d} & $d_i$: $N$ reals, tree order & all & build to end\\
-\code{H2::u,v} & leaf $|X|\times k_X$; parent: 2 transfers & $\home(X)$ & build to level start\\
+\code{H2::u,v} & $|X|\times k_X$; parent: transfers & $\home(X)$ & build to level start\\
 \code{H2::su,sv} & $k_X$ integers & $\home(X)$ & build to end\\
 \code{H2::ru,rv} & $2^{L+1}$ integers & all & build to end\\
-\code{H2::near} & $|X|\times|Y|$ & $\own(X,Y)$ & $Y=X$: build; $Y\ne X$: \code{build_near}; moves to the LU\\
+\code{H2::near} & $|X|\times|Y|$ & $\own(X,Y)$ & build to LU\\
 \code{H2::coup} & $k^U_X\times k^V_Y$ & $\own(X,Y)$ & build to level change\\
 \code{Elimination::basis_} & $n_B\times k^U_B$, $n_B\times k^V_B$ & $\home(B)$ & level start to pivot\\
-\code{Elimination::near_} & $n_X\times n_Y$, later $k_X\times k_Y$ & $\own(X,Y)$ & 1 level, moves to the parent\\
-\code{Elimination::fill_} & the same; empty if the block is 0 & $\own(X,Y)$ & 1 level, moves to the parent\\
-\code{Factors::n,k} & $2^{L+1}$ integers & all (\code{k}: at the level end) & LU to end\\
-\code{Factors::pivot} & \code{tr,us,gs,tc,vs,hs}: $2(n_B^2+k_Br_B)$ & $\home(B)$ & LU to end\\
+\code{Elimination::near_} & $n_X\times n_Y$, later $k_X\times k_Y$ & $\own(X,Y)$ & 1 level\\
+\code{Elimination::fill_} & the same; empty if it is 0 & $\own(X,Y)$ & 1 level\\
+\code{Factors::n,k} & $2^{L+1}$ integers & all & LU to end\\
+\code{Factors::pivot} & 6 matrices: $2(n_B^2+k_Br_B)$ & $\home(B)$ & LU to end\\
 \code{Level::colours} & boxes that touch the process & local & LU to end\\
 \code{Level::g} & $G_{XB}$: $n'_X\times r_B$ & $\own(X,B)$ & LU to end\\
 \code{Level::h} & $H_{BY}$: $r_B\times n'_Y$ & $\own(B,Y)$ & LU to end\\
 \code{RootLu::a_} & tile $n_0\times w$ & tile $\bmod P$ & LU to end\\
 \code{RootLu::piv_} & $n_0$ integers & all & LU to end\\
 received blocks & Table~\ref{tab:messages} & receiver & 1 step\\
-right-hand side & local rows $\times$ $n_\text{rhs}$ & $\home$ of the leaves & solve\\
+right-hand side & local rows $\times$ $n_\text{rhs}$ & $\home$ of leaf & solve\\
 root vector & $n_0\times n_\text{rhs}$ & all & solve\\
 \end{longtable}
 With \code{keep_h2} the LU copies the near blocks and the bases and keeps the coupling blocks. With \code{trace} each process keeps the first columns of the tiles of its IDs and 3 integers for each Schur update that it makes.
@@ -2007,7 +2007,7 @@ With \code{keep_h2} the LU copies the near blocks and the bases and keeps the co
 \text{key}=\text{kind}\cdot2^{58}+X\cdot2^{29}+Y,\qquad X,Y<2^{29}.
 \label{eq:key}
 \end{equation}
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
 \caption{Block kinds (\code{enum class Kind}).}\label{tab:kinds}
 \begin{tabular}{@{}lL{116mm}@{}}
@@ -2032,7 +2032,7 @@ kind & content\\
 \section{Source map}
 \label{sec:source}
 Each part of the method has its own file (Table~\ref{tab:source}). A file name without an extension means the header and the source file.
-\begin{longtable}{@{}lL{74mm}l@{}}
+\begin{longtable}{@{}L{46mm}L{94mm}l@{}}
 \caption{Files.}\label{tab:source}\\
 \toprule
 file (\code{src/}) & content & chapter\\
@@ -2056,7 +2056,7 @@ file (\code{src/}) & content & chapter\\
 \code{context} & options and their checks, counters, data that all modules share, matrix entries, vector segments between 2 levels & \ref{ch:conventions}, \ref{ch:h2}\\
 \code{h2.hpp}, \code{h2_build} & \code{H2}; scaling, nested ID and its test, coupling and near blocks & \ref{ch:h2}\\
 \code{h2_recompress}, \code{h2_apply} & Gram recompression; product & \ref{sec:recompress}, \ref{sec:apply}\\
-\code{pivot} & work on a box: basis extension, guarded LU, generators; no MPI & \ref{ch:rss}\\
+\code{pivot} & work on a box: basis extension, guarded LU, records; no MPI & \ref{ch:rss}\\
 \code{rss_factor} & RS-S LU: class \code{Elimination} with levels, colour rounds, level change, root assembly & \ref{ch:rss}, \ref{ch:parallel}\\
 \code{rss} & \code{Factors}: result of the LU; the solve & \ref{ch:rss}\\
 \code{root} & distributed dense LU & \ref{ch:rss}\\
@@ -2203,7 +2203,7 @@ The options and the kernel must be equal on all processes. The last bits of the 
 \section{LAPACK calls}
 \label{sec:lapack}
 \code{dense.cpp} makes all calls of BLAS and LAPACK (Table~\ref{tab:lapack}).
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
 \caption{Dense operations.}\label{tab:lapack}
 \begin{tabular}{@{}L{56mm}ll@{}}
