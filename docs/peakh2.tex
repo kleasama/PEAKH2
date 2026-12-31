@@ -1179,12 +1179,12 @@ records and panels (factors) & & & & & $\bullet$ & $\bullet$ & $\bullet$\\
 root tiles & & & & & & $\bullet$ & $\bullet$\\
 \midrule
 % MEASURE: mem::current and mem::peak after each phase, ph2_run case ellipsoid n 4000 k 5 (keys MB_h2, MB_factor, MB_peak_max)
-MB at the end of the phase & \multicolumn{2}{c}{43.6} & 16.1 & 37.3 & \multicolumn{2}{c}{43.6} & 43.6\\
-MB, peak in the phase & \multicolumn{2}{c}{43.9} & 54.2 & 37.3 & \multicolumn{2}{c}{53.4} & --\\
+MB at the end of the phase & \multicolumn{2}{c}{45.2} & 16.1 & 37.3 & \multicolumn{2}{c}{43.4} & 43.4\\
+MB, peak in the phase & \multicolumn{2}{c}{45.5} & 56.2 & 37.3 & \multicolumn{2}{c}{53.3} & --\\
 \bottomrule
 \end{tabular}
 \end{table}
-In the LU the near blocks shrink from $n_X\times n_Y$ to $k_X\times k_Y$ while the panels grow. In this run the near blocks have 23.2\,MB, the new couplings 10.5\,MB, the new bases 3.6\,MB, the bases and couplings before the recompression 41.7\,MB. \code{Stats::b_peak} is the largest value of \code{mem::current}. With \code{keep_h2} the LU copies the near blocks and the bases, and the couplings stay.
+In the LU the near blocks shrink from $n_X\times n_Y$ to $k_X\times k_Y$ while the panels grow. In this run the near blocks have 23.2\,MB, the new couplings 10.5\,MB, the new bases 3.6\,MB, the bases and couplings before the recompression 43.2\,MB. \code{Stats::b_peak} is the largest value of \code{mem::current}. With \code{keep_h2} the LU copies the near blocks and the bases, and the couplings stay.
 
 \section{Product}
 \label{sec:apply}
@@ -2561,10 +2561,11 @@ This section counts what the processes send and store (Table~\ref{tab:distribute
 \cmidrule(lr){2-4}
 $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \midrule
-1 & 0 & 0 & 0 & 0 & 43.6 & 55.7\\
-2 & 4.8 & 13.5 & 0.15 & 285 & 43.6 & 29.1\\
-3 & 12.8 & 33.0 & 0.45 & 733 & 43.6 & 25.7\\
-4 & 12.9 & 35.4 & 0.40 & 1094 & 43.6 & 16.2\\
+% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n $P build/release/ph2_run n 4000 k 5   (P = 1, 2, 3, 4; keys MB_msg_*, msgs_factor, MB_factor, MB_peak_max)
+1 & 0 & 0 & 0 & 0 & 43.4 & 56.2\\
+2 & 4.8 & 13.3 & 0.15 & 285 & 43.4 & 29.4\\
+3 & 13.0 & 32.6 & 0.45 & 733 & 43.4 & 25.9\\
+4 & 13.1 & 35.0 & 0.40 & 1094 & 43.4 & 16.3\\
 \bottomrule
 \end{tabular}
 \end{table}
