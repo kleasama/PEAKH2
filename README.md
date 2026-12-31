@@ -37,9 +37,16 @@ mpirun -n 4 build/release/ph2_scatter examples/sphere.off 1              # OFF f
 ```
 
 The point kernel is a synthetic Nystrom matrix on an ellipsoid with cheap entries, for tests and scaling.
-`ph2_run help` prints all cases, options and output keys. Output: 1 JSON line for each run; the main keys are `t_build`,
-`t_factor`, `t_solve` (s), `residual` (200 rows; about `eps`, larger for the EFIE on a fine mesh), `MB_factor`
-(all processes) and `MB_rss_max` (largest process).
+`ph2_run help` prints all cases, options and output keys. The RWG cases are `rwg` (sphere, N = 30 n^2), `rwg_cube` (cube,
+N = 18 n^2) and `rwg_plate` (EFIE, n x n cells). Output: 1 JSON line for each run; the main keys:
+
+| key | value |
+|---|---|
+| `t_build`, `t_factor`, `t_solve` | times (s) |
+| `residual` | relative residual on 200 rows, largest value of the columns: about `eps` for the CFIE, the MFIE and the second kind, larger for the EFIE on a fine mesh; above 100 `eps`: do not use the solution |
+| `condition` | estimate of s \|(D A D)^-1\| (handbook, "Use"); `eps` x `condition` of 1 or more: no digit of x is safe |
+| `MB_factor`, `MB_rss_max` | factors of all processes; memory of the largest process |
+
 `python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table of these lines.
 
 `make bench` runs the pairs P x t of `RUNS`, `REPEAT` times, and the replay model. The model (`ph2_replay help`) needs
@@ -76,32 +83,39 @@ struct MyKernel : ph2::Kernel {  // your own matrix; entry is your function
 void run(const ph2::Kernel& a, const ph2::Mat& b) {  // after MPI_Init_thread with MPI_THREAD_FUNNELED
   ph2::Options o;
   o.eps = 1e-4;
-  ph2::Solver s(a, o);                         // must end before MPI_Finalize
+  ph2::Solver s(a, o);                             // must end before MPI_Finalize
   s.build();
   s.factor();
-  const ph2::Mat x = s.solve(s.scatter(b));    // rows of this process
-  const ph2::Mat full = s.gather(x);           // all rows on each process: small problems
+  const ph2::Local x = s.solve(s.scatter(b));      // rows of this process, tree order
+  const ph2::Mat full = s.gather(x);               // all rows on each process: small problems
 }
 ```
 
-RWG functions on your mesh: `ph2::RwgKernel a(mesh, k, alpha)`; alpha is 1 for the EFIE, 0 for the MFIE, between for
-the CFIE. Complete program: `examples/scatter.cpp`.
+Large problems: fill `ph2::Local` from `s.dofs()`, the DoF number of each local row, without the full vector. A `Local`
+is only for the solver that gave it.
+
+RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh, k, alpha)`; alpha is 1 for the EFIE,
+0 for the MFIE, between for the CFIE. Complete program: `examples/scatter.cpp`.
 
 | item | rule |
 |---|---|
 | convention | time factor exp(-i omega t), SI units, wave number `k` in rad/m |
-| mesh of `RwgKernel` | vertices in m; neighbour triangles share vertex numbers, a seam of double vertices is an open edge; MFIE and CFIE: closed surface, normals outward. The only check: no edge has more than 2 triangles. Another fault of the mesh gives a wrong result with a good residual |
+| mesh of `RwgKernel` | vertices in m, numbers from 0, 1 number for each point; edges at most 1 wavelength, with at most 2 triangles; alpha < 1: closed, normals outwards. Another mesh is an exception on this process, with the number of a triangle or of 2 vertices. 2 vertices nearer than 1e-6 of the shortest edge are 1 point: an error. Not seen for alpha = 1: a larger gap in a closed body. For a closed body N must be 1.5 x the number of triangles |
+| radar cross section | 4 pi abs(F)^2 in m^2, F = `a.far_field(x, pol, dir)`, incident wave of 1 V/m |
+| current | `x[n]`: A/m across the edge `a.edge(n)`, from triangle plus to triangle minus |
 | edges | at most 0.1 wavelengths. `eps` does not contain the error of the mesh. On a fine mesh the error of the solution is above `eps`: EFIE with more than 10 edges for each wavelength, CFIE with more than about 20, where it is smaller (handbook, "Accuracy"). Then use the CFIE on closed bodies, or a smaller `eps` |
-| 2 close sheets, thin body, a fine and a coarse half | `gap` 0.2: else the number of rounds of the LU grows with N |
+| 2 close sheets, a fine and a coarse half | the default `gap` 0.3 cuts the boxes between the sheets; a leaf can then be larger than `nleaf`. 0: always at the median. A thin body that is not parallel to an axis: turn the coordinates, else the number of rounds of the LU grows with N |
 | leaf size | RWG: `nleaf` 90 can make the build 10 to 20 % faster |
 | your `block` | threads call it at the same time: it writes to `out` only; an entry has the same bits in each call; entries finite, relative noise below `eps` / 20, else the build is slow |
 | all processes | equal options, points and entries; the points can differ by rounding; no check of the entries |
 | wrong input on 1 of several processes; options or points that differ | exception on all |
 | later error on 1 of several processes | 1 line on `stderr`, then the MPI job ends; on 1 process: exception |
-| singular matrix | exception on all if a pivot of the root is 0; else no message: `sampled_residual` is above 10 `eps` (runs with `eps` <= 1e-4) |
+| vector with a value that is not finite; a `count` of `sampled_residual` that differs between the processes | `std::invalid_argument` on all processes |
+| singular matrix | exception on all if a pivot of the root is 0; else `eps` x `s.condition_estimate()` is 1 or more (3 solves) |
 
 ## Results
 
+<!-- MEASURE again: make bench N=128000 K=10 RUNS="1x4 4x1"; N=512000 K=10 RUNS="4x1"; CASE=rwg N=20 K=10 RUNS="1x4"; CASE=rwg N=40 K=10 RUNS="1x4" -->
 4 cores of a virtual machine, `eps` 1e-4: point kernel at 2.6 GHz, RWG on another machine at 2.1 GHz. P processes,
 t threads. The largest process has the given memory.
 
@@ -110,8 +124,8 @@ t threads. The largest process has the given memory.
 | point kernel | 128 000 | 10 | 1 x 4 | 6.7 | 5.0 | 0.20 | 9e-5 | 1686 |
 | point kernel | 128 000 | 10 | 4 x 1 | 8.0 | 4.4 | 0.17 | 9e-5 | 436 |
 | point kernel | 512 000 | 10 | 4 x 1 | 28.2 | 15.7 | 0.90 | 6e-5 | 1524 |
-| RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 11.2 | 2.2 | 0.04 | 7e-5 | 758 |
-| RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 46.6 | 10.5 | 0.58 | 1e-4 | 2444 |
+| RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 8.9 | 2.1 | 0.03 | 7e-5 | 765 |
+| RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 30.8 | 8.2 | 0.11 | 1e-4 | 2447 |
 
 Plan 50 to 65 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
 with N = 12 000 agrees with the Mie series to 0.6 %. No run on more than 1 node or 4 cores exists: handbook, "All limits".
