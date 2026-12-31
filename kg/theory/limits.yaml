@@ -12,6 +12,7 @@
   uses: [int.efie, h2.equilibrate]
 - id: limit.seam
   is: "no check finds: triangles that overlap or cross; a vertex inside the face of a triangle (error 5e-3)"
+  doc: [tab:limits, sec:peakmom]
   src: [src/kernel_rwg.hpp#overlap]
   uses: [kernel.pair]
   tests: [test.pair]

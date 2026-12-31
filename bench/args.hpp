@@ -40,8 +40,8 @@ struct Setting {
 inline const Setting kSettings[] = {
     {"eps", &ph2::Options::eps, "tolerance"},
     {"eta", &ph2::Options::eta, "admissibility: 2 boxes are far if the larger diameter <= eta x distance"},
-    {"nleaf", &ph2::Options::nleaf, "largest leaf size"},
-    {"gap", &ph2::Options::gap, "cut a box at a coordinate gap above gap x side, near its middle; 0: at the median"},
+    {"nleaf", &ph2::Options::nleaf, "target of the leaf size; with cuts at gaps a leaf can be larger"},
+    {"gap", &ph2::Options::gap, "cut a box at a coordinate gap above gap x side, near its middle; 0: median split"},
     {"sample", &ph2::Options::sample, "scale of the first far-field sample; larger for a sparse far field"},
     {"check", &ph2::Options::check, "near and random test columns (each) of the ID; 1 in each other far box; 0: none"},
     {"equilibrate", &ph2::Options::equilibrate, "1: scale A to D A D, for meshes with small and large elements"},

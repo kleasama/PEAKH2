@@ -84,7 +84,7 @@
   uses: [test.harness]
 - id: test.mesh_rules
   is: "each wrong mesh, k, alpha, order has its message; seams, orientation; PEAKMOM errors; plane mesh"
-  doc: [tab:tests]
+  doc: [tab:tests, tab:mesh]
   src: [tests/test_rwg.cpp#rwg_rejects_wrong_input, tests/test_rwg.cpp#rwg_rejects_2_vertices_for_1_point,
         tests/test_rwg.cpp#input_check_of_a_plane_mesh_is_fast,
         tests/test_rwg.cpp#rwg_accepts_each_legal_orientation,

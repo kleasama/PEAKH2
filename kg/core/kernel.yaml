@@ -12,18 +12,18 @@
   tests: [test.rwg, test.mie]
 - id: kernel.input
   is: "rules for mesh, k, alpha and order: std::invalid_argument; inward normals: no plane wave"
-  doc: [sec:rwg, tab:equations]
+  doc: [sec:rwg, tab:equations, tab:mesh]
   src: [src/kernel_rwg.cpp#check_input, src/kernel_rwg.cpp#half_functions, src/kernel_rwg.cpp#inward_triangle]
   uses: [kernel.mesh, kernel.vertices, int.rwg]
   tests: [test.mesh_rules]
 - id: kernel.vertices
   is: "2 vertices nearer than 1e-6 of the shortest edge: error; sort by x, chains of near ones by y, z"
-  doc: [sec:rwg]
+  doc: [sec:rwg, tab:mesh]
   src: [src/kernel_rwg.cpp#check_distances]
   tests: [test.mesh_rules]
 - id: kernel.pair
   is: "1 triangle pair: 1 PEAKMOM call for each conforming part; no nK for 2 triangles in 1 plane"
-  doc: [sec:peakmom, eq:znk, tab:moments]
+  doc: [sec:peakmom, eq:trianglecut, eq:znk, tab:moments]
   src: [src/kernel_rwg.cpp#RwgKernel::pair, src/kernel_rwg.cpp#parts, src/kernel_rwg.cpp#cut,
         src/kernel_rwg.cpp#coplanar]
   uses: [int.efie, int.mfie]

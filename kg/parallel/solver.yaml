@@ -14,13 +14,13 @@
   tests: [test.input]
 - id: solver.residual
   is: "residual of the true matrix on a bit-reversed row sample against |b|; largest value of the columns"
-  doc: [sec:use]
+  doc: [sec:use, eq:sampledresidual]
   src: [src/solver.cpp#Solver::sampled_residual]
   uses: [solver.vector, tree.sample, h2.entries]
   tests: [test.solver]
 - id: solver.condition
   is: "estimate of s |(D A D)^-1|_2 from 3 solves; the error of x is up to about eps x this value"
-  doc: [eq:normD, eq:scale]
+  doc: [eq:conditionestimate, eq:normD, eq:scale]
   src: [src/solver.cpp#Solver::condition_estimate]
   uses: [rss.solve, h2.scale, limit.conditioning]
   tests: [test.solver]
