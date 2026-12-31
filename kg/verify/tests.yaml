@@ -178,6 +178,7 @@
   is: byte account of the build, of the work arrays of recompression, product and solve, and of the LU
   doc: [tab:tests]
   src: [tests/test_h2.cpp#memory_of_the_recompression, tests/test_h2.cpp#memory_of_the_build,
+        tests/test_h2.cpp#tiles_live_for_1_level,
         tests/test_h2.cpp#memory_of_the_sweeps, tests/test_rss.cpp#memory_of_the_factorisation]
   uses: [test.harness, test.reference]
 - id: test.input

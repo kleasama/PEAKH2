@@ -512,13 +512,18 @@ TEST(memory_of_the_build) {
     CHECK(mem::current() - base == s.context().st.b_h2);
     CHECK_LE(double(mem::peak() - base) / b, 1.1);
   }
+}
+// Peak of a process / mean bytes of the result.  P = 1: 1.33; 3.6 with the tiles of all levels.
+// P = 3, 6: 1.95, 2.94; 2.07, 3.19 if a process keeps the tiles that it has sent.
+TEST(tiles_live_for_1_level) {
+  const int p = check::procs();
   if (omp_get_max_threads() > 1) return;  // each thread has its own work arrays
   const auto n = needle(2000);            // large ranks on each level
   Context c(*n, options(1e-8, 16), MPI_COMM_WORLD);
   const auto before = mem::current();
   mem::reset_peak();
   const H2 h = build_h2(c);
-  CHECK_LE(double(mem::peak() - before) / double(h.bytes()), 1.43);  // 1.33; 3.6 with the tiles of all levels
+  CHECK_LE(double(mem::peak() - before) * p / sum(double(h.bytes())), p == 1 ? 1.43 : p == 3 ? 2 : 3.06);
 }
 
 // Work arrays of a product and of a solve, in units of the vector: a sweep down frees the segments that it has read.

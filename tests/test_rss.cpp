@@ -365,7 +365,9 @@ TEST(trace_lists_each_update_once) {
 }
 
 // Plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
+// P = 1, 3, 6: 1.23, 1.31, 1.44.  If a process keeps the panels of all rounds: 1.57, 2.13 for P = 3, 6.
 TEST(memory_of_the_factorisation) {
+  const int p = check::procs();
   const auto a = plates(1152);
   for (bool keep : {false, true}) {
     Options o = options(1e-4);
@@ -380,10 +382,10 @@ TEST(memory_of_the_factorisation) {
       const auto lu = s.context().st.b_factor;
       CHECK(mem::current() - base == h2 + lu);
       CHECK(s.context().st.b_peak == mem::peak());
-      if (check::procs() == 1) CHECK_LE(double(mem::peak() - base - h2) / double(lu), 1.26);
+      CHECK_LE(double(mem::peak() - base - h2) / double(lu), p == 1 ? 1.26 : p == 3 ? 1.37 : 1.5);
     }
   }
-  if (check::procs() > 1) return;
+  if (p > 1) return;
   const auto n = needle(2000);  // large fill: the terms of the Grams are free before the pivots
   Solver s(*n, options(1e-8, 16));
   s.build();
