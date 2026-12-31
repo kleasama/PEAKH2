@@ -366,6 +366,7 @@ TEST(rwg_rejects_wrong_input) {
   CHECK(int(good.v.size()) == 3 * nv);
   bad("not in [0, 1]", good, {-0.1, 1.1, nan});
   for (cplx k : {cplx(inf), cplx(nan), cplx(1, inf), cplx(1, nan)}) bad("k is not finite", good, {0, 0.5, 1}, k);
+  for (cplx k : {cplx(1, -1e-9), cplx(-1, -1)}) bad("loss needs Im k > 0", good, {0, 0.5, 1}, k);
   bad("k is 0", good, {1e-300, 0.5, 1}, 0);
   for (int order : {-2, 33})
     for (double alpha : {0.0, 0.5, 1.0})
@@ -919,14 +920,16 @@ TEST(rwg_reports_a_peakmom_error) {
   wave_status = PEAKMOM_OK;
 }
 
-// Gain: exp(4 R) between 2 cubes at a distance of 1 km has no value in double precision.
+// Loss: also PEAKMOM for a pair of 2 bodies.
 TEST(peakmom_error_names_the_triangles) {
-  const RwgKernel a(joined(box(1), mapped(box(1), [](V3 x) { return x + V3{1000, 0, 0}; })), cplx(0, -4), 0.5);
+  const RwgKernel a(joined(box(1), mapped(box(1), [](V3 x) { return x + V3{3, 0, 0}; })), cplx(1, 1), 0.5);
   const int t = a.edge(5).plus, s = a.edge(30).plus;
   CHECK(t < 12 && s >= 12);
   Mat z(1, 1);
+  pair_status = PEAKMOM_NONFINITE;
   stops<std::runtime_error>("peakmom: status 3, triangles " + std::to_string(t) + " and " + std::to_string(s),
                             [&] { a.block({5}, {30}, z); });
+  pair_status = PEAKMOM_OK;
 }
 
 TEST(waves_skip_a_triangle_without_a_function) {

@@ -152,6 +152,7 @@ void check_distances(const Mesh& m, Place* first, Place* last, double limit, int
 void check_input(const Mesh& m, cplx k, double alpha, int order) {
   if (!(alpha >= 0 && alpha <= 1)) stop("alpha ", alpha, " is not in [0, 1]");
   if (!std::isfinite(k.real()) || !std::isfinite(k.imag())) stop("k is not finite");
+  if (k.imag() < 0) stop("Im k is ", k.imag(), ": loss needs Im k > 0 with the time factor exp(-i omega t)");
   if (k == 0.0 && alpha > 0) stop("k is 0: only for alpha 0, the EFIE has the factor 1 / k");
   if (order < PEAKMOM_FAST || order > 32) stop("order ", order, " is not in ", int(PEAKMOM_FAST), " to 32");
   if (m.v.size() % 3 || m.t.size() % 3) stop("a vertex needs 3 coordinates, a triangle 3 vertices");

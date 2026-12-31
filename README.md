@@ -99,7 +99,7 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 
 | item | rule |
 |---|---|
-| convention | time factor exp(-i omega t), SI units, wave number `k` in rad/m; loss: imaginary part above 0 (no check) |
+| convention | time factor exp(-i omega t), SI units, wave number `k` in rad/m; loss: imaginary part above 0; below 0 is an exception |
 | mesh of `RwgKernel` | vertices in m, numbers from 0, each point once; edges at most 1 wavelength, with at most 2 triangles; alpha < 1: closed, normals outwards. A fault, also 2 vertices nearer than 1e-6 of the shortest edge, is an exception with the numbers of the triangle or the vertices. Alpha 1: no message for a gap in a closed body; check N = 1.5 x triangles |
 | radar cross section | 4 pi abs(F)^2 in m^2, F = `a.far_field(x, pol, dir)`, incident wave of 1 V/m |
 | current | `x[n]`: A/m across the edge `a.edge(n)`, from triangle plus to triangle minus |

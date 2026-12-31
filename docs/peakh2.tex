@@ -253,7 +253,7 @@ item & rule\\
 \endhead
 \bottomrule
 \endfoot
-time factor & $e^{-\ii\omega t}$; outgoing wave $e^{+\ii\kappa R}$; loss: $\operatorname{Im}\kappa>0$ (no check)\\
+time factor & $e^{-\ii\omega t}$; outgoing wave $e^{+\ii\kappa R}$; loss: $\operatorname{Im}\kappa>0$\\
 adjoint & $M^*$ is the conjugate transpose. In Chapters~\ref{ch:h2} to \ref{ch:parallel}, $G$ and $H$ are panels\\
 norms & $\norm{\cdot}_2$ spectral norm, $\norm{\cdot}_F$ Frobenius norm\\
 box & a node of the cluster tree and its set of DoFs (degrees of freedom)\\
@@ -425,6 +425,7 @@ at most 2 triangles at an edge; at least 1 edge with 2 & all & junction of 3 she
 2 triangles at each edge & $<1$ & hole, open surface, gap at a seam\\
 equal orientation of the 2 triangles of an edge & $<1$ & mixed normals\\
 $0\le\alpha\le1$, $\kappa$ finite & all & \\
+$\operatorname{Im}\kappa\ge0$: loss has $\operatorname{Im}\kappa>0$ with $e^{-\ii\omega t}$ & all & time factor $e^{+\ii\omega t}$\\
 $\kappa\ne0$: the EFIE has the factor $1/\kappa$ & $>0$ & static problem\\
 \code{order} from $-1$ to 32: the range of PEAKMOM, $-1$: its fast preset & all & \\
 \bottomrule
