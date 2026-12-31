@@ -100,7 +100,7 @@
         tests/test_rwg.cpp#blocks_of_far_pairs_against_peakmom_alone]
   uses: [test.harness]
 - id: test.pair
-  is: "cube against order 32 of PEAKMOM; cells of 2 sizes against conforming parts; 1 plane; small folds"
+  is: "cube against order 32 of PEAKMOM; vertex in an edge against conforming parts; 1 plane; small folds"
   doc: [tab:tests]
   src: [tests/test_rwg.cpp#cube_against_direct_calls_of_peakmom,
         tests/test_rwg.cpp#triangles_in_one_plane_need_no_operator_k,
@@ -108,7 +108,8 @@
         tests/test_rwg.cpp#crossed_planes_keep_the_operator_k,
         tests/test_rwg.cpp#small_tilt_of_a_small_triangle_keeps_the_operator_k,
         tests/test_rwg.cpp#plates_with_different_cells_and_a_common_line,
-        tests/test_rwg.cpp#cubes_with_different_cells_and_a_common_edge]
+        tests/test_rwg.cpp#cubes_with_different_cells_and_a_common_edge,
+        tests/test_rwg.cpp#contact_inside_an_edge_of_another_body]
   uses: [test.harness]
 - id: test.nearpairs
   is: "1 PEAKMOM call per touching pair, equal bits on 4 threads, bytes, limit; build uses the memory"

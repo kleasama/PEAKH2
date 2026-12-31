@@ -47,6 +47,39 @@ bool coplanar(const Triangle& t, const Triangle& s) {
   }
   return true;
 }
+struct Part {  // of a triangle: vertices; function a of the triangle = sum_i f[a][i] x function i of the part
+  std::array<V3, 3> v, f;
+};
+// x is in the edge a b, not at its ends.  1e-10 of its length: for rounding.  Each triangle has a larger height.
+bool inside(const V3& x, const V3& a, const V3& b) {
+  return dot(x - a, x - b) < 0 && length(cross(x - a, b - a)) <= 1e-10 * dot(b - a, b - a);
+}
+// The part of p with the point x, inside the edge j o, in the place of j.  Its function o has the flux through the cut.
+Part cut(const Part& p, const V3& x, int j, int o) {
+  const V3 &pj = p.v[j], &po = p.v[o], &pe = p.v[3 - j - o];
+  const double scale = 1 / (length(pj - po) * length(x - pe));
+  const double wj = scale * length(x - pj) * length(pe - po), wo = scale * length(x - po) * length(pe - pj);
+  Part q = p;
+  q.v[j] = x;
+  for (V3& f : q.f) f[o] = wo * f[o] - wj * f[j];
+  return q;
+}
+// PEAKMOM has no rule for a vertex inside an edge of another triangle: 1 cut from each such vertex to the opposite one.
+std::vector<Part> parts(const std::array<V3, 3>& v, const std::array<V3, 3>& other) {
+  std::vector<Part> all = {{v, {V3{1, 0, 0}, V3{0, 1, 0}, V3{0, 0, 1}}}};
+  for (const V3& x : other)
+    for (int i = int(all.size()) - 1; i >= 0; i--)
+      for (int e = 0; e < 3; e++) {
+        const Part& p = all[i];
+        const int j = (e + 1) % 3, o = (e + 2) % 3;
+        if (!inside(x, p.v[j], p.v[o])) continue;
+        const Part q = cut(p, x, o, j);
+        all[i] = cut(p, x, j, o);
+        all.push_back(q);
+        break;
+      }
+  return all;
+}
 // f(0) to f(n - 1) on all threads, 256 in each task: 1 call of f needs only about 1 us.
 template <class F>
 void short_tasks(int n, const F& f) {
@@ -234,11 +267,21 @@ RwgKernel::Pair RwgKernel::pair(int t, int s) const {
   const bool nk = alpha_ != 1 && (t == s || !coplanar(triangle(vt[0].data()), triangle(vs[0].data())));
   if (!l && !nk) return {};
   const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
-  Pair zl = {}, znk = {}, z;
-  double i4[9] = {};
-  check(peakmom_rwg_pair(vt[0].data(), vs[0].data(), k_.real(), k_.imag(), ops, order_, zl.data(), nullptr, nullptr,
-                         znk.data(), nullptr, i4), t, s);  // an output that is not in ops stays 0
-  for (int e = 0; e < 9; e++) z[e] = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
+  Pair z = {};
+  for (const Part& a : parts(vt, vs))
+    for (const Part& b : parts(vs, vt)) {
+      Pair zl = {}, znk = {};  // an output that is not in ops stays 0
+      double i4[9] = {};
+      check(peakmom_rwg_pair(a.v[0].data(), b.v[0].data(), k_.real(), k_.imag(), ops, order_, zl.data(), nullptr,
+                             nullptr, znk.data(), nullptr, i4), t, s);
+      for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++) {
+          const int e = i + 3 * j;
+          const cplx y = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
+          for (int g = 0; g < 3; g++)
+            for (int f = 0; f < 3; f++) z[f + 3 * g] += a.f[f][i] * b.f[g][j] * y;
+        }
+    }
   return z;
 }
 

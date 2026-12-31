@@ -1,8 +1,8 @@
 // RWG functions on a triangle mesh.  The library has this kernel only with PEAKH2_PEAKMOM=ON.
 // Limits of PEAKMOM that no check finds:
 // - Triangles that overlap or cross: wrong entries.
-// - A vertex inside an edge of another triangle (cells of 2 sizes with a common line): errors of up to 2e-5 (EFIE) and
-//   4e-4 (MFIE) in the 3 x 3 block of this pair, or std::runtime_error with status 3 and the numbers of the triangles.
+// - A vertex inside the face of another triangle (a corner or an edge on a plate): errors of up to 5e-3 in the 3 x 3
+//   block of this pair.  Inside an edge (cells of 2 sizes with a common line) it is legal.
 // - A thread with a stack below 1 MB (OMP_STACKSIZE): the process can end without a message.
 #pragma once
 #include <array>
@@ -57,7 +57,8 @@ class RwgKernel final : public Kernel {
   struct Memory;
   struct Moments;
   bool common_vertex(int t, int s) const;
-  Pair pair(int t, int s) const;  // 1 PEAKMOM call; MFIE, 2 triangles in 1 plane: 0, no call
+  // 1 PEAKMOM call, more for a vertex inside an edge of the other triangle; MFIE, 2 triangles in 1 plane: 0, no call.
+  Pair pair(int t, int s) const;
   Pair near_pair(int t, int s, const Memory* memory) const;
   void fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const;
   Moments moments(const std::array<double, 3>& d, const std::vector<int>& dofs) const;

@@ -195,6 +195,12 @@ Mesh mapped(Mesh m, const std::function<V3(V3)>& f) {
   }
   return m;
 }
+Mesh turned(const Mesh& m) {  // by 0.7 rad and moved: no face parallel to the axes, coordinates with rounding
+  const V3 u = {0.48, 0.6, -0.64};
+  return mapped(m, [&](V3 x) {
+    return std::cos(0.7) * x + std::sin(0.7) * cross(u, x) + (1 - std::cos(0.7)) * dot(u, x) * u + V3{5, 5, 5};
+  });
+}
 Mat solve(Mat a, Mat b) {
   std::vector<int> p;
   CHECK(lu(a, p));
@@ -1001,12 +1007,9 @@ TEST(memory_computes_each_touching_pair_once) {
 
 // Triangles in 1 plane, parallel to the axes or not: no operator K, and no call for the MFIE.
 TEST(triangles_in_one_plane_need_no_operator_k) {
-  const V3 u = {0.48, 0.6, -0.64};
-  const Mesh m = box(2), turned = mapped(m, [&](V3 x) {
-    return std::cos(0.7) * x + std::sin(0.7) * cross(u, x) + (1 - std::cos(0.7)) * dot(u, x) * u + V3{5, 5, 5};
-  });
+  const Mesh m = box(2);
   const int pairs = touching_pairs(m), flat = 6 * (touching_pairs(plate(2, 2, 1, 1)) - 8);  // 8 triangles on a face
-  for (const Mesh& c : {m, turned})
+  for (const Mesh& c : {m, turned(m)})
     for (double alpha : {0.0, 0.5}) {
       const RwgKernel a(c, 3, alpha);
       const auto memory = a.with_memory();
@@ -1036,25 +1039,56 @@ TEST(small_fold_keeps_the_operator_k) {
   }
 }
 
-// A vertex of a small triangle inside an edge of a large one: not in the contract of PEAKMOM.
+// Cells of 2 sizes with a common line: PEAKMOM has no rule for a vertex inside an edge of another triangle.  Mesh sizes
+// w in m, k w = 2: its status for such a pair changes with w.
 TEST(plates_with_different_cells_and_a_common_line) {
-  for (bool fold : {false, true}) {
-    const auto place = [&](V3 x) { return fold ? V3{0.5, x[1], x[0]} : V3{0.5 + x[0], x[1], 0}; };
-    const Mesh m = joined(plate(1, 2, 0.5, 1), mapped(plate(1, 4, 0.25, 1), place));
-    const Mat z = full(RwgKernel(m, 2, 1)), r = direct(m, 2, 32)[0];
-    CHECK(z.rows() == 3 + 7);
-    CHECK_LE(max_diff(z, r) / max_abs(r), 1e-6);
-  }
+  for (bool fold : {false, true})
+    for (double w : {1.0, 4.0, 100.0}) {
+      const auto place = [&](V3 x) { return fold ? V3{0.5, x[1], x[0]} : V3{0.5 + x[0], x[1], 0}; };
+      const Mesh m = mapped(joined(plate(1, 2, 0.5, 1), mapped(plate(1, 6, 0.25, 1), place)),
+                            [&](V3 x) { return w * x; });
+      const Mat z = full(RwgKernel(m, 2 / w, 1)), r = direct(m, 2 / w, 32)[0];
+      CHECK(z.rows() == 3 + 11);
+      CHECK_LE(max_diff(z, r) / max_abs(r), 1e-6);
+    }
 }
 
 // The same with operator K: closed bodies, 1 edge of a cube is 3 edges of the other cube.
 TEST(cubes_with_different_cells_and_a_common_edge) {
-  const Mesh m = joined(box(1), mapped(box(3), [](V3 x) { return x + V3{1, 1, 0}; }));
-  const auto r = direct(m, 2, 0);
-  for (int op : {0, 1}) {
-    const Mat z = full(RwgKernel(m, 2, 1 - op));
-    CHECK(z.rows() == 18 + 162);
-    CHECK_LE(max_diff(z, r[op]) / max_abs(r[op]), 1e-6);
+  for (double w : {1.0, 4.0, 100.0}) {
+    const Mesh m = mapped(joined(box(1), mapped(box(3), [](V3 x) { return x + V3{1, 1, 0}; })),
+                          [&](V3 x) { return w * x; });
+    const auto r = direct(m, 2 / w, 0);
+    for (int op : {0, 1}) {
+      const Mat z = full(RwgKernel(m, 2 / w, 1 - op));
+      CHECK(z.rows() == 18 + 162);
+      CHECK_LE(max_diff(z, r[op]) / max_abs(r[op]), 1e-6);
+    }
+  }
+}
+
+// 2 tetrahedra, a corner or a full edge of the second inside an edge of the first.  PEAKMOM alone: no error status, but
+// wrong by 5e-3 (EFIE) and 1e-2 (MFIE) for the corner.  The turned bodies: off this edge by the rounding.
+TEST(contact_inside_an_edge_of_another_body) {
+  const double k = 6;
+  const std::vector<double> corner = {0.2, 0, 0, 0.3, -0.8, 0.5, -0.5, -0.6, 0.3, 0.1, -0.9, 0.3},
+                            edge = {0.4, 0, 0, 0.5, 0, 0, 0.1, -0.3, 0.6, 0.6, -0.8, 0.5};
+  for (const auto& second : {corner, edge}) {
+    Mesh m = {{0, 0, 0, 1, 0, 0, 0.5, 0.6, 0, 0.8, 0.5, 0.4},
+              {0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3, 4, 6, 5, 4, 5, 7, 5, 6, 7, 6, 4, 7}};
+    m.v.insert(m.v.end(), second.begin(), second.end());
+    const auto r = direct(m, k, 0);
+    for (const Mesh& c : {m, turned(m)})
+      for (int op : {0, 1}) {
+        const Mat z = full(RwgKernel(c, k, 1 - op));
+        double diff = 0, top = 0;  // of the entries between the bodies
+        for (int j = 6; j < 12; j++)
+          for (int i = 0; i < 6; i++) {
+            diff = std::max({diff, std::abs(z(i, j) - r[op](i, j)), std::abs(z(j, i) - r[op](j, i))});
+            top = std::max(top, std::abs(r[op](i, j)));
+          }
+        CHECK_LE(diff, 1e-6 * top);
+      }
   }
 }
 
