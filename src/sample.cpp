@@ -140,19 +140,23 @@ std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<do
     for (int y : l.far[a]) box.emplace_back(dist(t.box[node], t.box[y]), y);
   std::sort(box.begin(), box.end());
   if (int(box.size()) > count) box.resize(count);
+  const auto point = [&](int j) { return &x[3 * std::size_t(j)]; };
   std::vector<int> out;
   for (const auto& e : box) {
     double best = 0;
-    int at = -1;
+    std::vector<int> at;  // all on 1 point: the fields of a vector kernel have different entries
     for (int j = t.beg[e.second]; j < t.end[e.second]; j++) {
       double d = 0;
       for (int a = 0; a < 3; a++) {
-        const double p = x[3 * std::size_t(j) + a], g = std::max({0.0, t.box[node].lo[a] - p, p - t.box[node].hi[a]});
+        const double p = point(j)[a], g = std::max({0.0, t.box[node].lo[a] - p, p - t.box[node].hi[a]});
         d += g * g;
       }
-      if ((at < 0 || d < best) && !std::binary_search(have.begin(), have.end(), j)) best = d, at = j;
+      const bool same = !at.empty() && std::equal(point(j), point(j) + 3, point(at[0]));
+      if ((!at.empty() && !same && d >= best) || std::binary_search(have.begin(), have.end(), j)) continue;
+      if (!same) best = d, at.clear();
+      at.push_back(j);
     }
-    if (at >= 0) out.push_back(at);
+    out.insert(out.end(), at.begin(), at.end());
   }
   return out;
 }

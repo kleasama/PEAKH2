@@ -19,8 +19,8 @@ Spread spread_points(const Tree& t, const std::vector<double>& x);
 std::vector<int> far_sample(const Tree& t, const Lists& l, const Spread& spread, int node, int count);
 std::int64_t far_size(const Tree& t, const Lists& l, int node);  // DoFs of the full far field |F_X|  (eq:farfield)
 // Columns for the test of the ID.  (tab:testcolumns)
-// The nearest new point (not in `skip`) of each of the `count` nearest boxes in the far lists of the node and of its
-// ancestors.  x: coordinates in tree order.
+// All new DoFs (not in `skip`) on the nearest point of each of the `count` nearest boxes in the far lists of the node
+// and of its ancestors.  x: coordinates in tree order.
 std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<double>& x, int node, int count,
                              const std::vector<int>& skip);
 // 1 pseudo-random point of each box in these lists, not one of `columns`; none if all points of the box are.

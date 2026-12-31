@@ -334,16 +334,33 @@ TEST(spread_points_are_in_farthest_point_order) {
   }
 }
 
-// Vector kernel, 3 DoFs on each point: a list of 1 field only hides the other fields from the sample.
-TEST(spread_points_are_of_all_fields) {
-  const auto x = ellipsoid(1000, {1, 1, 1}).x;
+// Vector kernel, 3 DoFs on each point: columns of 1 field only hide the other fields from the sample and from its test.
+TEST(columns_are_of_all_fields) {
+  const auto p = ellipsoid(1000, {1, 1, 1}).x;
   std::vector<double> pts;
-  for (int i = 0; i < 3000; i++) pts.insert(pts.end(), &x[i / 3 * 3], &x[i / 3 * 3] + 3);
+  for (int i = 0; i < 3000; i++) pts.insert(pts.end(), &p[i / 3 * 3], &p[i / 3 * 3] + 3);
   const Tree t = tree(pts, 60);
+  const std::vector<double> x = tree_order(t, pts);
   int all = 0, of_field[3] = {};
-  for (const auto& list : spread_points(t, tree_order(t, pts)))
-    for (int p : list) all++, of_field[t.perm[p] % 3]++;
+  for (const auto& list : spread_points(t, x))
+    for (int j : list) all++, of_field[t.perm[j] % 3]++;
   for (int n : of_field) CHECK(6 * n >= all);  // 1/3 each
+
+  const Lists l = build_lists(t, 2);
+  int columns = 0, boxes = 0;
+  for (int s = 1; s < t.nodes(); s++) {
+    const auto near = far_nearest(t, l, x, s, 1000, {5});
+    for (int a = s; a >= 1; a >>= 1)
+      for (int y : l.far[a]) {
+        std::set<int> point, dofs;  // the point and its DoFs in the box y
+        for (int j : near)
+          if (t.beg[y] <= j && j < t.end[y]) columns++, point.insert(t.perm[j] / 3), dofs.insert(j);
+        CHECK(point.size() == 1);
+        for (int j = t.beg[y]; j < t.end[y]; j++) CHECK(dofs.count(j) == (j != 5 && point.count(t.perm[j] / 3)));
+        boxes++;
+      }
+  }
+  CHECK(columns > 2.5 * boxes);  // a box can have a part of a point
 }
 
 TEST(far_sample_is_in_the_far_field) {

@@ -957,7 +957,7 @@ Test columns that are not in the QR show the error of $\Xi_X$ on the rest of $\m
 \toprule
 set & columns & weight\\
 \midrule
-near, \code{far_nearest} & the \code{test_columns} boxes of $L_X$ with the smallest distance to $\mathcal B_X$; from each the column nearest to $\mathcal B_X$ that is not in $J_X$ & 1\\
+near, \code{far_nearest} & the \code{test_columns} boxes of $L_X$ with the smallest distance to $\mathcal B_X$; from each the column nearest to $\mathcal B_X$ that is not in $J_X$; if several DoFs are on this point, all their columns & 1\\
 each, \code{far_each} & from each box of $L_X$ 1 pseudo-random column that is not in $J_X$ and not near, if the box has one; the generator is a function of $X$, the box and the number of columns so far & 1\\
 random, \code{far_random} & \code{test_columns} uniform draws from $\mathcal F_X$; the generator is a function of $X$, the side and $m$ & $m_\text{QR}/m_\text{rnd}$\\
 \bottomrule
@@ -969,6 +969,8 @@ $m_1$ is the number of columns of the first 2 sets, $m_\text{rnd}$ that of the r
 \item The near columns are chosen before the sample and are never in the QR of the same step. The spread points \eqref{eq:spread} are the outer points of a far box, so 1 of them is often the point nearest to $X$. If the QR has this column, the test sees no fault there.
 % MEASURE: test product_on_a_plate_with_thin_triangles of test_h2 (EFIE plate, N 877, k 3, eta 3, nleaf 50, eps 1e-5, P 3)
 EFIE plate with thin triangles, $N=877$, $\eta=3$, $\varepsilon=10^{-5}$: $\norm{A_D-A_{\mathcal H^2}}_2/\norm{A_D}_2=0.16\,\varepsilon$; with the near columns in the QR $20\,\varepsilon$.
+% MEASURE: D (Solver::apply(identity) - A) D, 760 random point sets with 588 to 1746 DoFs, 3 on each point; Maxwell, Stokes and elastic kernel; random eta, nleaf, eps (no program of the repository)
+\item Vector kernels: each field has other entries. In 760 settings with 3 DoFs on each point (Maxwell, Stokes, elastic) the error is above $\varepsilon$ in 21, with 1 DoF of the nearest point in 31; the other 2 columns add 4\,\% to the entries.
 \item Each: a small body that fills 1 far box has a test column also if \code{test_columns} other boxes are nearer (Table~\ref{tab:testlevels}). A box with a near column gives 1 more.
 % MEASURE: test test_column_also_in_a_box_with_a_near_column of test_h2 (EFIE plate, N 1045, k 3, eta 3, nleaf 20, eps 1e-4, P 3); the settings of tab:thintriangles
 Plate of the test \code{test_column_also_in_a_box_with_a_near_column}: $0.51\,\varepsilon$, without the second column in these boxes $27\,\varepsilon$. In the 1514 settings of Table~\ref{tab:thintriangles} the error is above $\varepsilon$ in 91, without it in 142; it adds 4\,\% to the entries. The place in the box, random or the next one in the order of Algorithm~\ref{alg:sample}, has no visible effect: 91 and 88 settings.
@@ -2268,7 +2270,7 @@ The integer types limit the size of a problem and of a message.
 suite & checks\\
 \midrule
 \code{test_dense} & ID error \eqref{eq:id-error}, complement, LU, tiles \eqref{eq:tiles}, loops\\
-\code{test_tree} & sizes \eqref{eq:sizes}, split \eqref{eq:gap}, cover, colours \eqref{eq:disjoint}, spread points \eqref{eq:spread}, also from all fields of a vector kernel, samples, test columns\\
+\code{test_tree} & sizes \eqref{eq:sizes}, split \eqref{eq:gap}, cover, colours \eqref{eq:disjoint}, spread points \eqref{eq:spread}, samples, test columns, also of all fields of a vector kernel\\
 \code{test_comm} & owner map \eqref{eq:own}, keys, exchange, also with 2 lists that differ\\
 \code{test_kernel} & \eqref{eq:second} against finite differences and potentials of a sphere; meshes\\
 \code{test_rwg} & entries \eqref{eq:entry} against point moments and order 32 of PEAKMOM; rules of the mesh (Table~\ref{tab:mesh}); far and touching pairs; plane wave; far field; Mie series\\
