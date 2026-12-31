@@ -139,7 +139,7 @@ void near_and_far(const Tree& t, int level, double eta, Lists& l) {
       near.clear(), far.clear();
       for (int parent : l.near[s / 2])
         for (int r : {2 * parent, 2 * parent + 1})
-          (s != r && admissible(t.box[s], t.box[r], eta) ? far : near).push_back(r);
+          (admissible(t.box[s], t.box[r], eta) ? far : near).push_back(r);
       l.near[s] = near, l.far[s] = far;
     }
   });

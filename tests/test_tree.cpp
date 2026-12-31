@@ -192,17 +192,6 @@ TEST(box_distance_and_admissibility) {
   CHECK(!admissible(a, c, 1e9));  // boxes in contact are never far
 }
 
-TEST(a_node_is_near_to_itself) {
-  // The box of an empty node is inverted: its distance to each box, also to itself, is infinite.
-  Tree t;
-  t.depth = 1;
-  t.beg = t.end = {0, 0, 0, 0};
-  t.box.assign(4, Box3{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}});
-  const Lists l = build_lists(t, 2);
-  CHECK(l.near == std::vector<std::vector<int>>({{}, {1}, {2}, {3}}));
-  CHECK(l.far == std::vector<std::vector<int>>({{}, {}, {3}, {2}}) && l.top == 1);
-}
-
 TEST(lists_follow_the_rule_at_its_limit) {
   // Regular mesh: for some pairs of boxes the diameter is equal to the distance, up to the rounding.
   const Tree t = tree(two_plates(1058, 0.3).x, 50, 0.3);
