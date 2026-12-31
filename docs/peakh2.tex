@@ -1690,7 +1690,7 @@ A slot is a triple (pivot box $B$, partner box, side). \code{Elimination::open_r
 \code{Elimination::open_level} inserts the map entries of all $G_{XY}$, $H_{XY}$ and $\Phi_{XY}$ of this process at the start of a level; the matrices are empty. After that no loop changes a map. So the threads look up blocks without locks.
 \paragraph{Messages of the build.}
 The same rules apply (Table~\ref{tab:buildmessages}). \code{build_near} sends nothing.
-\begin{table}[H]
+\begin{table}[tbp]
 \centering
 \caption{Messages of the build; $Y\in\Far(X)$. The row side is shown; the column side has $V$, $F$, $\check X$, and $\own(Y,X)$ in place of $\own(X,Y)$.}\label{tab:buildmessages}
 \setlength{\tabcolsep}{4.5pt}
@@ -1740,7 +1740,7 @@ The factors and the solution have equal bits for all $P$ and $t$. Conditions: th
 \begin{proof}
 A block changes only by BLAS and LAPACK calls on complete blocks or on fixed tiles. It is sufficient that the sequence of calls and their inputs do not depend on $P$ and $t$. Table~\ref{tab:bits} lists all steps that could depend on them.
 \end{proof}
-\begin{table}[H]
+\begin{table}[tbp]
 \centering
 \caption{Steps that could depend on $P$ or $t$.}\label{tab:bits}
 \begin{tabular}{@{}L{46mm}L{108mm}@{}}
@@ -1816,7 +1816,7 @@ Rules:
 \section{Threads in a box}
 \label{sec:boxthreads}
 A coarse level has fewer boxes for each colour than threads. If each box is a single task, the largest box sets the time of the step. So the work of a large box is split (Table~\ref{tab:boxthreads}).
-\begin{table}[H]
+\begin{table}[tbp]
 \centering
 \caption{Split of the work of a box.}\label{tab:boxthreads}
 \begin{tabular}{@{}L{52mm}L{66mm}L{38mm}@{}}
