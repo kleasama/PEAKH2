@@ -365,7 +365,7 @@ TEST(trace_lists_each_update_once) {
 }
 
 // Plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
-// P = 1, 3, 6: 1.23, 1.31, 1.44.  If a process keeps the panels of all rounds: 1.57, 2.13 for P = 3, 6.
+// P = 1, 3, 6: 1.22, 1.31, 1.48.  If a process keeps the panels of all rounds: 1.61, 2.21 for P = 3, 6.
 TEST(memory_of_the_factorisation) {
   const int p = check::procs();
   const auto a = plates(1152);

@@ -514,7 +514,7 @@ TEST(memory_of_the_build) {
   }
 }
 // Peak of a process / mean bytes of the result.  P = 1: 1.33; 3.6 with the tiles of all levels.
-// P = 3, 6: 1.95, 2.94; 2.07, 3.19 if a process keeps the tiles that it has sent.
+// P = 3, 6: 1.94, 2.96; 2.09, 3.18 if a process keeps the tiles that it has sent.
 TEST(tiles_live_for_1_level) {
   const int p = check::procs();
   if (omp_get_max_threads() > 1) return;  // each thread has its own work arrays
