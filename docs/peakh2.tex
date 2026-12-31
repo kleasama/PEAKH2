@@ -507,14 +507,23 @@ output & operator bit & quantity & note\\
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \code{RwgKernel::block} collects the uses of each triangle. It computes each triangle pair of the block once and adds it with signs: far pairs in SIMD blocks (Section~\ref{sec:farpairs}), each other pair with a call of PEAKMOM. A pair with a common vertex is computed once for each process (Section~\ref{sec:nearpairs}).
 \item 2 different triangles in 1 plane: $\nabla g$ and $\vc f_b$ are in this plane, so $\nabla g\times\vc f_b$ is parallel to $\nrm$ and $z^{nK}=0$. The code (\code{coplanar}) does not ask PEAKMOM for it; for $\alpha=0$ there is no call. Limit: the vertices of $T'$ are at most $10^{-10}$ times the smaller longest edge from the plane of $T$. A fold of the angle $\varphi$ gives $z^{nK}$ of about $0.1\,\varphi\,\langle\vc f,\vc f\rangle$, so the limit leaves out less than $10^{-10}$ of the block maximum. For 2 thin triangles with a common long edge it is $3\cdot10^{-10}$ (longest edge / height 10), $10^{-8}$ (100) and $6\cdot10^{-7}$ (1000).
-\item 2 triangles must be apart, or have 1 vertex, 1 edge or all 3 vertices in common. PEAKMOM has no rule for a vertex inside an edge of another triangle, for example where 2 plates with cells of different sizes touch along a line.
-% MEASURE: 300 random pairs of each kind against the same pair cut into conforming parts (PEAKMOM; no program of the repository)
-Such a block has an error of up to $2\cdot10^{-5}$ ($z^L$) and $4\cdot10^{-4}$ ($z^{nK}$) of its maximum and needs 0.7 to 12\,ms. Some of these pairs end with status 3: a \code{std::runtime_error} with the numbers of the 2 triangles.
+\item PEAKMOM has rules for 2 triangles that are apart or have 1 vertex, 1 edge or all 3 vertices in common, but not for a vertex inside an edge of the other triangle. Such pairs occur where 2 plates or bodies with cells of different sizes touch along a line. The code (\code{parts}) cuts the triangle from this vertex to the opposite one and adds the blocks of the parts with \eqref{eq:trianglecut}. Limit for ``inside'': nearer to the edge than $10^{-10}$ of its length.
 \item A compact set of $n$ DoFs of a closed mesh has about $2n/3$ triangles. A block $|I|\times|J|$ then needs about $\frac49|I||J|$ pairs.
 \item The order of the 4 terms of \eqref{eq:entry} depends on the triangle numbers only. So an entry has equal bits in each block that contains it.
 \item The point of a DoF for the cluster tree is the midpoint of its edge.
 \item Use order 0: the fast preset \code{PEAKMOM_FAST} (order $-1$) has 3 points for pairs beyond 2 wavelengths and 10 triangle radii, and its error of about $4\cdot10^{-4}$ in a far $z^{nK}$ block is above $\varepsilon$.
 \end{itemize}
+\paragraph{Cut of a triangle.}
+The vertex $\vc x$ of $T'$ is inside the edge from $\vc p_j$ to $\vc p_o$ of $T$; $\vc p_e$ is the opposite vertex. With $\lambda=|\vc x-\vc p_o|/|\vc p_j-\vc p_o|$: $\vc x=\lambda\vc p_j+(1-\lambda)\vc p_o$. The part $\tilde T$ has $\vc x$ in the place of $\vc p_j$, the area $|\tilde T|=\lambda|T|$ and the edge lengths $\tilde l_j=l_j$, $\tilde l_e=\lambda l_e$, $\tilde l_o=|\vc x-\vc p_e|$. Put $\vc r-\vc p_j=\frac1\lambda(\vc r-\vc x)-\frac{1-\lambda}\lambda(\vc r-\vc p_o)$ in $\vc f_j$ and compare with $\tilde{\vc f}_a=\frac{\tilde l_a}{2\lambda|T|}(\vc r-\tilde{\vc p}_a)$:
+\begin{equation}
+\vc f_e=\tilde{\vc f}_e,\qquad
+\vc f_j=\tilde{\vc f}_j-(1-\lambda)\frac{l_j}{\tilde l_o}\,\tilde{\vc f}_o,\qquad
+\vc f_o=\lambda\,\frac{l_o}{\tilde l_o}\,\tilde{\vc f}_o\qquad\text{on }\tilde T .
+\label{eq:trianglecut}
+\end{equation}
+For the other part exchange $j$ and $o$. A block is bilinear in the functions of $T$ and $T'$, so it is the sum of the blocks of the parts with the factors of \eqref{eq:trianglecut}.
+% MEASURE: 1600 random pairs with such a contact against parts at order 32; mean time of 60 pairs of each kind (PEAKMOM; no program of the repository)
+The error is at most $3\cdot10^{-9}$ ($z^L$) and $6\cdot10^{-8}$ ($z^{nK}$) of the block maximum, the mean time of a pair 0.4 to 0.8\,ms.
 
 \section{Point kernels}
 \label{sec:pointkernel}
@@ -549,22 +558,22 @@ j=\operatorname*{arg\,max}_{\lfloor3n/8\rfloor\le j\le\lfloor5n/8\rfloor}(c_j-c_
 \end{equation}
 The range of $j$ also obeys $2^{L-\ell-1}\le j\le n-2^{L-\ell-1}$: 1 DoF for each leaf below a child. $\gamma=0$ permits no cut at a gap.
 \paragraph{Reason.}
-A median plane that is no mirror plane of a body leaves some points of the upper side in a box with the lower side. Such a leaf is as wide as the body is thick, and all leaves around it are its neighbours. Then the largest near list and the number of colours (Section~\ref{sec:colouring}) grow with $N$ (Table~\ref{tab:gap}). The gap split does not help a thin body that is not parallel to an axis. A body without a gap, for example the ellipsoid 1, 0.6, 0.35, has the same tree for $\gamma=0$ and 0.3.
+A median plane that is no mirror plane of a body leaves some points of the upper side in a box with the lower side. Such a leaf is as wide as the body is thick, and all leaves around it are its neighbours. Then the largest near list and the number of colours (Section~\ref{sec:colouring}) grow with $N$ (Table~\ref{tab:gap}). The 2 plates of the table have 954 near entries for each DoF with $\gamma=0$, 338 with $\gamma=0.3$. The gap split does not help a thin body that is not parallel to an axis. A body without a gap, for example the ellipsoid 1, 0.6, 0.35, has the same tree for $\gamma=0$ and 0.3.
 \begin{table}[htbp]
 \centering
 \caption{Largest number of colours of a level. Uniform points, $N=512\,000$, $\eta=2$, $n_\text{leaf}=50$; sizes in m.}\label{tab:gap}
 \begin{tabular}{@{}lrr@{}}
 \toprule
-body & $\gamma=0$ & $\gamma=0.2$\\
+body & $\gamma=0$ & $\gamma=0.3$\\
 \midrule
-% MEASURE with gap 0.3: size of the largest colour_level(build_tree(x, {50, gap}), build_lists(tree, 2), level) over the levels (no program of the repository)
+% size of the largest colour_level(build_tree(x, {50, gap}), build_lists(tree, 2), level) over the levels; no program of the repository prints it
 ellipsoid, semi-axes 1, 0.6, 0.35 & 32 & 32\\
-ellipsoid, semi-axes 1, 0.6, 0.1 & 317 & 30\\
-the same, rotated by 0.3\,rad about $x$, then $y$ & 569 & 569\\
+ellipsoid, semi-axes 1, 0.6, 0.1 & 317 & 62\\
+the same, rotated by 0.3\,rad about $x$, then $y$ & 559 & 558\\
 half ellipsoids, 1, 0.6, 0.35 (top) and 1, 0.6, 0.2 (bottom) & 855 & 30\\
 2 plates of side 1 at the distance 0.1 & 790 & 33\\
-closed box $1\times0.7\times0.1$ & 1082 & 143\\
-closed wedge $1\times0.7$, height 0 to 0.2 & 2067 & 143\\
+closed box $1\times0.7\times0.1$ & 1120 & 151\\
+closed wedge $1\times0.7$, height 0 to 0.2 & 2033 & 127\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1526,14 +1535,14 @@ For a box they form a $\nu_B\times\nu_B$ block matrix with blocks of norm $\le\t
 \norm E_2\le\Big[2\sqrt{n_\text{elim}(1+\delta/400)}+\frac{\nu\,n_\text{col}}{\theta}\Big]\tau .
 \label{eq:backward}
 \end{equation}
-Measured values are 21 to 28 times smaller (Table~\ref{tab:backward}).
+Measured values are 22 to 27 times smaller (Table~\ref{tab:backward}).
 \paragraph{Solution.}
 $(A+E_t)\hat x=b$ with $E_t=A_{\mathcal H^2}-A+E$. Subtract $Ax=b$: $\hat x-x=-A^{-1}E_t\hat x$. With $\tau=\varepsilon s\le\varepsilon\norm A_2$:
 \begin{equation}
 \frac{\norm{\hat x-x}_2}{\norm{\hat x}_2}\le\cond_2(A)\,\frac{\norm{A_{\mathcal H^2}-A}_2+\norm E_2}{\norm A_2}.
 \label{eq:solution-error}
 \end{equation}
-Let $\varepsilon_t=\norm{E_t}_2/\norm A_2$ be the backward error. The runs of Table~\ref{tab:backward} give at most $\varepsilon_t=0.49\,\varepsilon$ to $0.65\,\varepsilon$. Not in \eqref{eq:backward}: rounding errors; \eqref{eq:guardbound} limits their growth after the remedy.
+Let $\varepsilon_t=\norm{E_t}_2/\norm A_2$ be the backward error. The runs of Table~\ref{tab:backward} give at most $\varepsilon_t=0.52\,\varepsilon$ to $0.65\,\varepsilon$. Not in \eqref{eq:backward}: rounding errors; \eqref{eq:guardbound} limits their growth after the remedy.
 
 \section{Error in the unscaled system}
 \label{sec:unscaled}
@@ -2214,7 +2223,7 @@ suite & checks\\
 \code{test_tree} & sizes \eqref{eq:sizes}; split \eqref{eq:gap} against a full sort of each box; bodies without a gap; leaf colours of a body with a flat half; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); spread points \eqref{eq:spread}; samples; number of DoFs in the far field; test columns (Table~\ref{tab:testcolumns}) against an independent rule over all far lists\\
 \code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also with 1 map as source and target, with a source map that is moved into the call and with 2 lists that differ; \code{Timer}\\
 \code{test_kernel} & \eqref{eq:second} against finite differences; potentials of a sphere; weights and normals of the points; meshes: \code{icosphere}, \code{plate}, \code{box}\\
-\code{test_rwg} & with PEAKMOM only: RWG entries \eqref{eq:entry} against point moments, also with loss; order, sign and edge of each DoF against a search in the mesh; each rule of Table~\ref{tab:mesh} and its message; seams with rounding, gaps just below and above the limit, time of the check for a plane mesh; plane wave against a closed form for $\kappa\to0$; far field against the rows of a plane wave (reciprocity); both waves: shifted mesh, some rows, wrong input, 1 PEAKMOM call for each triangle in use; results analytic in $\kappa$; far pairs against order 32 of PEAKMOM and against PEAKMOM alone, their rule; mesh sizes $2^{-80}$ to $2^{80}$; pairs in 1 plane, small folds, crossed planes; cells of 2 sizes with a common line; numbers of the triangles in a PEAKMOM error; memory of touching pairs: 1 PEAKMOM call for each pair, calls from 2 threads at the same time, bytes, limit, errors; PEC sphere against the Mie series\\
+\code{test_rwg} & with PEAKMOM only: RWG entries \eqref{eq:entry} against point moments, also with loss; order, sign and edge of each DoF against a search in the mesh; each rule of Table~\ref{tab:mesh} and its message; seams with rounding, gaps just below and above the limit, time of the check for a plane mesh; plane wave against a closed form for $\kappa\to0$; far field against the rows of a plane wave (reciprocity); both waves: shifted mesh, some rows, wrong input, 1 PEAKMOM call for each triangle in use; results analytic in $\kappa$; far pairs against order 32 of PEAKMOM and against PEAKMOM alone, their rule; mesh sizes $2^{-80}$ to $2^{80}$; pairs in 1 plane, small folds, crossed planes; cells of 2 sizes with a common line, and 2 tetrahedra with a corner or an edge inside an edge of the other one, against conforming parts; numbers of the triangles in a PEAKMOM error; memory of touching pairs: 1 PEAKMOM call for each pair, calls from 2 threads at the same time, bytes, limit, errors; PEC sphere against the Mie series\\
 \code{test_h2} & product error: RWG on 1 sphere, on 2 spheres of different size and on plates with thin triangles; boxes with small and large cells; bodies that only 1 far box shows; error for a smooth vector with $N=64\,000$; test of the ID \eqref{eq:idtest} with samples of any size, and with a fault that only the random columns see; scaling \eqref{eq:maxscaling}, also for leaves that need the full near blocks; weights \eqref{eq:weight} against singular values; absolute floor; memory of the build and of the recompression; kernel with memory; number of entries and kernel calls; messages and bytes of a product; entries that are not finite; options, also the effect of $\eta$ and \code{id_factor}; equal bits\\
 \code{test_pivot} & a single box: factors \eqref{eq:records} and Schur complement; common skeleton size; guard \eqref{eq:guard}: weak directions, limit relative to the largest singular value and to the size of the block, each term of $\chi_B$; extension with $|\lambda|>\tau^2$\\
 \code{test_rss} & error against dense LU, for the first kind down to $\varepsilon=10^{-12}$; tiny diagonal entry; graded mesh; skeletons hold bases and fill \eqref{eq:dropped}; error of the LU alone at most its $\varepsilon$; guard \eqref{eq:guard}; screen \eqref{eq:screen}; tiny diagonal blocks, in half of the leaves and in all; small matrix without scaling; trace; volume of the messages; bytes of the factors and peak; equal counters for each $P$; CFIE and EFIE spheres and an open EFIE plate against dense LU; CFIE sphere against the Mie series\\
@@ -2230,16 +2239,16 @@ suite & checks\\
 This section says which error of the solution to expect for a tolerance $\varepsilon$, and what to do if it is too large.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \emph{Second-kind point kernel, MFIE}: the error is below $\varepsilon$ (Table~\ref{tab:accuracy}). Set \code{eps} to the accuracy that you need.
-\item \emph{CFIE}: the error is below $\varepsilon$ with at most about 20 edges for each wavelength. On a finer mesh it grows, because the CFIE contains the EFIE: 0.7, 1.9, 5.1\,$\varepsilon$ with 17, 52, 174 edges for each wavelength (sphere of Table~\ref{tab:accuracy}, $\kappa=3$, 1, 0.3). Then use a smaller \code{eps}.
+\item \emph{CFIE}: the error is below $\varepsilon$ with at most about 20 edges for each wavelength. On a finer mesh it grows, because the CFIE contains the EFIE: 0.7, 1.8, 5.3\,$\varepsilon$ with 17, 52, 174 edges for each wavelength (sphere of Table~\ref{tab:accuracy}, $\kappa=3$, 1, 0.3). Then use a smaller \code{eps}.
 \item \emph{First kind, EFIE}: the error is above $\varepsilon$, because \eqref{eq:solution-error} contains $\cond_2(A)$. For the EFIE $\cond_2(A)\propto1/(\kappa l)^2$ on a fine mesh ($l$: edge length) \cite{adrian2021}, and the runs of Figure~\ref{fig:efie} give
 \begin{equation}
 \frac{\norm{\hat x-x}_2}{\norm x_2}\approx\frac{\varepsilon}{2(\kappa l)^2},\qquad\kappa l<0.5 .
 \label{eq:efie-error}
 \end{equation}
 With 10 edges for each wavelength the runs give $2\,\varepsilon$, with 30 the formula gives $11\,\varepsilon$. On a fine mesh the CFIE has a smaller error: use it if the body is closed, else a smaller \code{eps}.
-\item The residual shows this loss only in part: in the runs of Figure~\ref{fig:efie} it is between a sixth and 1.3 times the error.
-% MEASURE: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 20 k 10 alpha 1   (keys residual, condition)
-EFIE sphere, $N=12\,000$, $\kappa=10$, $\varepsilon=10^{-4}$: residual $3.7\cdot10^{-4}$ ($3.7\,\varepsilon$), condition estimate 62, both with 2 versions of PEAKMOM; the CFIE has $6.8\cdot10^{-5}$ and 4.1.
+\item The residual shows this loss only in part: in the runs of Figure~\ref{fig:efie} it is 0.15 to 1.5 times the error.
+% MEASURE: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 20 k 10 alpha 1; k 9.98, 10.02; k 10 alpha 0.5   (keys residual, condition)
+EFIE sphere, $N=12\,000$, $\varepsilon=10^{-4}$: the residual is 3.4, 3.3, $3.4\,\varepsilon$ for $\kappa=9.98$, 10, 10.02, the condition estimate 330, 62, 36. The CFIE has $0.6\,\varepsilon$ and 4.1 for $\kappa=10$.
 \item $\varepsilon$ does not contain the error of the mesh. The far field of the sphere of Section~\ref{sec:mie} with $N=12\,000$ has an error of 0.6\,\% for $\varepsilon=10^{-4}$ and for $10^{-5}$.
 \end{itemize}
 \begin{figure}[htbp]
@@ -2249,10 +2258,10 @@ EFIE sphere, $N=12\,000$, $\kappa=10$, $\varepsilon=10^{-4}$: residual $3.7\cdot
  xtick={0.0625,0.125,0.25,0.5,1},xticklabels={$\frac1{16}$,$\frac18$,$\frac14$,$\frac12$,1},xmin=0.05,xmax=1.2,ymin=0.5,ymax=200,ytick={1,10,100},yticklabels={1,10,100},
  legend pos=outer north east,legend style={font=\scriptsize,draw=none},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
 % MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case rwg_plate n 12 k 2 dense 1; n 16, 20, 32; k 6, 12; eps 1e-6 with n 12, 32 and k 2, 6
-\addplot[blue!70!black,only marks,mark=*] coordinates {(0.1667,15.49)(0.125,34.70)(0.1,42.44)(0.0625,106.9)};
-\addplot[orange!90!black,only marks,mark=square*] coordinates {(0.5,2.36)(0.375,4.34)(0.3,6.39)(0.1875,15.55)};
-\addplot[green!50!black,only marks,mark=triangle*] coordinates {(1,0.90)(0.75,1.39)(0.6,1.97)(0.375,3.79)};
-\addplot[black,only marks,mark=o,mark size=2.6pt] coordinates {(0.1667,13.30)(0.0625,113.0)(0.5,0.83)(0.1875,14.72)};
+\addplot[blue!70!black,only marks,mark=*] coordinates {(0.1667,15.6)(0.125,29.2)(0.1,57.2)(0.0625,104)};
+\addplot[orange!90!black,only marks,mark=square*] coordinates {(0.5,1.85)(0.375,4.85)(0.3,5.80)(0.1875,14.6)};
+\addplot[green!50!black,only marks,mark=triangle*] coordinates {(1,0.925)(0.75,1.50)(0.6,1.98)(0.375,4.60)};
+\addplot[black,only marks,mark=o,mark size=2.6pt] coordinates {(0.1667,12.3)(0.0625,122)(0.5,0.83)(0.1875,13.0)};
 \addplot[black,dashed,domain=0.0525:1] {0.5/x^2};
 \legend{$\kappa=2$,$\kappa=6$,$\kappa=12$,{$\kappa=2$, 6; $\varepsilon=10^{-6}$},{$1/(2(\kappa l)^2)$, \eqref{eq:efie-error}}}
 \end{loglogaxis}
@@ -2270,35 +2279,33 @@ Reference: dense LU of $A$ (option \code{dense} of \code{ph2_run}). Error: $\nor
 \toprule
 case & $N$ & $\kappa$ & $\varepsilon$ & error & residual & $n_0$ & $k_{\max}$ & skipped & rep.\\
 \midrule
-% MEASURE (column skipped of the rows without RWG): mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 4000 k 5 eps 1e-3 dense 1; eps to 1e-7; case plates n 4050 k 5 distance 0.1; case first n 4000 k 5
 ellipsoid \eqref{eq:second} & 4000 & 5 & $10^{-3}$ & $4.9\cdot10^{-4}$ & $5.5\cdot10^{-4}$ & 43 & 16 & 9\,\% & 108\\
  & &  & $10^{-4}$ & $5.4\cdot10^{-5}$ & $6.2\cdot10^{-5}$ & 68 & 24 & 11\,\% & 294\\
  & &  & $10^{-5}$ & $4.8\cdot10^{-6}$ & $5.4\cdot10^{-6}$ & 90 & 35 & 15\,\% & 415\\
- & &  & $10^{-6}$ & $4.6\cdot10^{-7}$ & $5.0\cdot10^{-7}$ & 124 & 49 & 21\,\% & 349\\
+ & &  & $10^{-6}$ & $4.6\cdot10^{-7}$ & $5.0\cdot10^{-7}$ & 124 & 49 & 22\,\% & 349\\
  & &  & $10^{-7}$ & $4.2\cdot10^{-8}$ & $4.6\cdot10^{-8}$ & 161 & 61 & 36\,\% & 340\\
 2 plates, gap 0.1\,m & 4050 & 5 & $10^{-4}$ & $3.4\cdot10^{-5}$ & $3.3\cdot10^{-5}$ & 62 & 27 & 44\,\% & 339\\
  & &  & $10^{-6}$ & $3.6\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 117 & 56 & 62\,\% & 299\\
 first kind \eqref{eq:first} & 4000 & 5 & $10^{-4}$ & $6.3\cdot10^{-4}$ & $3.0\cdot10^{-4}$ & 66 & 28 & 3\,\% & 224\\
- & &  & $10^{-6}$ & $7.5\cdot10^{-6}$ & $3.1\cdot10^{-6}$ & 118 & 52 & 10\,\% & 378\\
+ & &  & $10^{-6}$ & $7.5\cdot10^{-6}$ & $3.1\cdot10^{-6}$ & 118 & 52 & 9\,\% & 378\\
 % MEASURE (all RWG rows): mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 10 k 3 alpha 0.5 eps 1e-4 dense 1; eps 1e-6; alpha 1 and 0; case rwg_plate n 32 k 6, eps 1e-4 and 1e-6
-RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $6.7\cdot10^{-5}$ & $6.2\cdot10^{-5}$ & 282 & 57 & 15\,\% & 207\\
- & &  & $10^{-6}$ & $3.4\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 526 & 89 & 63\,\% & 137\\
+RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $6.6\cdot10^{-5}$ & $6.5\cdot10^{-5}$ & 282 & 55 & 15\,\% & 222\\
+ & &  & $10^{-6}$ & $3.7\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 524 & 87 & 63\,\% & 136\\
 % MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 10 k 1 alpha 0.5 dense 1; the same with k 0.3
- & & 1 & $10^{-4}$ & $1.9\cdot10^{-4}$ & $2.0\cdot10^{-4}$ & 187 & 49 & 15\,\% & 237\\
- & & 0.3 & $10^{-4}$ & $5.1\cdot10^{-4}$ & $6.2\cdot10^{-4}$ & 161 & 47 & 14\,\% & 235\\
-RWG EFIE, sphere & 3000 & 3 & $10^{-4}$ & $7.0\cdot10^{-4}$ & $7.1\cdot10^{-4}$ & 269 & 52 & 13\,\% & 196\\
- & &  & $10^{-6}$ & $4.0\cdot10^{-6}$ & $4.5\cdot10^{-6}$ & 483 & 83 & 52\,\% & 138\\
-RWG EFIE, open plate & 3008 & 6 & $10^{-4}$ & $1.6\cdot10^{-3}$ & $2.8\cdot10^{-4}$ & 344 & 58 & 0\,\% & 170\\
- & &  & $10^{-6}$ & $1.5\cdot10^{-5}$ & $2.4\cdot10^{-6}$ & 589 & 100 & 7\,\% & 253\\
-RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.1\cdot10^{-5}$ & 256 & 43 & 17\,\% & 63\\
- & &  & $10^{-6}$ & $2.4\cdot10^{-7}$ & $2.5\cdot10^{-7}$ & 460 & 75 & 39\,\% & 97\\
+ & & 1 & $10^{-4}$ & $1.8\cdot10^{-4}$ & $2.0\cdot10^{-4}$ & 190 & 48 & 15\,\% & 255\\
+ & & 0.3 & $10^{-4}$ & $5.3\cdot10^{-4}$ & $6.0\cdot10^{-4}$ & 160 & 47 & 14\,\% & 250\\
+RWG EFIE, sphere & 3000 & 3 & $10^{-4}$ & $7.5\cdot10^{-4}$ & $8.0\cdot10^{-4}$ & 266 & 52 & 13\,\% & 222\\
+ & &  & $10^{-6}$ & $3.8\cdot10^{-6}$ & $4.2\cdot10^{-6}$ & 483 & 83 & 52\,\% & 133\\
+RWG EFIE, open plate & 3008 & 6 & $10^{-4}$ & $1.5\cdot10^{-3}$ & $2.7\cdot10^{-4}$ & 341 & 57 & 0\,\% & 237\\
+ & &  & $10^{-6}$ & $1.3\cdot10^{-5}$ & $2.2\cdot10^{-6}$ & 584 & 98 & 7\,\% & 315\\
+RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.0\cdot10^{-5}$ & 257 & 43 & 17\,\% & 120\\
+ & &  & $10^{-6}$ & $2.3\cdot10^{-7}$ & $2.4\cdot10^{-7}$ & 461 & 75 & 39\,\% & 104\\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item $\cond_2(A)$ is 7.6 for the second kind and 138 for the first kind (matrices of Table~\ref{tab:backward}).
-% MEASURE: runs of the table (key min_pivot); case ellipsoid n 4000 k 5 screen 0 dense 1
-\item The smallest pivot ratio in the runs of the table is $1.3\cdot10^{-3}$: far above \code{guard}.
+\item The smallest pivot ratio in the runs of the table is $1.1\cdot10^{-3}$: far above \code{guard}.
 \item The ellipsoid with $\varepsilon=10^{-4}$ and \code{screen} 0 has the same error: the skipped updates do not matter.
 \end{itemize}
 
@@ -2306,7 +2313,7 @@ RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.1\cdot10^{-5}$ 
 In all cases of Table~\ref{tab:conditionestimate} the error is below $\varepsilon$ times the value of \code{condition_estimate}.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item A product of 1 or more is a warning, not a proof: the last row but one has a small error.
-\item Plate with $\kappa=0.1$, $\varepsilon=10^{-4}$: the estimate is 5 times too high, because the factors have no correct digit.
+\item Plate with $\kappa=0.1$, $\varepsilon=10^{-4}$: the estimate is 2.9 times too high; the solution has no correct digit.
 \item If the rows and the columns need different scales, the estimate is much too low: 26 times in the last row.
 \end{itemize}
 \begin{table}[htbp]
@@ -2317,17 +2324,17 @@ In all cases of Table~\ref{tab:conditionestimate} the error is below $\varepsilo
 \toprule
 case & $N$ & $\kappa$ & $\varepsilon$ & $s/\sigma_{\min}$ & estimate & $\varepsilon\,\times$ est. & error & residual\\
 \midrule
-% MEASURE (all rows): dense SVD of D A D, dense LU, Solver::condition_estimate, sampled_residual on 200 rows (no program of the repository)
-ellipsoid \eqref{eq:second} & 1000 & 5 & $10^{-4}$ & 3.0 & 2.4 & $2.3\cdot10^{-4}$ & $4.6\cdot10^{-5}$ & $5.4\cdot10^{-5}$\\
-first kind \eqref{eq:first} & 1000 & 5 & $10^{-4}$ & 45 & 30 & $3.0\cdot10^{-3}$ & $3.3\cdot10^{-4}$ & $2.9\cdot10^{-4}$\\
-singular & 1000 & 5 & $10^{-4}$ & $3\cdot10^{13}$ & $1.5\cdot10^7$ & $1.5\cdot10^3$ & 1.0 & 1.2\\
-RWG CFIE, sphere & 480 & 2.776 & $10^{-4}$ & 3.1 & 2.6 & $2.6\cdot10^{-4}$ & $1.5\cdot10^{-5}$ & $2.4\cdot10^{-5}$\\
-RWG EFIE, resonance & 480 & 2.776 & $10^{-4}$ & $4.8\cdot10^3$ & $4.8\cdot10^3$ & 0.48 & $5.0\cdot10^{-4}$ & $7.5\cdot10^{-5}$\\
-RWG EFIE, open plate & 736 & 6 & $10^{-4}$ & 79 & 65 & $6.5\cdot10^{-3}$ & $4.0\cdot10^{-4}$ & $1.1\cdot10^{-4}$\\
- & & 0.1 & $10^{-4}$ & $2.9\cdot10^5$ & $1.4\cdot10^6$ & 140 & 2.0 & $1.0\cdot10^{-3}$\\
- & & 0.1 & $10^{-6}$ & $2.9\cdot10^5$ & $2.4\cdot10^5$ & 0.24 & $9.5\cdot10^{-3}$ & $3.1\cdot10^{-6}$\\
-second kind, $\Delta A\Delta^{-1}$ & 500 & 5 & $10^{-6}$ & $3.9\cdot10^7$ & $5.9\cdot10^6$ & 5.9 & $8.5\cdot10^{-5}$ & $6.5\cdot10^{-3}$\\
- & 1000 & 5 & $10^{-6}$ & $9.7\cdot10^4$ & $3.7\cdot10^3$ & $3.7\cdot10^{-3}$ & $8.2\cdot10^{-6}$ & $9.6\cdot10^{-7}$\\
+% MEASURE (RWG rows): dense SVD of D A D, dense LU, Solver::condition_estimate, sampled_residual on 200 rows (no program of the repository)
+ellipsoid \eqref{eq:second} & 1000 & 5 & $10^{-4}$ & 3.0 & 2.4 & $2.3\cdot10^{-4}$ & $4.4\cdot10^{-5}$ & $5.3\cdot10^{-5}$\\
+first kind \eqref{eq:first} & 1000 & 5 & $10^{-4}$ & 45 & 30 & $3.0\cdot10^{-3}$ & $3.2\cdot10^{-4}$ & $2.9\cdot10^{-4}$\\
+singular & 1000 & 5 & $10^{-4}$ & $3\cdot10^{13}$ & $2.4\cdot10^7$ & $2.4\cdot10^3$ & 1.0 & 2.1\\
+RWG CFIE, sphere & 480 & 2.776 & $10^{-4}$ & 3.1 & 2.6 & $2.6\cdot10^{-4}$ & $1.7\cdot10^{-5}$ & $2.7\cdot10^{-5}$\\
+RWG EFIE, resonance & 480 & 2.776 & $10^{-4}$ & $4.8\cdot10^3$ & $4.8\cdot10^3$ & 0.48 & $5.0\cdot10^{-4}$ & $7.6\cdot10^{-5}$\\
+RWG EFIE, open plate & 736 & 6 & $10^{-4}$ & 79 & 65 & $6.5\cdot10^{-3}$ & $3.5\cdot10^{-4}$ & $1.1\cdot10^{-4}$\\
+ & & 0.1 & $10^{-4}$ & $2.9\cdot10^5$ & $8.3\cdot10^5$ & 83 & 1.3 & $4.9\cdot10^{-4}$\\
+ & & 0.1 & $10^{-6}$ & $2.9\cdot10^5$ & $2.4\cdot10^5$ & 0.24 & $6.7\cdot10^{-3}$ & $2.0\cdot10^{-6}$\\
+second kind, $\Delta A\Delta^{-1}$ & 500 & 5 & $10^{-6}$ & $3.9\cdot10^7$ & $5.9\cdot10^6$ & 5.9 & $7.8\cdot10^{-5}$ & $4.4\cdot10^{-3}$\\
+ & 1000 & 5 & $10^{-6}$ & $9.7\cdot10^4$ & $3.7\cdot10^3$ & $3.7\cdot10^{-3}$ & $5.0\cdot10^{-6}$ & $1.6\cdot10^{-6}$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2353,8 +2360,7 @@ ellipsoid \eqref{eq:second} & 25 & 1.9 & 1.1 & 1.01 & 1.16 & 73\\
 Limits of the suites for the error of the solution, $\varepsilon=10^{-4}$:
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item Graded mesh, 6 levels of refinement: $30\,\varepsilon$, for all DoFs and also for the 256 smallest cells relative to their own solution. Without $D$ the smallest cells have more than $300\,\varepsilon$ (\code{small_elements_of_a_graded_mesh}).
-% MEASURE (solution errors): graded(9), graded(10) of tests/solver_ref.hpp against dense LU, eps 1e-6, also in the norm eq:normD (no program prints it)
-\item The same mesh with 9 and 10 levels, $\varepsilon=10^{-6}$, $n_\text{leaf}=20$ (not in the suites): $\norm{A_D-A_{\mathcal H^2}}_2=0.70$ and $1.07\,\varepsilon\norm{A_D}_2$; the solution has an error of 48 and 68\,$\varepsilon$.
+\item The same mesh with 9 and 10 levels, $\varepsilon=10^{-6}$, $n_\text{leaf}=20$ (not in the suites): $\norm{A_D-A_{\mathcal H^2}}_2=0.8$ and $1.7\,\varepsilon\norm{A_D}_2$, with \code{sample} 4 $0.1\,\varepsilon\norm{A_D}_2$. The error of the solution is 48 and 69\,$\varepsilon$, in the norm \eqref{eq:normD} 2.7 and 3.2\,$\varepsilon$.
 \item One diagonal entry is 0, $10^{-14}$ or $10^{-6}$: $3\,\varepsilon$ (\code{tiny_diagonal_entry}).
 \item The diagonal blocks of half of the leaves have the size 0, $10^{-14}$ or $10^{-8}$, other near blocks the size 1, $\eta=0.3$: $10\,\varepsilon$ (\code{tiny_diagonal_blocks}). With $\eta=0.5$ the entries of size 1 of some rows are in the far field, $D$ does not see them, and the error is up to $1900\,\varepsilon$.
 % MEASURE: norm of D (Solver::apply(identity) - A) D against that of D A D for 12 plates with 13 to 17 squares on a side, x -> x^2 or x^3 on 1 or 2 sides, 10 settings of eps, eta, nleaf (PEAKMOM; no program of the repository)
@@ -2372,15 +2378,14 @@ The error follows $\varepsilon$ down to $10^{-12}$ (Table~\ref{tab:smalleps}). \
 \toprule
 kind & $\varepsilon$ & $10^{-7}$ & $10^{-8}$ & $5\cdot10^{-9}$ & $10^{-9}$ & $10^{-10}$ & $10^{-12}$\\
 \midrule
-% MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 2000 k 5 eps 1e-7 dense 1; the other eps; case first   (keys error, kmax, n_root; largest rank of the rows: H2::ru, no program prints it)
-second \eqref{eq:second} & error & $3.8\cdot10^{-8}$ & $3.5\cdot10^{-9}$ & $6.0\cdot10^{-10}$ & $1.1\cdot10^{-10}$ & $1.4\cdot10^{-11}$ & $7.8\cdot10^{-14}$\\
- & largest $k^U_X$ & 43 & 53 & 64 & 73 & 83 & 102\\
- & $k_{\max}$ & 48 & 58 & 72 & 80 & 104 & 207\\
- & $n_0$ & 162 & 206 & 269 & 297 & 373 & 710\\
+second \eqref{eq:second} & error & $3.9\cdot10^{-8}$ & $3.5\cdot10^{-9}$ & $7.8\cdot10^{-10}$ & $1.1\cdot10^{-10}$ & $1.5\cdot10^{-11}$ & $9.6\cdot10^{-14}$\\
+ & largest $k^U_X$ & 43 & 53 & 65 & 71 & 82 & 102\\
+ & $k_{\max}$ & 47 & 58 & 73 & 80 & 104 & 206\\
+ & $n_0$ & 160 & 203 & 268 & 298 & 369 & 710\\
 \midrule
-first \eqref{eq:first} & error & $5.3\cdot10^{-7}$ & $4.6\cdot10^{-8}$ & $6.8\cdot10^{-9}$ & $1.6\cdot10^{-9}$ & $1.4\cdot10^{-10}$ & $1.1\cdot10^{-12}$\\
- & $k_{\max}$ & 48 & 59 & 71 & 77 & 111 & 200\\
- & $n_0$ & 142 & 190 & 246 & 283 & 396 & 670\\
+first \eqref{eq:first} & error & $5.2\cdot10^{-7}$ & $4.7\cdot10^{-8}$ & $6.5\cdot10^{-9}$ & $1.5\cdot10^{-9}$ & $1.7\cdot10^{-10}$ & $1.2\cdot10^{-12}$\\
+ & $k_{\max}$ & 48 & 59 & 71 & 78 & 109 & 197\\
+ & $n_0$ & 142 & 191 & 248 & 281 & 393 & 670\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2411,7 +2416,7 @@ The Mie series is the exact solution for a sphere, so it checks the entries, the
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
 % MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 20 k 10   (keys mie, residual); right panel of fig:mie: case rwg n 5 k 3, n 7, 10, 14, 20 (key mie); left panel: Kernel::far_field, no program prints it
-\item $N=12\,000$, $\kappa=10$: far-field error 0.61\,\% for the angles of the figure, 0.56\,\% for 13 angles on each plane (\code{ph2_run case rwg n 20 k 10}, key \code{mie}); residual $6.8\cdot10^{-5}$.
+\item $N=12\,000$, $\kappa=10$: far-field error 0.61\,\% for the angles of the figure, 0.56\,\% for 13 angles on each plane (\code{ph2_run case rwg n 20 k 10}, key \code{mie}); residual $6.2\cdot10^{-5}$.
 \item The residual is the backward error times $\norm y_2/\norm{Db}_2$, $y=D^{-1}x$ \eqref{eq:equilibrate}. For the EFIE part $d_m\sim(\kappa/l)^{1/2}$ and $b_m\sim l^2$, so
 \begin{equation}
 \frac{\norm y_2}{\norm{Db}_2}\sim\frac{(l/\kappa)^{1/2}}{l^2(\kappa/l)^{1/2}}=\frac1{\kappa l}.
@@ -2427,15 +2432,15 @@ Table~\ref{tab:densemesh} agrees: the ratio is proportional to $1/\kappa$, and t
 $\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm y_2/\norm{Db}_2$ & backward error$/\varepsilon$, upper limit\\
 \midrule
 % MEASURE: residual: mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 5 k 3 alpha 0.5; n 10, 20 and the other k, alpha; |y| / |D b| from Context::d (no program prints it)
-0.5 & 750 & 3 & 0.38 & 1.16 & 0.32\\
-0.5 & 3\,000 & 3 & 1.09 & 2.25 & 0.49\\
-0.5 & 12\,000 & 3 & 2.66 & 4.47 & 0.60\\
-0.5 & 3\,000 & 1 & 3.77 & 7.93 & 0.48\\
+0.5 & 750 & 3 & 0.42 & 1.16 & 0.36\\
+0.5 & 3\,000 & 3 & 1.07 & 2.25 & 0.48\\
+0.5 & 12\,000 & 3 & 2.41 & 4.47 & 0.54\\
+0.5 & 3\,000 & 1 & 3.72 & 7.93 & 0.47\\
 0.5 & 3\,000 & 10 & 0.29 & 0.70 & 0.42\\
 0 & 750 & 3 & 0.22 & 0.71 & 0.31\\
-0 & 3\,000 & 3 & 0.53 & 0.70 & 0.76\\
-1 & 750 & 3 & 0.68 & 1.49 & 0.46\\
-1 & 3\,000 & 3 & 2.29 & 3.11 & 0.74\\
+0 & 3\,000 & 3 & 0.49 & 0.70 & 0.70\\
+1 & 750 & 3 & 0.67 & 1.49 & 0.45\\
+1 & 3\,000 & 3 & 1.85 & 3.11 & 0.60\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2450,15 +2455,14 @@ This section checks the bound \eqref{eq:backward} directly (Table~\ref{tab:backw
 \toprule
 kind & $\eta$ & $\varepsilon$ & $\norm{A-A_{\mathcal H^2}}_2/\norm A_2$ & $\norm E_2/\tau$ & bound \eqref{eq:backward} & $s/\norm A_2$\\
 \midrule
-% MEASURE: Solver::apply and Solver::solve on the identity against the dense matrix (no program of the repository)
-second & 1 & $10^{-3}$ & $1.4\cdot10^{-4}$ & 1.56 & 38.7 & 0.304\\
-second & 1 & $10^{-5}$ & $1.2\cdot10^{-6}$ & 1.40 & 38.7 & 0.304\\
-second & 2 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.22 & 26.5 & 0.304\\
-second & 2 & $10^{-5}$ & $1.6\cdot10^{-6}$ & 1.08 & 26.5 & 0.304\\
-first & 1 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.60 & 38.7 & 0.245\\
-first & 1 & $10^{-5}$ & $2.4\cdot10^{-6}$ & 1.42 & 38.7 & 0.245\\
+second & 1 & $10^{-3}$ & $1.4\cdot10^{-4}$ & 1.58 & 38.7 & 0.304\\
+second & 1 & $10^{-5}$ & $1.2\cdot10^{-6}$ & 1.49 & 38.7 & 0.304\\
+second & 2 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.17 & 26.5 & 0.304\\
+second & 2 & $10^{-5}$ & $1.6\cdot10^{-6}$ & 1.18 & 26.5 & 0.304\\
+first & 1 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.61 & 38.7 & 0.245\\
+first & 1 & $10^{-5}$ & $2.4\cdot10^{-6}$ & 1.41 & 38.7 & 0.245\\
 first & 2 & $10^{-3}$ & $3.6\cdot10^{-4}$ & 1.20 & 26.5 & 0.245\\
-first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.28 & 26.5 & 0.245\\
+first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.16 & 26.5 & 0.245\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2467,7 +2471,7 @@ first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.28 & 26.5 & 0.245\\
 \label{sec:eta}
 This section gives the reasons for the default values $\eta=2$ and $n_\text{leaf}=50$.
 \paragraph{Admissibility.}
-A larger $\eta$ gives fewer near blocks and fewer colours, but larger ranks (Table~\ref{tab:eta}). $\eta=3$ needs 12\,\% fewer flops than $\eta=2$, but its root is 3.7 times as large.
+A larger $\eta$ gives fewer near blocks and fewer colours, but larger ranks (Table~\ref{tab:eta}). $\eta=3$ needs 12\,\% fewer flops than $\eta=2$, but its root is 3.8 times as large.
 \begin{table}[htbp]
 \centering
 \caption{Sweep of $\eta$. Ellipsoid \eqref{eq:second}, $N=6000$, $\kappa=10$, $\varepsilon=10^{-4}$, $n_\text{leaf}=50$, $P=1$. Flops: Table~\ref{tab:flops} with the trace of the run, and the root.}\label{tab:eta}
@@ -2475,11 +2479,11 @@ A larger $\eta$ gives fewer near blocks and fewer colours, but larger ranks (Tab
 \toprule
 $\eta$ & flops ($10^9$) & factors (MB) & $n_0$ & $k_{\max}$ & colours, all levels\\
 \midrule
-% MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 6000 k 10 eta 1; eta 1.5, 2, 3   (flops, colours: from the trace and the lists, no program prints them)
-1 & 24.6 & 146 & 109 & 28 & 148\\
-1.5 & 17.0 & 104 & 99 & 28 & 106\\
-2 & 14.5 & 87 & 92 & 33 & 79\\
-3 & 12.7 & 76 & 343 & 48 & 62\\
+% MEASURE (columns flops and colours): from the trace and the lists of the runs, eta 1, 1.5, 2, 3 (no program prints them)
+1 & 24.6 & 146 & 107 & 27 & 148\\
+1.5 & 17.0 & 104 & 97 & 27 & 106\\
+2 & 14.5 & 87 & 92 & 34 & 79\\
+3 & 12.7 & 76 & 347 & 48 & 62\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2514,11 +2518,10 @@ This section counts what the processes send and store (Table~\ref{tab:distribute
 \cmidrule(lr){2-4}
 $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \midrule
-% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n P build/release/ph2_run case ellipsoid n 4000 k 5, P = 1, 2, 3, 4
-1 & 0 & 0 & 0 & 0 & 43.6 & 54.2\\
-2 & 4.7 & 13.4 & 0.15 & 285 & 43.6 & 28.7\\
-3 & 12.6 & 32.9 & 0.45 & 733 & 43.6 & 25.1\\
-4 & 12.7 & 35.4 & 0.40 & 1094 & 43.6 & 16.0\\
+1 & 0 & 0 & 0 & 0 & 43.6 & 55.7\\
+2 & 4.8 & 13.5 & 0.15 & 285 & 43.6 & 29.1\\
+3 & 12.8 & 33.0 & 0.45 & 733 & 43.6 & 25.7\\
+4 & 12.9 & 35.4 & 0.40 & 1094 & 43.6 & 16.2\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2711,7 +2714,7 @@ item & limit & what you can do; \emph{not in the code}\\
 \endhead
 \bottomrule
 \endfoot
-\multicolumn{3}{@{}l}{\emph{Mesh and wave number}}\\
+\multicolumn{3}{@{}l}{\emph{Mesh and wave number}}\\*
 high frequency & the ranks grow with the box size in wavelengths, \eqref{eq:highfreq} & \emph{butterfly blocks \cite{guo2017}}\\
 EFIE, CFIE on a fine mesh & the error of the EFIE is about $\varepsilon/(2(\kappa l)^2)$, \eqref{eq:efie-error} ($l$: edge length); that of the CFIE grows more slowly (Section~\ref{sec:accuracy}); \code{condition_estimate} shows it & CFIE on closed bodies; smaller \code{eps}\\
 the same, plane wave & the residual grows as $1/\kappa l$, \eqref{eq:dense-mesh} & smaller \code{eps}\\
@@ -2723,9 +2726,9 @@ edge with 3 triangles (junction of sheets) & exception of \code{RwgKernel} (Tabl
 gap in a closed body above $10^{-6}$ of the shortest edge, $\alpha=1$ & no message, wrong current (Section~\ref{sec:rwg}) & 1 number for each point; $N=\frac32$ of the number of triangles for a closed body\\
 closed cavity in a body, $\alpha<1$ & its surface has a negative volume: \code{plane_wave} throws & leave out this surface: for a source outside its current is 0\\
 triangles that overlap or cross & no message, wrong entries & correct mesh\\
-vertex inside an edge of another triangle & errors of the entries up to $4\cdot10^{-4}$, or an exception with the 2 triangles (Section~\ref{sec:peakmom}) & equal cells on both sides of the line; \emph{integration over conforming parts}\\
-\midrule
-\multicolumn{3}{@{}l}{\emph{Accuracy}}\\
+corner or edge of a body inside the face of a triangle & no message; error of the $3\times3$ block of this pair up to $5\cdot10^{-3}$. Inside an edge it is legal (Section~\ref{sec:peakmom}) & a vertex of the mesh at this point; \emph{cut into 3 parts}\\
+\addlinespace
+\multicolumn{3}{@{}l}{\emph{Accuracy}}\\*
 tolerance & $\varepsilon<10^{-8}$: no truncation, larger ranks (Section~\ref{sec:recompress}) & \emph{QR or SVD in place of Grams}\\
 sample & a small body that shares a far box with other points can hide from the test \eqref{eq:idtest} (Section~\ref{sec:idtest}) & larger \code{sample}; residual of all rows\\
 noise of the entries & above $\varepsilon/20$ the ranks of the ID and the build time grow, \eqref{eq:noise} & more accurate entries; larger \code{eps}\\
@@ -2733,8 +2736,8 @@ pivots & rounding amplified up to $2.5\cdot10^4$ times after the remedy, \eqref{
 scaling & $D$ is symmetric. If the rows and the columns need different factors, for example $\Delta A_0\Delta^{-1}$ with $\Delta_{ii}$ between $10^{-3}$ and $10^3$, the error is up to 130\,$\varepsilon$, and \code{condition_estimate} can be 26 times too low & scale the matrix before the solver\\
 scaling, near field & $D$ sees near blocks only. If the largest entry of a row is in the far field, the error of $A_{\mathcal H^2}$ can be $1900\,\varepsilon$ & smaller \code{eta}; \code{equilibrate} false\\
 leaf size & a cut at a gap can make a leaf larger than \code{nleaf} (Section~\ref{sec:split}) & \code{gap} 0\\
-\midrule
-\multicolumn{3}{@{}l}{\emph{Parallel runs}}\\
+\addlinespace
+\multicolumn{3}{@{}l}{\emph{Parallel runs}}\\*
 evidence & measured on at most 4 cores of 1 node; all values for more cores are from the replay model, compared with runs for $P\,t\le4$ only (Section~\ref{sec:scalingruns}) & \code{make bench} on your machine\\
 colours & 8 to 32 rounds for each level on the ellipsoid 1, 0.6, 0.35 of Table~\ref{tab:gap} & \emph{asynchronous tasks \cite{deshmukh2023}}\\
 coarse levels & fewer boxes than $P\,n_\text{col}$; they limit the LU (Table~\ref{tab:replaypairs}, Figure~\ref{fig:replay}) & threads; larger leaves; \emph{asynchronous tasks}\\
