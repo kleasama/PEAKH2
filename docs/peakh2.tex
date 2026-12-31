@@ -234,7 +234,7 @@ name & default & meaning & see\\
 \code{guard} & $2\cdot10^{-5}$ & smallest pivot ratio of $A_{RR}$; at least $10^{-8}$ & \eqref{eq:guard}\\
 \code{screen} & 200 & $\theta$: skip small Schur updates; 0: keep all & \eqref{eq:screen}\\
 \code{root_tile} & 96 & width of a root column tile & Section~\ref{sec:root}\\
-\code{trace} & false & record the Schur updates for the replay model & Section~\ref{sec:replay}\\
+\code{trace} & false & record the tiles of the ID and the Schur updates for the replay model & Section~\ref{sec:replay}\\
 \end{longtable}
 
 \section{Conventions}
@@ -1886,7 +1886,7 @@ The parent blocks do not fit into the holes that the smaller child blocks leave,
 \label{sec:replay}
 The replay model shows how the solver behaves with more processes than the machine has. \code{ph2_replay} gives model times of build, LU and solve for the pairs $P\times t$ of processes and threads (a refined form of \eqref{eq:time}):
 \begin{enumerate}\setlength{\itemsep}{0pt}
-\item \code{record}: it builds, factors and solves a \code{case} of \code{ph2_run} once with $P=1$, $t=1$ and \code{trace}. The trace holds each Schur update $\{B,X,Y\}$ that passes the screen.
+\item \code{record}: it builds, factors and solves a \code{case} of \code{ph2_run} once with $P=1$, $t=1$ and \code{trace}. The trace holds the tiles of each ID (Algorithm~\ref{alg:id}) and each Schur update $\{B,X,Y\}$ that passes the screen.
 \item \code{fit}: the rate of a phase is its work (Table~\ref{tab:replaycost}) divided by its measured time.
 \item \code{Replay}: with the owner map of $P$ processes the program gives the tasks of the solver and the items of Tables~\ref{tab:messages} and \ref{tab:buildmessages} to the clocks of the processes. All items for a process are 1 message; equal items travel once.
 \end{enumerate}
@@ -1899,7 +1899,7 @@ Table~\ref{tab:replaycost} lists the costs. The latency of a message is $t_\text
 phase & work of a task & rate\\
 \midrule
 tree, lists, owner map & all & measured time on each process, not divided by $P$\\
-sample, ID & entries; $c\,m\,k$ & measured time of the phase; $m=f\min(\code{sample}\,\max(2c,c+64)+|L_X|+\code{check},\,|\mathcal F_X|)$ columns, without $|L_X|$ if \code{check} is 0; $f$ from the entries of the run\\
+sample, ID & entries; $c\,m\,k$ & measured time of the phase; $m$: number of columns of the ID in the run\\
 couplings, near & entries & measured time of both\\
 recompression & $8\,k^U_Xk^V_Y(k^U_X+k^V_Y)$; $100\,k^3$ & measured time; first term: each coupling block, second term: each basis\\
 K0, K2, K3 & Table~\ref{tab:flops} & 1 rate from the time of the 3 steps\\
@@ -1921,7 +1921,7 @@ Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$
 
 \paragraph{Check of the model.}
 % MEASURE: ph2_replay n 32000 k 10 pmax 8 and ph2_run with P = 2 to 8 (keys MB_msg_*, msgs_*); case rwg n 5 k 3; k 1 with P 2
-Against the counters of \code{ph2_run} with $P=2$, 4, 8 the numbers of messages and the bytes of build and solve are equal. For other $P$ the build differs by up to 5\,\% in messages and 12\,\% in bytes, because the model has a mean sample size. The bytes of the LU are too large: the Gram of a fill block with a norm of at most $\tau/20$ travels as an empty block, but the trace does not have this norm. The excess is 0 for the RWG sphere, 5 to 21\,\% for the ellipsoid with $\kappa=10$, up to 44\,\% with $\kappa=1$ and $P=2$. The test \code{ph2_replay.model} permits 20\,\% for $\kappa=5$, and 10\,\% between model and measured time for $P=t=1$. Section~\ref{sec:scalingruns} compares the times for 4 cores.
+The bytes of build and solve are equal to the counters of \code{ph2_run} for each $P$ from 2 to 8. The numbers of messages are equal for $P=2$, 4, 8; for other $P$ the model has up to 1\,\% less in the build, because it sends the tiles of all rounds of an ID at the same time. The bytes of the LU are too large: the Gram of a fill block with a norm of at most $\tau/20$ travels as an empty block, but the trace does not have this norm. The excess is 0 for the RWG sphere, 5 to 21\,\% for the ellipsoid with $\kappa=10$, up to 44\,\% with $\kappa=1$ and $P=2$. The test \code{ph2_replay.model} permits 20\,\% for $\kappa=5$, and 10\,\% between model and measured time for $P=t=1$. Section~\ref{sec:scalingruns} compares the times for 4 cores.
 
 %======================================================================================
 \chapter{Data structures}
@@ -1965,7 +1965,7 @@ received blocks & Table~\ref{tab:messages} & receiver & 1 step\\
 right-hand side & local rows $\times$ $n_\text{rhs}$ & $\home$ of the leaves & solve\\
 root vector & $n_0\times n_\text{rhs}$ & all & solve\\
 \end{longtable}
-With \code{keep_h2} the LU copies the near blocks and the bases and keeps the coupling blocks. With \code{trace} each process keeps 3 integers for each Schur update that it makes.
+With \code{keep_h2} the LU copies the near blocks and the bases and keeps the coupling blocks. With \code{trace} each process keeps the first columns of the tiles of its IDs and 3 integers for each Schur update that it makes.
 
 \section{Blocks and keys}
 \label{sec:keys}

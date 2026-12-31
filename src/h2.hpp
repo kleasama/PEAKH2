@@ -2,6 +2,7 @@
 #pragma once
 #include <mpi.h>
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -18,6 +19,7 @@ struct H2 {
   std::vector<std::vector<int>> su, sv;   // at home: row and column skeletons (tree positions)
   std::vector<int> ru, rv;                // ranks, on all processes
   BlockMap near, coup;                    // at the block owner
+  std::array<std::vector<std::vector<int>>, 2> tiles;  // [side], at home: IdSide::tile_begin (Options::trace)
   std::vector<Mat>& basis(Side s) { return s == kRow ? u : v; }
   const std::vector<Mat>& basis(Side s) const { return s == kRow ? u : v; }
   const std::vector<int>& rank(Side s) const { return s == kRow ? ru : rv; }

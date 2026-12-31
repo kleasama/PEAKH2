@@ -53,7 +53,7 @@ model)  # ph2_replay against the counters of ph2_run, and against the times of i
   for p in 2 3 5; do
     row=$("$replay" n 2000 k 5 pmax $p | grep "\"model\":1,\"P\":$p,") run=$($mpirun $p "$program" n 2000 k 5)
     # LU: the model does not know which Grams are below the limit and travel as empty blocks.
-    for a in "msgs_build 1 1" "msgs_factor 1 1" "msgs_solve 1 1" "MB_msg_build 0.99 1.01" \
+    for a in "msgs_build 1 1" "msgs_factor 1 1" "msgs_solve 1 1" "MB_msg_build 1 1" \
       "MB_msg_factor 1 1.2" "MB_msg_solve 0.99 1.01"; do
       agree $a "$row" "$run" || fault "P = $p, ${a%% *}: model $m, run $r"
     done

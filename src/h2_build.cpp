@@ -294,6 +294,7 @@ bool find_basis(const Context& c, H2& h, const IdSide& w, const BlockMap& tiles)
   skel.clear();
   for (int p : id.piv) skel.push_back(w.cand[p]);
   h.basis(w.side)[w.x] = std::move(id.p);
+  if (c.opt.trace) h.tiles[w.side][w.x] = w.tile_begin;
   return good;
 }
 
@@ -335,6 +336,7 @@ Points tree_points(const Context& c) {
 void nested_bases(Context& c, H2& h) {
   for (auto* v : {&h.u, &h.v}) v->resize(c.tree.nodes());
   for (auto* v : {&h.su, &h.sv}) v->resize(c.tree.nodes());
+  for (auto& v : h.tiles) v.resize(c.tree.nodes());
   const Points p = tree_points(c);  // about 31 N bytes: during the ID only
   for (int l = c.tree.depth; l >= c.lists.top; l--) id_level(c, h, l, p);
   h.share_ranks(c.comm);

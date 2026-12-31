@@ -46,7 +46,6 @@ struct Record {
   std::vector<std::vector<std::vector<int>>> rounds;     // boxes of each level and colour
   std::vector<int> colour;                               // of each box
   std::vector<std::vector<std::array<int, 3>>> updates;  // {B, X, Y} of each pivot box B
-  double columns = 1;                                    // columns of the ID / columns of round 1; fit() sets it
   const Context& context() const { return solver->context(); }
 };
 
@@ -124,7 +123,6 @@ class Replay {
   }
   using Words = std::function<double(int box, Side side)>;
   void near_blocks(bool diagonal);
-  double first_columns(int x, double n) const;
   void id_level(int l);
   void couplings();
   void from_children(int l, const Words& words);
@@ -179,16 +177,6 @@ void Replay::near_blocks(bool diagonal) {
   clock_.run();
 }
 
-// Columns of the first round of the ID of the box x with n candidates: the sample, 1 test column in each far box and
-// the random ones.  (eq:samplesize, tab:testcolumns)
-double Replay::first_columns(int x, double n) const {
-  const Options& o = r_.context().opt;
-  double m = o.sample * std::max(2 * n, n + 64);
-  if (o.check > 0)
-    for (int a = x; a >= 1; a >>= 1) m += double(ls_.far[a].size());
-  return std::min(m + o.check, double(far_size(t_, ls_, x)));
-}
-
 // Skeletons of the children to the group, samples in tiles of 64 columns to the home, ID at home.  (alg:id)
 void Replay::id_level(int l) {
   if (l < t_.depth)
@@ -203,14 +191,13 @@ void Replay::id_level(int l) {
   const auto candidates = [&](int x, Side s) {
     return double(l == t_.depth ? t_.size(x) : r_.id[s][2 * x] + r_.id[s][2 * x + 1]);
   };
-  const auto columns = [&](int x, double n) { return r_.columns * first_columns(x, n); };
   for_boxes(l, [&](int x) {
     const auto [a, b] = o_.group(x);
     for (Side s : {kRow, kCol}) {
-      const double n = candidates(x, s), m = columns(x, n);
-      for (int i = 0; i * 64 < m; i++) {
+      const std::vector<int>& tile = r_.solver->h2().tiles[s][x];
+      for (int i = 0; i + 1 < int(tile.size()); i++) {
         const int p = a + i % (b - a + 1);
-        const double entries = n * std::min(64.0, m - i * 64);
+        const double entries = candidates(x, s) * (tile[i + 1] - tile[i]);
         clock_.work(p, kSample, entries);
         clock_.send(key(s == kRow ? Kind::WorkU : Kind::WorkV, x, i), p, o_.home(x), entries);
       }
@@ -220,8 +207,8 @@ void Replay::id_level(int l) {
   clock_.deliver();
   for_boxes(l, [&](int x) {
     for (Side s : {kRow, kCol}) {
-      const double n = candidates(x, s);
-      clock_.work(o_.home(x), kId, n * columns(x, n) * r_.id[s][x]);
+      const double columns = r_.solver->h2().tiles[s][x].back();
+      clock_.work(o_.home(x), kId, candidates(x, s) * columns * r_.id[s][x]);
     }
   });
   clock_.run();
@@ -493,12 +480,10 @@ Stages replay(const Record& r, int procs, const Machine& m) {
 }
 
 // Rate of each phase: its work in the record / its measured time.
-PerPhase fit(Record& r) {
+PerPhase fit(const Record& r) {
   Machine unit;
   unit.rate.fill(1);
   const Stats& q = r.context().st;
-  const PerPhase build = replay(r, 1, unit)[0].work;
-  if (build[kSample] > 0) r.columns = (double(q.entries) - build[kBlock]) / build[kSample];
   PerPhase time{}, rate{};
   time[kSample] = q.t_sample, time[kId] = q.t_id, time[kBlock] = q.t_coup + q.t_near, time[kRecomp] = q.t_recomp;
   time[kProduct] = q.t_gram + q.t_panel + q.t_update, time[kPivot] = q.t_pivot, time[kLevel] = q.t_level;
@@ -537,8 +522,8 @@ void print_times(const Record& r, bool model, int procs, int threads, double bui
 void print_run(const Record& r, const PerPhase& rate) {
   const Stats& q = r.context().st;
   print_times(r, false, 1, 1, r.t_build, q.t_factor, r.t_solve);
-  std::printf("\"n_root\":%d,\"MB_factor\":%.1f,\"columns\":%.2f,\"gflops\":%.2f,\"c1\":%.0f}\n", q.root_size,
-              q.b_factor / 1e6, r.columns, rate[kProduct] / 1e9, rate[kProduct] / rate[kPivot]);
+  std::printf("\"n_root\":%d,\"MB_factor\":%.1f,\"gflops\":%.2f,\"c1\":%.0f}\n", q.root_size,
+              q.b_factor / 1e6, rate[kProduct] / 1e9, rate[kProduct] / rate[kPivot]);
 }
 
 // one: the model for P = 1, t = 1.
@@ -560,7 +545,6 @@ void help() {
       "1 JSON line for the run (model 0), then 1 line for each pair P x t (model 1), first the least P t.\n"
       "keys: as ph2_run (nrhs 1), and\n"
       "  speedup_*      time of the model for P = 1, t = 1 / time of the model\n"
-      "  columns        columns of the ID / columns of its first round; the entries that the scaling reads count too\n"
       "  gflops         rate of the products in the LU (1e9/s)\n"
       "  c1             time of step K1 at this rate, in flops / n^3\n");
 }

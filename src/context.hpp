@@ -26,7 +26,7 @@ struct Options {
   double screen = 200;     // skip a Schur update with |G| |H| <= eps * s / screen (0: never skip)
   int root_tile = 96;      // column tile of the distributed root LU
   bool keep_h2 = false;    // keep near and coupling blocks for products after the LU
-  bool trace = false;      // record the Schur updates for the replay model
+  bool trace = false;      // record the tiles of the ID and the Schur updates for the replay model
 };
 
 // Totals since the last Solver::build().
