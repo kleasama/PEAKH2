@@ -96,7 +96,7 @@
 \label{sec:purpose}
 PEAKH2 solves $Ax=b$ for the dense matrix $A\in\mathbb C^{N\times N}$ of a surface integral equation: electric (EFIE), magnetic (MFIE) or combined (CFIE) field integral equation with RWG (Rao-Wilton-Glisson) functions, or your own kernel.
 $A$ is complex and not symmetric. Each entry of $A$ is computable from the geometry alone.
-The solver has 3 phases: build, factor, solve (Figure~\ref{fig:pipeline}). A factorisation serves many right-hand sides.
+The solver has 3 phases: build, factor, solve (Figure~\ref{fig:pipeline}). A factorisation serves many right-hand sides. Table~\ref{tab:properties} lists the properties of the solver.
 
 \paragraph{Idea.}
 A tree divides the unknowns into boxes. The block of 2 far boxes has a low rank: a few unknowns of a box, its \emph{skeleton}, are sufficient for its coupling to all far boxes. The other unknowns couple to the neighbours only, so the LU eliminates them box by box. The skeletons of 2 boxes are the unknowns of the parent box, and the same step runs again. At the top a small dense matrix stays (Figure~\ref{fig:idea}). The interpolative decomposition (ID) finds the skeletons; the $\mathcal H^2$-matrix is the matrix with all far blocks in this form. The LU has the name RS-S: recursive skeletonisation with strong admissibility.
@@ -139,20 +139,19 @@ A tree divides the unknowns into boxes. The block of 2 far boxes has a low rank:
 \label{fig:pipeline}
 \end{figure}
 
-Table~\ref{tab:properties} lists what the solver guarantees and where the text derives it.
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
-\caption{Properties and the place of their derivation.}\label{tab:properties}
-\begin{tabular}{@{}L{60mm}L{44mm}L{46mm}@{}}
+\caption{Properties, their conditions and the place of the derivation.}\label{tab:properties}
+\begin{tabular}{@{}L{58mm}L{64mm}l@{}}
 \toprule
 property & condition & derivation\\
 \midrule
-backward error below $\varepsilon\norm{A_D}_2$, $A_D=DAD$ & measured on uniform meshes, Table~\ref{tab:backward} & bounds of the parts: \eqref{eq:h2error}, \eqref{eq:h2-total}, \eqref{eq:backward}\\
-error of each entry relative to the scales of its row and column & \code{equilibrate} & \eqref{eq:entryerror}\\
-equal bits for any number of processes and threads & 1 CPU type, 1 BLAS thread & Section~\ref{sec:bits}\\
+backward error of about $\varepsilon\norm{A_D}_2$, $A_D=DAD$ & measured: at most $1.8\,\varepsilon\norm{A_D}_2$ (Section~\ref{sec:unscaled}) & \eqref{eq:h2error}, \eqref{eq:h2-total}, \eqref{eq:backward}\\
+error of an entry relative to the scales of its row and column & \code{equilibrate} & \eqref{eq:entryerror}\\
+equal bits for each $P$ and $t$ & 1 CPU type, 1 BLAS thread & Section~\ref{sec:bits}\\
 1 owner and 1 writer for each block & none & Proposition~\ref{prop:writer}\\
 sum of stored blocks independent of $P$ & none & \eqref{eq:memory}\\
-$O(N)$ time and memory & bounded ranks and bounded near lists; the test of the ID reads $O(N\log N)$ entries & \eqref{eq:flops-total}, \eqref{eq:memory}\\
+$O(N)$ time and memory & bounded ranks and near lists; the test of the ID reads $O(N\log N)$ entries & \eqref{eq:flops-total}, \eqref{eq:memory}\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -164,18 +163,20 @@ $O(N)$ time and memory & bounded ranks and bounded near lists; the test of the I
 #include "kernel_rwg.hpp"
 #include "solver.hpp"
 MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
-ph2::RwgKernel a(ph2::icosphere(10, {1, 1, 1}), 3.0, 0.5);   // mesh, wave number, CFIE weight
-ph2::Options opt;
-opt.eps = 1e-4;
-ph2::Solver s(a, opt, MPI_COMM_WORLD);
-s.build();
-s.factor();
-ph2::Mat b = a.plane_wave({1, 0, 0}, {0, 0, 1});              // all rows, DoF order
-ph2::Mat x = s.gather(s.solve(s.scatter(b)));                 // all rows, DoF order
-ph2::cplx f = a.far_field(x, {1, 0, 0}, {0, 0, -1});          // x component of the back scatter
-double rcs = 4 * std::numbers::pi * std::norm(f);             // radar cross section, square metres
+{
+  ph2::RwgKernel a(ph2::icosphere(10, {1, 1, 1}), 3.0, 0.5);   // mesh, wave number, CFIE weight
+  ph2::Options opt;
+  opt.eps = 1e-4;
+  ph2::Solver s(a, opt, MPI_COMM_WORLD);
+  s.build();
+  s.factor();
+  ph2::Mat b = a.plane_wave({1, 0, 0}, {0, 0, 1});              // all rows, DoF order
+  ph2::Mat x = s.gather(s.solve(s.scatter(b)));                 // all rows, DoF order
+  ph2::cplx f = a.far_field(x, {1, 0, 0}, {0, 0, -1});          // back scatter, x component
+}  // the solver ends before MPI
+MPI_Finalize();
 \end{lstlisting}
-All functions of \code{Solver} are collective, also \code{scatter}; only \code{dofs}, \code{context}, \code{h2} and \code{rss} are local. All processes call the collective functions in the same order, from 1 thread. The options, the points and the entries must be equal on all processes (Section~\ref{sec:errors}). \code{solve} and \code{apply} are \code{const}. \code{build} sets the counters of \code{Stats} to 0, except \code{t_symbolic}, the time of the constructor. The kernel must live as long as the solver. Section~\ref{sec:scattered} derives the far field and the radar cross section.
+All functions of \code{Solver} are collective, also \code{scatter}; only \code{dofs}, \code{context}, \code{h2} and \code{rss} are local. All processes call the collective functions in the same order, from 1 thread. The options, the points and the entries must be equal on all processes (Section~\ref{sec:errors}). \code{solve} and \code{apply} are \code{const}. \code{build} sets the counters of \code{Stats} to 0, except \code{t_symbolic}, the time of the constructor. The kernel must live as long as the solver. The radar cross section is $4\pi|f|^2$ (Section~\ref{sec:scattered}).
 
 \paragraph{Vectors.}
 \code{solve} and \code{apply} take and give the type \code{Local}: the rows of 1 process in tree order, 1 column for each right-hand side. Row $i$ of \code{Local::m} is DoF \code{dofs()[i]}. A full vector, in DoF order, does not compile there. \code{scatter} and \code{gather} hold the full vector on each process: use them for small $N$. For large $N$ fill the local rows:
@@ -1210,7 +1211,7 @@ The owner of a block computes its product. The home of the row box adds the prod
 \label{ch:rss}
 A unitary change splits the unknowns of box $B$ into $k_B$ skeleton unknowns $S$ and $r_B$ redundant unknowns $R$. $S$ carries the far field. $R$ couples to the neighbours only, so the LU eliminates $R$ with an update of the neighbours only (Figure~\ref{fig:elimination}). Then the skeletons of 2 children are the unknowns of the parent (Figure~\ref{fig:level}). The neighbours of $B$ are not all neighbours of each other: the update makes fill in far blocks, and the bases must hold this fill too.
 
-The method is RS-S: recursive skeletonisation with strong admissibility \cite{minden2017}. The input is an $\mathcal H^2$-matrix with orthonormal bases; the fill extends the bases during the LU \cite{coulier2017,ma2018,boukaram2025}. PEAKH2 uses separate row and column spaces, because $A$ is not symmetric.
+The method is RS-S: recursive skeletonisation with strong admissibility \cite{minden2017}. The input is an $\mathcal H^2$-matrix with orthonormal bases; the fill extends the bases during the LU \cite{coulier2017,ma2018,boukaram2025}. PEAKH2 uses separate row and column spaces, because $A$ is not symmetric. Distributed RS-S is published for symmetric kernels on uniform grids: 2D with $1.07\cdot10^9$ unknowns \cite{liang2024}, 3D volume problems with $3.62\cdot10^9$ unknowns on 512 nodes \cite{liang2026}.
 
 \section{State and order}
 \label{sec:state}
@@ -2804,16 +2805,13 @@ root & 1D column tiles; the panel is serial; each step waits & \emph{2D block-cy
 fault on 1 process after the checks of the input & ends the MPI job for $P>1$ (Section~\ref{sec:errors}) & \\
 \end{longtable}}
 
-\paragraph{Comparison.}
-Distributed RS-S is published for 2D problems with $1.07\cdot10^9$ unknowns \cite{liang2024} and for 3D volume problems with $3.62\cdot10^9$ unknowns on 512 nodes, weak-scaling efficiency 16 to 35\,\% \cite{liang2026}. Both use symmetric kernels on uniform grids. The sources read contain no distributed RS-S for complex non-symmetric RWG matrices with an algebraic nested ID.
-
 %======================================================================================
 \begin{thebibliography}{99}
 \small\setlength{\itemsep}{1pt}
 \addcontentsline{toc}{chapter}{Bibliography}
 \bibitem{adrian2021} S.~B. Adrian, A. D\'ely, D. Consoli, A. Merlini, F.~P. Andriulli. Electromagnetic integral equations: insights in conditioning and preconditioning. \emph{IEEE Open J. Antennas Propag.} 2, 1143--1174, 2021.
 \bibitem{boerm2010} S. B\"orm. \emph{Efficient Numerical Methods for Non-local Operators}. EMS Tracts in Mathematics 14, 2010.
-\bibitem{boerm2023} S. B\"orm, J. Henningsen. Memory-efficient compression of $\mathcal{DH}^2$-matrices for high-frequency Helmholtz problems. arXiv:2310.00111, 2023.
+\bibitem{boerm2023} S. B\"orm, J. Henningsen. Memory-efficient compression of $\mathcal{DH}^2$-matrices for high-frequency problems. arXiv:2310.00111, 2023.
 \bibitem{boukaram2025} W. Boukaram, D. Keyes, S. Li, Y. Liu, G. Turkiyyah. Linear complexity $\mathcal H^2$ direct solver for fine-grained parallel architectures. arXiv:2509.11152, 2025.
 \bibitem{cai2022} D. Cai, H. Huang, E. Chow, Y. Xi. Data-driven construction of hierarchical matrices with nested bases. arXiv:2206.01885, 2022.
 \bibitem{chai2013} W. Chai, D. Jiao. A theoretical study on the rank of integral operators for broadband electromagnetic modeling from static to electrodynamic frequencies. \emph{IEEE Trans. Compon. Packag. Manuf. Technol.} 3(12), 2113--2126, 2013.
