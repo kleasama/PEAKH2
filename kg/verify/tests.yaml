@@ -197,7 +197,7 @@
   src: [tests/test_clock.cpp]
   uses: [test.harness]
 - id: test.abort
-  is: "a fault on 1 of 3 processes (kernel error, no memory) ends the job with its message"
+  is: "a fault on 1 of 3 processes ends the job with its message; in the constructor: exception on all"
   doc: [tab:tests, tab:errors]
   src: [tests/test_abort.cpp, tests/CMakeLists.txt#ph2_abort_test]
 - id: test.solver

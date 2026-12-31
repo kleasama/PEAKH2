@@ -67,6 +67,9 @@ if(NOT PEAKH2_SANITIZE)  # the address sanitizer ends the process if there is no
   ph2_abort_test(factor "std..bad_alloc")
   ph2_abort_test(apply "std..bad_alloc")
   ph2_abort_test(solve "std..bad_alloc")
+  ph2_abort_test(constructor "std..bad_alloc")
+  set_tests_properties(test_abort.constructor.p3t1 PROPERTIES
+    PASS_REGULAR_EXPRESSION "all processes: process 1: std..bad_alloc")
 endif()
 # A suite that is not in the list is not built, and nobody sees it without this check.
 file(GLOB files test_*.cpp)

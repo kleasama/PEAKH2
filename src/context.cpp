@@ -49,11 +49,12 @@ bool same_points(const std::vector<double>& x, const std::vector<double>& y) {
 }
 // Checks the input of all processes.  Gives the points of process 0.
 std::vector<double> common_points(const Kernel& a, const Options& o, MPI_Comm c) {
-  std::vector<double> own;
+  std::vector<double> own, points;
   together(c, [&] {
     check(o);
     own = a.points();
     check(own, a.size());
+    points = own;
   });
   // The flag of process 0 is true, so equal flags are all true.
   const auto agree = [&](bool same) {
@@ -64,7 +65,6 @@ std::vector<double> common_points(const Kernel& a, const Options& o, MPI_Comm c)
   auto first = mine;
   share_from(c, 0, first);
   agree(first == mine);
-  auto points = own;
   share_from(c, 0, points);
   agree(same_points(points, own));
   return points;

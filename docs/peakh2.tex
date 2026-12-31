@@ -2182,7 +2182,7 @@ fault & seen by & effect\\
 \endhead
 \bottomrule
 \endfoot
-option out of range, wrong number of points, a point that is not finite, too many boxes, an exception of \code{Kernel::points} & 1 or more processes & \code{together}: an exception on all\\
+option out of range, wrong number of points, a point that is not finite, too many boxes, an exception of \code{Kernel::points}, no memory in the constructor & 1 or more processes & \code{together}: an exception on all\\
 \code{scatter}, \code{solve}, \code{apply}, \code{gather}, \code{sampled_residual}: wrong number of rows & 1 or more processes & \code{together}: an exception on all\\
 a value of a vector that is not finite; different numbers of columns; a \code{count} of \code{sampled_residual} below 1 or not equal on all processes & all processes: 1 maximum for each & \code{std::invalid_argument} on all\\
 options, numbers of points, or points (by more than $10^{-9}$ of the size of the body) that differ from those of process 0 & all processes: 1 broadcast and 1 maximum & \code{std::invalid_argument} on all\\
@@ -2264,7 +2264,7 @@ suite & checks\\
 \code{test_rss} & error against dense LU, for the first kind down to $\varepsilon=10^{-12}$; tiny diagonal entry; graded mesh; skeletons hold bases and fill \eqref{eq:dropped}; error of the LU alone at most its $\varepsilon$; guard \eqref{eq:guard}; screen \eqref{eq:screen}; tiny diagonal blocks, in half of the leaves and in all; small matrix without scaling; trace; volume of the messages; bytes of the factors and peak; equal counters for each $P$; CFIE and EFIE spheres and an open EFIE plate against dense LU; CFIE sphere against the Mie series\\
 \code{test_root} & root LU against LAPACK; equal bits; bytes and messages; singular matrix\\
 \code{test_solver} & error against dense LU for $\varepsilon=10^{-3},10^{-5},10^{-7}$; equal bits against 1 process with 1 thread, also with threads in a box; 1 BLAS thread; options and points that differ between the processes, also by rounding only; process memory after the LU at most $1.16$ times the factors $+$ 4\,MB on 1 process, $1.3$ times the factors $+$ 4\,MB on more; second \code{build} and second LU; type \code{Local}; \code{solve} and \code{apply} of a \code{const Solver}; sampled residual, also for a unit vector and with a NaN; \code{condition_estimate} against singular values and for a singular matrix; messages and communicator of the user; \code{build} that fails; entries and vectors that are not finite; wrong input and vectors of a wrong size on 1 process\\
-\code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process: error in \code{build}; in \code{sampled_residual}; not a \code{std::exception}; no memory in \code{factor}, \code{apply} or \code{solve}\\
+\code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process: error in \code{build}; in \code{sampled_residual}; not a \code{std::exception}; no memory in \code{factor}, \code{apply} or \code{solve}. No memory in the constructor: an exception on all\\
 \code{test_loops} & each parallel loop of \code{src/} gives several tasks\\
 \code{test_clock} & clocks of the replay model (Section~\ref{sec:replay}) against times by hand\\
 \end{longtable}}
