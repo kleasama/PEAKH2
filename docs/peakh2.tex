@@ -1791,7 +1791,7 @@ An exchange has few open messages: at most 225 sends and receives of 1 process f
 \paragraph{Sums and broadcasts.}
 \code{share_sum} and \code{share_from} use at most $2^{28}$ entries for each MPI call, because MPI counts are 32-bit.
 \paragraph{Communicator.}
-\code{Context} works on its own copy of the communicator (\code{MPI_Comm_dup}). So its messages cannot meet messages of the caller. The destructor frees the copy if MPI is active. \code{Context} and \code{Solver} cannot be copied. The constructor is collective and evaluates no entry of the kernel.
+\code{Context} works on its own copy of the communicator (\code{MPI_Comm_dup}). So its messages cannot meet messages of the caller. An MPI error on the copy ends the job (\code{MPI_ERRORS_ARE_FATAL}), also if the caller has another error handler. The destructor frees the copy if MPI is active. \code{Context} and \code{Solver} cannot be copied. The constructor is collective and evaluates no entry of the kernel.
 
 \section{Threads}
 \label{sec:threads}

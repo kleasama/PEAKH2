@@ -184,6 +184,19 @@ TEST(open_message_of_the_user) {
   MPI_Comm_free(&c);
 }
 
+// The solver does not read the return codes of MPI.
+TEST(mpi_error_of_the_solver_ends_the_job) {
+  const auto a = body(n2);
+  MPI_Comm c;
+  MPI_Comm_dup(MPI_COMM_WORLD, &c);
+  MPI_Comm_set_errhandler(c, MPI_ERRORS_RETURN);
+  MPI_Errhandler h;
+  MPI_Comm_get_errhandler(Solver(*a, Options{}, c).context().comm, &h);
+  CHECK(h == MPI_ERRORS_ARE_FATAL);
+  MPI_Errhandler_free(&h);
+  MPI_Comm_free(&c);
+}
+
 TEST(user_frees_its_communicator) {
   const auto a = body(n2);
   const Mat b = rhs(n2, 1);

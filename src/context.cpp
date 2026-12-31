@@ -83,6 +83,7 @@ Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o
     d.assign(tree.n, 1.0);
   });
   MPI_Comm_dup(user, &comm);
+  MPI_Comm_set_errhandler(comm, MPI_ERRORS_ARE_FATAL);  // the caller can have MPI_ERRORS_RETURN, as mpi4py does
   MPI_Comm_rank(comm, &rank);
 }
 Context::~Context() {
