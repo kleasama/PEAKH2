@@ -19,7 +19,8 @@ struct Local {
 class Solver {
  public:
   // All processes call each function, with equal options, points and entries (no check of the entries).  The kernel
-  // must live as long as the solver.  Errors: tab:errors.  The constructor sets OpenBLAS to 1 thread.
+  // must live as long as the solver; the solver must end before MPI_Finalize.  Errors: tab:errors.  The constructor
+  // sets OpenBLAS to 1 thread.
   Solver(const Kernel& a, const Options& opt, MPI_Comm comm = MPI_COMM_WORLD);
   Solver(Kernel&&, const Options&, MPI_Comm = MPI_COMM_WORLD) = delete;
   Solver(const Solver&) = delete;

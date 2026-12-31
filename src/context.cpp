@@ -86,11 +86,7 @@ Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o
   MPI_Comm_set_errhandler(comm, MPI_ERRORS_ARE_FATAL);  // the caller can have MPI_ERRORS_RETURN, as mpi4py does
   MPI_Comm_rank(comm, &rank);
 }
-Context::~Context() {
-  int over = 0;
-  MPI_Finalized(&over);
-  if (!over && comm != MPI_COMM_NULL) MPI_Comm_free(&comm);
-}
+Context::~Context() { MPI_Comm_free(&comm); }
 std::vector<int> Context::homes(int level) const {
   std::vector<int> v;
   for (int x = tree.first(level); x < 2 * tree.first(level); x++)
