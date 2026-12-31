@@ -337,11 +337,12 @@ Mesh changed(Mesh m, const std::function<void(Mesh&)>& change) {
   return m;
 }
 void flip(Mesh& m, int t) { std::swap(m.t[3 * t], m.t[3 * t + 1]); }
+template <class Error = std::invalid_argument>
 void stops(const std::string& text, const std::function<void()>& f) {
   std::string what = "no error";
   try {
     f();
-  } catch (const std::invalid_argument& e) {
+  } catch (const Error& e) {
     what = e.what();
   }
   if (what.find(text) == std::string::npos) check::fail(__FILE__, __LINE__, "\"" + text + "\" not in \"" + what + "\"");
@@ -895,22 +896,21 @@ TEST(rwg_reports_a_peakmom_error) {
   wave_status = PEAKMOM_DEGENERATE;
   CHECK_THROWS(a.plane_wave({1, 0, 0}, {0, 0, 1}), std::runtime_error);
   CHECK_THROWS(a.far_field(Mat(18, 1), {1, 0, 0}, {0, 0, 1}), std::runtime_error);
+  const int t = a.edge(17).plus;  // the first of the 2 triangles in the list
+  CHECK(t > 1);
+  stops<std::runtime_error>("peakmom: status 4, triangles " + std::to_string(t) + " and " + std::to_string(t),
+                            [&] { a.plane_wave({1, 0, 0}, {0, 0, 1}, {17}); });
   wave_status = PEAKMOM_OK;
 }
 
 // Gain: exp(4 R) between 2 cubes at a distance of 1 km has no value in double precision.
 TEST(peakmom_error_names_the_triangles) {
   const RwgKernel a(joined(box(1), mapped(box(1), [](V3 x) { return x + V3{1000, 0, 0}; })), cplx(0, -4), 0.5);
-  const std::string text = "peakmom: status 3, triangles " + std::to_string(a.edge(5).plus) + " and " +
-                           std::to_string(a.edge(30).plus);
-  std::string what;
-  try {
-    Mat z(1, 1);
-    a.block({5}, {30}, z);
-  } catch (const std::runtime_error& e) {
-    what = e.what();
-  }
-  CHECK(what == text && a.edge(5).plus < 12 && a.edge(30).plus >= 12);
+  const int t = a.edge(5).plus, s = a.edge(30).plus;
+  CHECK(t < 12 && s >= 12);
+  Mat z(1, 1);
+  stops<std::runtime_error>("peakmom: status 3, triangles " + std::to_string(t) + " and " + std::to_string(s),
+                            [&] { a.block({5}, {30}, z); });
 }
 
 TEST(waves_skip_a_triangle_without_a_function) {
