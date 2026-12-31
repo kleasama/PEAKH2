@@ -1,13 +1,13 @@
 """Table of keys from the JSON lines of ph2_run: python3 scripts/show.py N,P,t_factor < lines.
 
-1 row for the repetitions of 1 run: equal case, N, k, eps, P, t and equal bits of x (x_hash).
+1 row for the repetitions of 1 run: equal case, N, k, eps, nodes, P, t and equal bits of x (x_hash).
 Lines of ph2_replay: also equal model (0: its run, 1: model).
 A key with more than 1 value in a row shows its least and its largest value.
 """
 import json
 import sys
 
-RUN = ("case", "N", "k", "eps", "P", "t", "x_hash", "model")
+RUN = ("case", "N", "k", "eps", "nodes", "P", "t", "x_hash", "model")
 
 
 def cell(lines, key):
