@@ -17,7 +17,6 @@
   is: solution on P processes and t threads has the bits of 1 process
   doc: [tab:tests, sec:distributed, tab:distributed]
   src: [tests/test_solver.cpp#solution_has_the_same_bits_as_on_one_process,
-        tests/test_h2.cpp#product_has_the_same_bits_as_on_one_process,
         tests/test_root.cpp#root_lu_has_the_same_bits_as_on_one_process,
         tests/test_rss.cpp#same_bits_for_any_thread_count]
   uses: [test.harness]

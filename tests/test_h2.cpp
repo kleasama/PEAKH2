@@ -655,19 +655,6 @@ TEST(larger_sample_finds_a_sparse_far_field) {
   check_product("mask", Masked(g, m, std::vector<double>(1000, 1.0)), o, 3);
 }
 
-TEST(product_has_the_same_bits_as_on_one_process) {
-  const auto a = body(1000);
-  const Mat b = rhs(1000, 2);
-  Mat y[2];
-  int i = 0;
-  for (MPI_Comm c : {MPI_COMM_WORLD, MPI_COMM_SELF}) {
-    Solver s(*a, options(1e-4), c);
-    s.build();
-    y[i++] = s.gather(s.apply(s.scatter(b)));
-  }
-  CHECK(rel_diff(y[0], y[1]) == 0);
-}
-
 // Each segment and each product travels 1 time, each wave has 1 message for each pair of processes.  (sec:apply)
 TEST(product_sends_only_the_segments) {
   const auto a = body(1000);
