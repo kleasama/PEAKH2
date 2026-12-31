@@ -168,12 +168,12 @@ void Elimination::open_level(int l) {
 void Elimination::take_bases(int l) {
   const bool keep = c_.opt.keep_h2;
   for_sides(c_, l, [&](int x, Side side) {
-    Mat &from = h_.basis(side)[x], &to = basis_[side][x];
+    Mat &from = h_.basis[side][x], &to = basis_[side][x];
     if (l == c_.tree.depth) {
       to = keep ? Mat(from) : std::move(from);
       return;
     }
-    const int rows = h_.rank(side)[2 * x];
+    const int rows = h_.rank[side][2 * x];
     to = Mat(f_.n[x], from.cols());
     to.set(0, 0, from.block(0, 0, rows, from.cols()));
     to.set(f_.k[2 * x], 0, from.block(rows, 0, from.rows() - rows, from.cols()));

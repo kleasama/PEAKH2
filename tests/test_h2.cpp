@@ -78,8 +78,8 @@ double nested_defect(const Context& c, const H2& h) {
   for (int l = c.lists.top; l <= t.depth; l++)
     for (int x : c.homes(l))
       for (int s : {0, 1}) {
-        const Mat& u = (s ? h.v : h.u)[x];
-        const auto& r = s ? h.rv : h.ru;
+        const Mat& u = h.basis[s][x];
+        const auto& r = h.rank[s];
         CHECK(u.cols() == r[x]);
         CHECK(u.rows() == (l == t.depth ? t.size(x) : r[2 * x] + r[2 * x + 1]));
         e = std::max(e, abs_diff(mul(u, u, 'C'), Mat::identity(u.cols())));
@@ -380,12 +380,12 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
   H2 h = build_blocks(c);
   const Mat d = tree_order(c, dense(*a));
-  const int ru = total(h.ru), rv = total(h.rv);
+  const int ru = total(h.rank[kRow]), rv = total(h.rank[kCol]);
   const double b = bytes(h);
   CHECK_LE(error(c, h, d).far / c.opt.eps, 0.5);  // the ID uses eps / 20
   recompress(c, h);
-  CHECK_LE(total(h.ru), 0.7 * ru);
-  CHECK_LE(total(h.rv), 0.7 * rv);
+  CHECK_LE(total(h.rank[kRow]), 0.7 * ru);
+  CHECK_LE(total(h.rank[kCol]), 0.7 * rv);
   CHECK_LE(bytes(h), 0.95 * b);
   CHECK_LE(error(c, h, d).far / c.opt.eps, 3);
 }
@@ -399,7 +399,7 @@ TEST(error_for_a_smooth_vector_grows_slowly) {
   const auto a = body(n);
   Context c(*a, options(1e-4, 50), MPI_COMM_WORLD);
   const H2 h = build_blocks(c);
-  CHECK_LE(total(h.ru), 99400);  // 98501; with the factor 0.5 in the floor: 100203
+  CHECK_LE(total(h.rank[kRow]), 99400);  // 98501; with the factor 0.5 in the floor: 100203
   Mat x(n, 1);
   for (int i = 0; i < n; i++) x(i, 0) = 1.0;
   const Mat y = h2_apply(c, h, x);
@@ -417,7 +417,7 @@ TEST(weak_far_field_has_rank_0) {
   const auto a = lossy(1000, 40);
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
   H2 h = build_blocks(c);
-  CHECK(c.lists.top < c.tree.depth && total(h.ru) == 0 && total(h.rv) == 0);
+  CHECK(c.lists.top < c.tree.depth && total(h.rank[kRow]) == 0 && total(h.rank[kCol]) == 0);
   const Mat d = tree_order(c, dense(*a));
   CHECK(error(c, h, d).far > 0);  // the far field is not 0
   CHECK_LE(rel_diff(as_dense(c, h), d), c.opt.eps);
@@ -449,7 +449,7 @@ int check_ranks(const KernelPtr& a) {
       const auto above = [&](double v) {
         return int(std::count_if(lam.begin(), lam.end(), [&](double q) { return q > v; }));
       };
-      const int r = (s ? h.rv : h.ru)[x];
+      const int r = h.rank[s][x];
       CHECK(above(1.0001 * cut) <= r && r <= above(0.9999 * cut));
       floor += r < above(1.0001 * 1e-8 * lam.back());
     }
@@ -472,8 +472,8 @@ TEST(recompression_sends_triangles) {
     for (int x = c.tree.first(l); x < 2 * c.tree.first(l); x++)
       for (int y : c.lists.far[x]) {
         const int o = c.owner.own(x, y);
-        if (o != c.owner.home(x)) full += 16.0 * h.ru[x] * h.ru[x];
-        if (o != c.owner.home(y)) full += 16.0 * h.rv[y] * h.rv[y];
+        if (o != c.owner.home(x)) full += 16.0 * h.rank[kRow][x] * h.rank[kRow][x];
+        if (o != c.owner.home(y)) full += 16.0 * h.rank[kCol][y] * h.rank[kCol][y];
       }
   const auto before = c.st.c_build.bytes;
   recompress(c, h);
@@ -641,7 +641,7 @@ TEST(product_with_far_blocks_of_rank_0) {
     recompress(c, h);
     const Tree& t = c.tree;
     int zero = 0;
-    for (int x = t.first(t.depth); x < t.nodes(); x++) zero += (s == 1 ? h.rv : h.ru)[x] == 0;
+    for (int x = t.first(t.depth); x < t.nodes(); x++) zero += h.rank[s == 1][x] == 0;
     CHECK(zero == (s == 2 ? t.count(t.depth) : t.count(t.depth) / 2));
     const Error e = error(c, h, tree_order(c, dense(*a)));
     CHECK_LE(e.near, 1e-15);
@@ -681,12 +681,12 @@ TEST(product_sends_only_the_segments) {
   for (int x = c.tree.first(l.top); x < c.tree.nodes(); x++) {
     const int level = level_of(x), home = o.home(x);
     if (level > l.top) {
-      add(up + level, home, o.home(x / 2), x, 0, s.h2().rv[x]);
-      add(down + level, o.home(x / 2), home, x, 0, s.h2().ru[x]);
+      add(up + level, home, o.home(x / 2), x, 0, s.h2().rank[kCol][x]);
+      add(down + level, o.home(x / 2), home, x, 0, s.h2().rank[kRow][x]);
     }
     for (int y : l.far[x]) {
-      add(segments, o.home(y), o.own(x, y), y, 0, s.h2().rv[y]);
-      add(products, o.own(x, y), home, x, y, s.h2().ru[x]);
+      add(segments, o.home(y), o.own(x, y), y, 0, s.h2().rank[kCol][y]);
+      add(products, o.own(x, y), home, x, y, s.h2().rank[kRow][x]);
     }
     if (level == c.tree.depth)
       for (int y : l.near[x]) add(segments, o.home(y), home, y, 1, c.tree.size(y));
@@ -740,7 +740,7 @@ TEST(eta_and_id_factor_have_their_effect) {
     Options o = options(1e-4);
     o.id_factor = factor;
     Context c(*a, o, MPI_COMM_WORLD);
-    return double(total(build_h2(c).ru));
+    return double(total(build_h2(c).rank[kRow]));
   };
   CHECK_LE(1.1 * id_ranks(20), id_ranks(200));  // 1287, 1551
 }

@@ -295,10 +295,10 @@ $n_\text{leaf}$, $\eta$, $\gamma$ & leaf size, admissibility parameter, gap opti
 $\Near,\Far,\Ring$ & neighbours, interaction list, 2-hop ring (\code{near}, \code{far}, \code{ring}) & lists of boxes\\
 $\mathcal F_X$, $L_X$ & far field of $X$ \eqref{eq:farfield}; its boxes: $\Far(X)$ and the interaction lists of all ancestors & DoFs; boxes\\
 $\nu_B$, $\delta_B$; $\nu$, $\delta$ & $|\Near(B)|-1$, $|\Ring(B)|$; largest values & integers\\
-$U_X$, $V_X$ & row and column basis & $|X|\times k^U_X$, $|X|\times k^V_X$\\
+$U_X$, $V_X$ & row and column basis (\code{H2::basis}) & $|X|\times k^U_X$, $|X|\times k^V_X$\\
 $E_X$, $F_X$ & row and column transfer matrix of $X$ to $X^+$ & $k^U_X\times k^U_{X^+}$, $k^V_X\times k^V_{X^+}$\\
 $C_{XY}$ & coupling block (\code{coup}) & $k^U_X\times k^V_Y$\\
-$\hat X$, $\check X$ & row and column skeleton (\code{su}, \code{sv}) & $k^U_X$, $k^V_X$ indices\\
+$\hat X$, $\check X$ & row and column skeleton (\code{H2::skeleton}) & $k^U_X$, $k^V_X$ indices\\
 $\mathcal C_X$, $J_X$, $\Xi_X$ & candidates, far-field sample, interpolation matrix & $c$, $m_\text{QR}$; $c\times k$\\
 $m$, $m_\text{QR}$ & sample size \eqref{eq:samplesize}; number of columns in the QR & integers\\
 $m_1$, $m_\text{rnd}$ & test columns of the ID with weight 1; random test columns (at most \code{test_columns}) & integers\\
@@ -1991,9 +1991,9 @@ name & size & owner & lifetime\\
 \code{Lists::near,far,ring} & $\sum_X(|\Near|+|\Far|+|\Ring|)$ integers & all & solver\\
 \code{Owner::cut_rank} & $2^{\ell_\text{cut}}$ integers & all & solver\\
 \code{Context::d} & $d_i$: $N$ reals, tree order & all & build to end\\
-\code{H2::u,v} & $|X|\times k_X$; parent: transfers & $\home(X)$ & build to level start\\
-\code{H2::su,sv} & $k_X$ integers & $\home(X)$ & build to end\\
-\code{H2::ru,rv} & $2^{L+1}$ integers & all & build to end\\
+\code{H2::basis} & $|X|\times k_X$; parent: transfers & $\home(X)$ & build to level start\\
+\code{H2::skeleton} & $k_X$ integers & $\home(X)$ & build to end\\
+\code{H2::rank} & $2^{L+1}$ integers & all & build to end\\
 \code{H2::near} & $|X|\times|Y|$ & $\own(X,Y)$ & build to LU\\
 \code{H2::coup} & $k^U_X\times k^V_Y$ & $\own(X,Y)$ & build to level change\\
 \code{Elimination::basis_} & $n_B\times k^U_B$, $n_B\times k^V_B$ & $\home(B)$ & level start to pivot\\

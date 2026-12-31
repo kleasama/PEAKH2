@@ -20,8 +20,8 @@ const Mat& pick(const Context& c, const Sides& own, const BlockMap& got, int x, 
 }
 // Transfer matrix E or F of child number b of box x, with the ranks of the ID.
 Mat transfer(const H2& h, int x, int b, Side s) {
-  const Mat& stack = h.basis(s)[x];
-  const std::vector<int>& rank = h.rank(s);
+  const Mat& stack = h.basis[s][x];
+  const std::vector<int>& rank = h.rank[s];
   return stack.block(b ? rank[2 * x] : 0, 0, rank[2 * x + b], stack.cols());
 }
 // Packed Hermitian blocks to full ones.
@@ -50,7 +50,7 @@ Sides basis_grams(Context& c, const H2& h) {
   for (int l = leaf; l >= c.lists.top; l--) {
     const BlockMap got = from_children(c, gram, l);
     for_sides(c, l, [&](int x, Side s) {
-      const Mat& u = h.basis(s)[x];
+      const Mat& u = h.basis[s][x];
       Mat g = l == leaf ? mul(u, u, 'C') : Mat(u.cols(), u.cols());
       if (l < leaf)
         for (int b : {0, 1}) {
@@ -134,7 +134,7 @@ BlockMap parent_terms(Context& c, const H2& h, const Sides& weight, int level) {
 // Terms of all coupling blocks of side s of box x, in ascending order of the partner.
 Mat far_weight(const Context& c, const H2& h, const Sides& gram, const BlockMap& got, const BlockMap& remote, int x,
                Side s) {
-  const int k = h.rank(s)[x];
+  const int k = h.rank[s][x];
   Mat z(k, k);
   for (int y : c.lists.far[x]) {
     const int i = s == kRow ? x : y, j = s == kRow ? y : x;  // coupling block C(i, j)
@@ -168,7 +168,7 @@ Sides truncate(Context& c, H2& h, Sides weight) {
   for (int l = c.tree.depth; l >= c.lists.top; l--) {
     const BlockMap got = from_children(c, change, l);
     for_sides(c, l, [&](int x, Side s) {
-      Mat& u = h.basis(s)[x];
+      Mat& u = h.basis[s][x];
       if (l < c.tree.depth)
         u = vcat(mul(pick(c, change, got, 2 * x, s), transfer(h, x, 0, s)),
                  mul(pick(c, change, got, 2 * x + 1, s), transfer(h, x, 1, s)));

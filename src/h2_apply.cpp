@@ -16,7 +16,7 @@ std::vector<Mat> up_sweep(Context& c, const H2& h, const Mat& x) {
     if (l < t.depth) stack_children(c, l, up);
     pfor_each(c.homes(l), [&](int p) {
       if (l == t.depth) up[p] = x.block(t.beg[p] - off, 0, t.size(p), x.cols());
-      up[p] = mul(h.v[p], up[p], 'C');
+      up[p] = mul(h.basis[kCol][p], up[p], 'C');
     });
   }
   return up;
@@ -73,12 +73,12 @@ Mat down_sweep(Context& c, const H2& h, const BlockMap& part, int nr) {
   std::vector<Mat> down(t.nodes());
   Mat out(rows.second - rows.first, nr);
   for (int l = c.lists.top; l <= t.depth; l++) {
-    if (l > c.lists.top) split_to_children(c, l - 1, h.ru, down);
+    if (l > c.lists.top) split_to_children(c, l - 1, h.rank[kRow], down);
     pfor_each(c.homes(l), [&](int p) {
-      Mat y(h.u[p].cols(), nr);
+      Mat y(h.basis[kRow][p].cols(), nr);
       for (int q : c.lists.far[p]) y.add(0, 0, at(part, key(Kind::Aux, p, q)));
       if (l > c.lists.top) y.add(0, 0, down[p]);
-      y = mul(h.u[p], y);
+      y = mul(h.basis[kRow][p], y);
       if (l == t.depth) out.set(t.beg[p] - rows.first, 0, y);
       else down[p] = std::move(y);
     });

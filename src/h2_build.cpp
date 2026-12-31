@@ -11,15 +11,15 @@ namespace ph2 {
 
 std::int64_t H2::bytes() const {
   std::int64_t b = 0;
-  for (const auto* v : {&u, &v}) for (const Mat& m : *v) b += m.size();
+  for (const auto& v : basis) for (const Mat& m : v) b += m.size();
   for (const auto* v : {&near, &coup}) for (const auto& e : *v) b += e.second.size();
   return b * std::int64_t(sizeof(cplx));
 }
 void H2::share_ranks(MPI_Comm comm) {
-  for (const auto& [rank, basis] : {std::pair(&ru, &u), std::pair(&rv, &v)}) {
-    rank->clear();
-    for (const Mat& m : *basis) rank->push_back(m.cols());
-    share_max(comm, *rank);
+  for (Side s : {kRow, kCol}) {
+    rank[s].clear();
+    for (const Mat& m : basis[s]) rank[s].push_back(m.cols());
+    share_max(comm, rank[s]);
   }
 }
 void add_to_owners(const Context& c, int level, Exchange& ex, std::uint64_t (*key)(int x, Side side)) {
@@ -186,7 +186,7 @@ BlockMap child_skeletons(Context& c, const H2& h, int level) {
     const auto [first, last] = c.owner.group(x);
     for (int ch : {2 * x, 2 * x + 1}) {
       const auto u = skeleton_key(ch, kRow), v = skeleton_key(ch, kCol);
-      if (c.mine(ch)) own[u] = pack_ints(h.su[ch]), own[v] = pack_ints(h.sv[ch]);
+      if (c.mine(ch)) own[u] = pack_ints(h.skeleton[kRow][ch]), own[v] = pack_ints(h.skeleton[kCol][ch]);
       for (int p = first; p <= last; p++) ex.add(u, c.owner.home(ch), p), ex.add(v, c.owner.home(ch), p);
     }
   }
@@ -298,10 +298,10 @@ bool find_basis(const Context& c, H2& h, const IdSide& w, const BlockMap& tiles)
   const double floor = std::min(c.absolute_cut(tol), std::sqrt(rows * cols) * tol * c.scale);
   RowId id = row_id(f.block(0, 0, f.rows(), w.fit), tol, floor);
   const bool good = passes(f, id, w.fit, w.single);
-  std::vector<int>& skel = (w.side == kRow ? h.su : h.sv)[w.x];
+  std::vector<int>& skel = h.skeleton[w.side][w.x];
   skel.clear();
   for (int p : id.piv) skel.push_back(w.cand[p]);
-  h.basis(w.side)[w.x] = std::move(id.p);
+  h.basis[w.side][w.x] = std::move(id.p);
   if (c.opt.trace) h.tiles[w.side][w.x] = w.tile_begin;
   return good;
 }
@@ -342,10 +342,10 @@ Points tree_points(const Context& c) {
 
 // Bases and skeletons, leaves first.
 void nested_bases(Context& c, H2& h) {
-  for (auto* v : {&h.u, &h.v}) v->resize(c.tree.nodes());
-  for (auto* v : {&h.su, &h.sv}) v->resize(c.tree.nodes());
-  if (c.opt.trace)
-    for (auto& v : h.tiles) v.resize(c.tree.nodes());
+  for (Side s : {kRow, kCol}) {
+    h.basis[s].resize(c.tree.nodes()), h.skeleton[s].resize(c.tree.nodes());
+    if (c.opt.trace) h.tiles[s].resize(c.tree.nodes());
+  }
   const Points p = tree_points(c);  // about 31 N bytes: during the ID only
   for (int l = c.tree.depth; l >= c.lists.top; l--) id_level(c, h, l, p);
   h.share_ranks(c.comm);
@@ -359,10 +359,8 @@ void couplings(Context& c, H2& h) {
   std::vector<BlockTask> tasks;
   for (int l = c.lists.top; l <= c.tree.depth; l++) {
     add_to_owners(c, l, ex, skeleton_key);
-    for (int x : c.homes(l)) {
-      own[skeleton_key(x, kRow)] = pack_ints(h.su[x]);
-      own[skeleton_key(x, kCol)] = pack_ints(h.sv[x]);
-    }
+    for (int x : c.homes(l))
+      for (Side s : {kRow, kCol}) own[skeleton_key(x, s)] = pack_ints(h.skeleton[s][x]);
     for (int x : c.groups(l))
       for (int y : c.lists.far[x])
         if (c.owner.own(x, y) == c.rank) tasks.push_back({x, y, &h.coup[key(Kind::Coup, x, y)]});

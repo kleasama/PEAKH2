@@ -78,9 +78,9 @@ Record record(const Problem& problem, Options o) {
   const H2& h = r.solver->h2();
   const Context& c = r.context();
   r.n = f.active(), r.k = f.kept();
-  for (const auto& v : h.su) r.id[kRow].push_back(int(v.size()));
-  for (const auto& v : h.sv) r.id[kCol].push_back(int(v.size()));
-  r.rank = {h.ru, h.rv};
+  for (Side s : {kRow, kCol})
+    for (const auto& v : h.skeleton[s]) r.id[s].push_back(int(v.size()));
+  r.rank = h.rank;
   r.rounds.resize(c.tree.depth + 1);
   r.colour.resize(c.tree.nodes());
   for (int l = c.lists.top; l <= c.tree.depth; l++) {

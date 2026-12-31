@@ -239,14 +239,15 @@ inline Options levels2(double eps) { return options(eps, 40); }
 struct Result {
   Mat x;  // DoF order
   Stats st;
-  std::vector<int> ru, rv, kept;
+  std::array<std::vector<int>, 2> rank;
+  std::vector<int> kept;
   Tree tree;
   Lists lists;
 };
 inline Result run(const Kernel& a, const Options& o, const Mat& b) {
   Solver s(a, o);
   s.build();
-  Result r{{}, {}, s.h2().ru, s.h2().rv, {}, s.context().tree, s.context().lists};
+  Result r{{}, {}, s.h2().rank, {}, s.context().tree, s.context().lists};
   s.factor();
   r.x = s.gather(s.solve(s.scatter(b)));
   r.st = s.context().st;

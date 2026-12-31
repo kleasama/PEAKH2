@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
     for (int x = 1; x < t.nodes(); x++) {
       for (int y : l.far[x])
         std::printf("\\farblk{%d}{%d}{%d}{%d}{%d}\n", t.beg[x], t.beg[y], t.size(x), t.size(y),
-                    std::min(s.h2().ru[x], s.h2().rv[y]));
+                    std::min(s.h2().rank[ph2::kRow][x], s.h2().rank[ph2::kCol][y]));
       if (x < t.first(t.depth)) continue;
       for (int y : l.near[x])
         std::printf("\\nearblk{%d}{%d}{%d}{%d}\n", t.beg[x], t.beg[y], t.size(x), t.size(y));

@@ -202,8 +202,8 @@ TEST(skeletons_hold_the_h2_bases_and_the_fill) {
   CHECK(r.tree.depth == 4 && r.lists.top == 3);
   int more = 0;
   for (int x = r.tree.first(r.lists.top); x < r.tree.nodes(); x++) {
-    CHECK(r.kept[x] >= std::max(r.ru[x], r.rv[x]));
-    more += r.kept[x] > std::max(r.ru[x], r.rv[x]);
+    CHECK(r.kept[x] >= std::max(r.rank[kRow][x], r.rank[kCol][x]));
+    more += r.kept[x] > std::max(r.rank[kRow][x], r.rank[kCol][x]);
   }
   CHECK(more > 0);
   int root = 0;
@@ -268,7 +268,7 @@ TEST(lu_with_far_blocks_of_rank_0) {
   check_solve("no rows", Masked(g, half, one), o, 5);
   check_solve("no columns", Masked(g, one, half), o, 5);
   const Result r = check_solve("no far block", Short(g, 0.15), o, 2);
-  CHECK(*std::max_element(r.ru.begin(), r.ru.end()) == 0);
+  CHECK(*std::max_element(r.rank[kRow].begin(), r.rank[kRow].end()) == 0);
 }
 
 TEST(guard_keeps_the_pivots_and_the_error) {
@@ -473,7 +473,7 @@ TEST(rwg_systems_against_dense_lu) {
   CHECK(r.lists.top < r.tree.depth);
   double rank = 0, size = 0;
   for (int x = r.tree.first(r.lists.top); x < r.tree.nodes(); x++)
-    if (r.ru[x] > 0) rank += r.ru[x], size += r.tree.size(x);  // boxes with a far field
+    if (r.rank[kRow][x] > 0) rank += r.rank[kRow][x], size += r.tree.size(x);  // boxes with a far field
   CHECK_LE(rank / size, 0.8);  // 0.7; at 1 the case is only a dense LU
   if (check::procs() > 1) return;  // the bits do not depend on the processes
   check_solve("efie", RwgKernel(icosphere(5, {1, 1, 1}), 2, 1), options(1e-4, 30), 3);
