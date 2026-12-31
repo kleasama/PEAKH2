@@ -126,7 +126,7 @@ void equilibrate(Context& c, BlockMap& near) {
     for (const NearView& v : view)
       if (v.weak) c.st.entries += v.row.size() + v.col.size();
     c.d.assign(c.tree.n, 1.0);
-    for (int step = 0; step < 6; step++) scaling_step(c, leaves, near, view);
+    for (int step = 0; step < kScalingSteps; step++) scaling_step(c, leaves, near, view);
     int weak = std::any_of(view.begin(), view.end(), [](const NearView& v) { return v.weak; });
     MPI_Allreduce(MPI_IN_PLACE, &weak, 1, MPI_INT, MPI_MAX, c.comm);
     if (!weak) break;

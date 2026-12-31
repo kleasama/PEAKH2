@@ -161,7 +161,8 @@ class Replay {
 Result Replay::build() {
   for (int i = 0; i < 2; i++) clock_.to_all(3 * sizeof(double) * double(t_.n));  // points: constructor, ID
   near_blocks(true);
-  for (int step = 0; r_.context().opt.equilibrate && step < 6; step++) clock_.reduce(sizeof(double) * double(t_.n));
+  const int steps = r_.context().opt.equilibrate ? kScalingSteps : 0;
+  for (int i = 0; i < steps; i++) clock_.reduce(sizeof(double) * double(t_.n));
   for (int l = t_.depth; l >= ls_.top; l--) id_level(l);
   couplings();
   recompress();
@@ -177,7 +178,7 @@ void Replay::near_blocks(bool diagonal) {
   clock_.run();
 }
 
-// Skeletons of the children to the group, samples in tiles of 64 columns to the home, ID at home.  (alg:id)
+// Skeletons of the children to the group, tiles of the samples to the home, ID at home.  (alg:id)
 void Replay::id_level(int l) {
   if (l < t_.depth)
     for_boxes(l, [&](int x) {
