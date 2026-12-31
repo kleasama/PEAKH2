@@ -79,7 +79,6 @@ class Elimination {
   void open_level(int level);
   void take_bases(int level);
   Round open_round(const std::vector<int>& colour);
-  bool touches(int b) const;
 
   // 1 colour round: the compute steps K0 to K3 and the message waves W1 to W3.
   void eliminate(const Round& r);
@@ -111,6 +110,8 @@ class Elimination {
   const double screen_;                    // a product with |G| |H| <= screen_ is skipped  (eq:screen)
   std::array<std::vector<Mat>, 2> basis_;  // [side][box]: bases in active coordinates, at home
   BlockMap near_, fill_;                   // working blocks of the current level
+  // [box]: 1 if a block of its round can be here, because this process is in the group of a near or ring partner.
+  std::vector<char> touches_;
   Factors f_;
 };
 
@@ -148,7 +149,10 @@ Factors Elimination::run() {
 void Elimination::open_level(int l) {
   f_.levels.push_back({l, {}, {}, {}});
   Factors::Level& lv = f_.levels.back();
+  touches_.assign(c_.tree.nodes(), 0);
   for (int x : c_.groups(l)) {
+    for (const auto* partners : {&c_.lists.near[x], &c_.lists.ring[x]})
+      for (int b : *partners) touches_[b] = 1;
     for (int y : c_.lists.near[x]) {
       if (y == x || !owns(x, y)) continue;
       lv.g[key(Kind::G, x, y)];
@@ -177,13 +181,6 @@ void Elimination::take_bases(int l) {
   });
 }
 
-// True if a block of the round of b can be here: a near or ring partner has this process in its group.
-bool Elimination::touches(int b) const {
-  const auto here = [&](int x) { return c_.owner.in_group(c_.rank, x); };
-  const auto &near = c_.lists.near[b], &ring = c_.lists.ring[b];
-  return std::any_of(near.begin(), near.end(), here) || std::any_of(ring.begin(), ring.end(), here);
-}
-
 // The boxes of the colour that touch this process, and the slots of their blocks.
 Round Elimination::open_round(const std::vector<int>& colour) {
   Factors::Level& lv = f_.levels.back();
@@ -196,7 +193,7 @@ Round Elimination::open_round(const std::vector<int>& colour) {
   };
   std::vector<int>& boxes = lv.colours.emplace_back();
   for (int b : colour) {
-    if (!touches(b)) continue;
+    if (!touches_[b]) continue;
     boxes.push_back(b);
     const auto &ring = c_.lists.ring[b], &near = c_.lists.near[b];
     r.boxes.push_back({b,

@@ -2802,7 +2802,7 @@ colours & 8 to 32 rounds for each level on the ellipsoid 1, 0.6, 0.35 of Table~\
 coarse levels & fewer boxes than $P\,n_\text{col}$; they limit the LU (Table~\ref{tab:replaypairs}, Figure~\ref{fig:replay}) & threads; larger leaves; \emph{asynchronous tasks}\\
 solve & the same rounds as the LU limit the speedup (Section~\ref{sec:scalingruns}) & many right-hand sides in 1 call\\
 thread stack & PEAKMOM needs 1\,MB for each thread: with less the process can end without a message & \code{OMP_STACKSIZE} of 1M or more\\
-serial work & each process computes the full tree, the lists, the spread points and the owner map (Section~\ref{sec:scalingruns}) & threads; \emph{lists of the own boxes only}\\
+serial work & each process computes the full tree, the lists, the colours, the spread points and the owner map (Section~\ref{sec:scalingruns}) & threads; \emph{lists of the own boxes only}\\
 replicated data & $80\,N$ bytes for each process, \eqref{eq:replicated}: more than its factors for $P$ above about 110 (point kernel) or 450 (RWG) & threads; \emph{distributed mesh and tree}\\
 root & 1D column tiles; the panel is serial; each step waits & \emph{2D block-cyclic LU}\\
 fault on 1 process after the checks of the input & ends the MPI job for $P>1$ (Section~\ref{sec:errors}) & \\
