@@ -31,13 +31,13 @@
   uses: [dense.mat]
   tests: [test.comm, test.rss]
 - id: par.exchange
-  is: "block copies: 1 message per destination, packed and unpacked by pfor; can free the sources"
+  is: "block copies: 1 packed message per destination, large blocks alone in place; can free the sources"
   doc: [alg:exchange]
-  src: [src/comm.hpp#Exchange, src/comm.cpp#Exchange::run, src/comm.cpp#Exchange::pack]
+  src: [src/comm.hpp#Exchange, src/comm.cpp#Exchange::run, src/comm.cpp#Exchange::messages]
   uses: [par.key, par.stats, dense.pfor]
   tests: [test.comm]
 - id: par.stats
-  is: counters of bytes, messages and wait time
+  is: counters of bytes, messages (1 per destination of an exchange) and wait time
   src: [src/comm.hpp#CommStats, src/comm.hpp#Timer]
   tests: [test.comm]
 - id: par.share

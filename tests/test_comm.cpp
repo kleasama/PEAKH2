@@ -206,10 +206,37 @@ TEST(exchange_with_local_item_lists_and_large_messages) {
   if (p > 1) CHECK(same(got[key(Kind::Fill, prev)], stamp(400, 360, prev)));
 }
 
-// Block i goes from s to s + i.  Each process sends its own block i and gets another block i in the same map.
-TEST(exchange_in_one_map_packs_all_sources_first) {
+// Many blocks for each pair of processes, below, at and above the size that travels alone (4096 entries).  The 2 sides
+// add the items in another order.  A fast process is in the next exchange while the others receive.
+TEST(exchanges_in_turn_with_small_and_large_blocks) {
+  const int me = check::rank(), p = check::procs(), blocks = 40;
+  const std::vector<std::pair<int, int>> shapes = {{0, 0}, {64, 64}, {1, 1}, {65, 63}, {17, 241}, {0, 5000}, {4096, 1}};
+  const auto block = [&](int turn, int s, int i) {
+    const auto [m, n] = shapes[(turn + s + i) % shapes.size()];
+    return stamp(m, n, 100 * (3 * s + turn) + i);
+  };
+  CommStats st;
+  for (int turn = 0; turn < 3; turn++) {
+    std::vector<Mat> mine;
+    for (int i = 0; i < blocks; i++) mine.push_back(block(turn, me, i));
+    Exchange ex(MPI_COMM_WORLD);
+    for (int j = 0; j < blocks * p * p; j++) {
+      const int q = me % 2 ? j : blocks * p * p - 1 - j;
+      ex.add(key(Kind::G, q / p / p, q % p), q % p, q / p % p);
+    }
+    BlockMap got;
+    ex.run([&](std::uint64_t k) -> const Mat& { return mine[x_of(k)]; }, got, st);
+    CHECK(int(got.size()) == blocks * (p - 1));
+    for (const auto& [k, m] : got) CHECK(same(m, block(turn, y_of(k), x_of(k))));
+  }
+  CHECK(st.messages == 3 * (p - 1));
+}
+
+// Block i goes from s to s + i.  Each process sends its own block i and gets another block i in the same map.  A send
+// reads the blocks above 4096 entries until its end.
+TEST(exchange_in_one_map_keeps_the_sources) {
   const int me = check::rank(), p = check::procs();
-  const auto block = [](int s, int i) { return stamp(s + 1, i + 1, 100 * s + i); };
+  const auto block = [](int s, int i) { return stamp(100 * (s + 1), 10 * (i + 1), 100 * s + i); };
   BlockMap m;
   Exchange ex(MPI_COMM_WORLD);
   for (int i = 0; i < 8; i++) {
@@ -219,6 +246,41 @@ TEST(exchange_in_one_map_packs_all_sources_first) {
   CommStats st;
   ex.run(m, m, st);
   for (int i = 0; i < 8; i++) CHECK(same(at(m, key(Kind::Vec, i)), block((me + 8 * p - i) % p, i)));
+}
+
+// The top panels of the LU go to most of the processes: copies would be the largest part of its memory.
+TEST(a_block_for_all_processes_is_not_copied) {
+  const int me = check::rank(), p = check::procs();
+  const Mat b = me ? Mat() : stamp(500, 100, 7);
+  BlockMap got;
+  CommStats st;
+  Exchange ex(MPI_COMM_WORLD);
+  for (int d = 0; d < p; d++) ex.add(key(Kind::G, 1), 0, d);
+  const auto base = mem::current();
+  mem::reset_peak();
+  ex.run([&](std::uint64_t) -> const Mat& { return b; }, got, st);
+  if (me == 0) CHECK_LE(double(mem::peak() - base) / 16, p);  // the headers
+  else CHECK(same(got[key(Kind::G, 1)], stamp(500, 100, 7)));
+}
+
+// A spent map, as the weight terms of the recompression: the small sources are free before the receive, so the peak has
+// 2 copies in place of 3.  The large sources stay until they are sent: a new block could take their place.
+TEST(a_spent_map_keeps_only_its_large_blocks_for_the_send) {
+  const int me = check::rank(), p = check::procs(), next = (me + 1) % p, prev = (me + p - 1) % p;
+  const auto block = [](int s, int i) { return i < 100 ? stamp(10, 100, 200 * s + i) : stamp(50, 100, 200 * s + i); };
+  BlockMap mine, got;
+  Exchange ex(MPI_COMM_WORLD);
+  for (int i = 0; i < 120; i++) {
+    mine[key(Kind::Aux, me, i)] = block(me, i);
+    ex.add(key(Kind::Aux, me, i), me, next);
+    ex.add(key(Kind::Aux, prev, i), prev, me);
+  }
+  CommStats st;
+  const auto base = mem::current();
+  mem::reset_peak();
+  ex.run(std::move(mine), got, st);
+  CHECK_LE(double(mem::peak() - base) / 16, 2.1 * 100 * 1000 + 20 * 5000);
+  for (int i = 0; i < 120 && p > 1; i++) CHECK(same(at(got, key(Kind::Aux, prev, i)), block(prev, i)));
 }
 
 // All phase times are sums over many scopes.
@@ -235,9 +297,9 @@ TEST(a_timer_adds_the_time_of_each_scope) {
 
 TEST(exchange_rejects_a_message_above_the_count_limit) {
   if (check::procs() == 1 || check::rank() != 0) return;
-  const Mat b(1024, 1024);
+  const Mat b(4095, 1);  // with its header 2^12 entries of the packed part
   Exchange ex(MPI_COMM_WORLD);
-  for (int i = 0; i < 2048; i++) ex.add(key(Kind::Near, i), 0, 1);
+  for (int i = 0; i < 1 << 19; i++) ex.add(key(Kind::Near, i), 0, 1);
   BlockMap got;
   CommStats st;
   CHECK_THROWS(ex.run([&](std::uint64_t) -> const Mat& { return b; }, got, st), std::runtime_error);

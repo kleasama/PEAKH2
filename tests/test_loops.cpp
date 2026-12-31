@@ -61,7 +61,7 @@ TEST(each_loop_has_several_tasks) {
   std::vector<std::pair<const char*, int>> loops = {
       {"gemm", 1}, {"sum_herm", 1}, {"lu_left_lower", 1}, {"lu_right_upper", 1},
       {"build_tree", 1}, {"for_runs", 1},
-      {"Exchange::pack", 1}, {"Exchange::receive", 1}, {"stack_children", 1}, {"split_to_children", 1},
+      {"Exchange::receive", 1}, {"stack_children", 1}, {"split_to_children", 1},
       {"fill_near", 1}, {"couplings", 1}, {"scaling_step", 1}, {"equilibrate", 2}, {"diagonal_blocks", 1},
       {"spread_points", 1}, {"sample_tiles", 2}, {"id_level", 1},
       {"basis_grams", 1}, {"grams_at_owners", 1}, {"unpack", 1}, {"remote_terms", 1}, {"parent_terms", 1},

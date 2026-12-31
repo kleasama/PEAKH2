@@ -57,7 +57,7 @@ void guarded(MPI_Comm c, const std::function<void()>& f);
 void together(MPI_Comm c, const std::function<void()>& f);
 
 struct CommStats {
-  std::int64_t bytes = 0, messages = 0;
+  std::int64_t bytes = 0, messages = 0;  // 1 message for each destination of an exchange, 1 for a broadcast
   double seconds = 0;
 };
 // Adds the time of its scope to a counter.
@@ -68,25 +68,27 @@ struct Timer {
 };
 
 // A set of block copies.  Each process adds the same items (or at least all items it sends or
-// receives); own copies are dropped.  run() sends 1 packed message per destination and clears the set.  (alg:exchange)
+// receives); own copies are dropped.  run() sends the blocks and clears the set.  (alg:exchange)
 class Exchange {
  public:
   using Get = std::function<const Mat&(std::uint64_t)>;
   explicit Exchange(MPI_Comm c);
   void add(std::uint64_t k, int src, int dst);
-  // All sources are packed before the first receive.  So `into` can be the map of the sources.
+  // The blocks go into `into` after the end of all sends.  So `into` can be the map of the sources.
   void run(const Get& get, BlockMap& into, CommStats& st) { run(get, into, st, nullptr); }
   void run(const BlockMap& from, BlockMap& into, CommStats& st);
-  void run(BlockMap&& from, BlockMap& into, CommStats& st);  // frees the sources before the first receive
+  void run(BlockMap&& from, BlockMap& into, CommStats& st);  // frees the sources, the packed ones before the receive
 
  private:
   struct Message {
     int to;
-    Mat data;
+    Mat packed;  // 1 header (rows, cols) for each block, then the small blocks
+    std::vector<const Mat*> large;
+    std::int64_t entries;  // of the headers and all blocks
   };
   void run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spent);
-  std::vector<Message> pack(const Get& get) const;
-  void receive(std::size_t begin, std::size_t end, BlockMap& into) const;
+  std::vector<Message> messages(const Get& get) const;
+  void receive(std::size_t begin, std::size_t end, std::vector<Mat>& block, std::vector<MPI_Request>& open) const;
 
   MPI_Comm comm_;
   int rank_ = 0, size_ = 1;

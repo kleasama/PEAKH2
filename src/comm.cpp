@@ -68,6 +68,8 @@ std::uint64_t key(Kind k, int x, int y) {
 
 namespace {
 constexpr int kTag = 71;  // of all messages of Exchange
+constexpr std::int64_t kLarge = 1 << 12;  // entries (64 KB): from this size a block travels alone and without a copy
+bool large(const Mat& m) { return m.size() >= kLarge; }
 constexpr const char* kKindName[] = {"Near", "Fill", "Coup", "GramR", "GramC", "Tr", "Us", "Gs", "Tc", "Vs",
                                      "Hs", "G", "H", "SkelU", "SkelV", "Chunk", "WorkU", "WorkV", "Vec", "Aux"};
 static_assert(std::size(kKindName) == std::size_t(Kind::Aux) + 1);
@@ -127,63 +129,64 @@ void Exchange::add(std::uint64_t k, int src, int dst) {
   if (dst == rank_) in_.emplace_back(src, k);
 }
 
-// 1 message for each destination: per block 1 header (rows, cols), then all data, both in key order.
-std::vector<Exchange::Message> Exchange::pack(const Get& get) const {
-  struct Copy {
-    const Mat* from;
-    cplx *head, *data;
-  };
-  std::vector<Copy> copies;
-  std::vector<Message> messages;
+// 1 message for each destination, its blocks in key order.
+std::vector<Exchange::Message> Exchange::messages(const Get& get) const {
+  std::vector<Message> all;
   for (std::size_t a = 0, b; a < out_.size(); a = b) {
-    const int to = out_[a].first;
-    const std::size_t first = copies.size();
-    std::int64_t len = 0;
-    for (b = a; b < out_.size() && out_[b].first == to; b++) {
-      copies.push_back({&get(out_[b].second), nullptr, nullptr});
-      len += 1 + copies.back().from->size();
+    Message& m = all.emplace_back(Message{out_[a].first, {}, {}, 0});
+    std::vector<const Mat*> blocks;
+    std::int64_t len = 0, longest = 0;
+    for (b = a; b < out_.size() && out_[b].first == m.to; b++) {
+      const Mat& x = *blocks.emplace_back(&get(out_[b].second));
+      m.entries += 1 + x.size();
+      len += 1 + (large(x) ? 0 : x.size());
+      longest = std::max(longest, x.size());
     }
-    if (len > INT_MAX) throw std::runtime_error("Exchange: message above 2^31 - 1 entries");
-    messages.push_back({to, Mat(int(len), 1, false)});
-    cplx *head = messages.back().data.data(), *data = head + (b - a);
-    for (std::size_t i = first; i < copies.size(); i++) {
-      copies[i].head = head++, copies[i].data = data;
-      data += copies[i].from->size();
+    if (std::max(len, longest) > INT_MAX) throw std::runtime_error("Exchange: message above 2^31 - 1 entries");
+    m.packed = Mat(int(len), 1, false);
+    cplx *head = m.packed.data(), *data = head + blocks.size();
+    for (const Mat* x : blocks) {
+      *head++ = cplx(x->rows(), x->cols());
+      if (large(*x)) m.large.push_back(x);
+      else data = std::copy_n(x->data(), x->size(), data);
     }
   }
-  pfor_each(copies, [](const Copy& c) {
-    *c.head = cplx(c.from->rows(), c.from->cols());
-    if (!c.from->empty()) std::copy_n(c.from->data(), c.from->size(), c.data);
-  });
-  return messages;
+  return all;
 }
 
-// Receives the message with the items in_[begin .. end - 1], which are all from 1 process.  A length that is not the
-// sum of the headers shows that the sender has other items.
-void Exchange::receive(std::size_t begin, std::size_t end, BlockMap& into) const {
+// Receives the items in_[begin .. end - 1], which are all from 1 process, to block[begin .. end - 1].  The large blocks
+// arrive with `open`.  A length that is not the sum of the headers shows that the sender has other items.
+void Exchange::receive(std::size_t begin, std::size_t end, std::vector<Mat>& block,
+                       std::vector<MPI_Request>& open) const {
   const int from = in_[begin].first;
   MPI_Status s;
   int len = 0;
   MPI_Probe(from, kTag, comm_, &s);
   MPI_Get_count(&s, MPI_C_DOUBLE_COMPLEX, &len);
-  Mat message(len, 1, false);
-  MPI_Recv(message.data(), len, MPI_C_DOUBLE_COMPLEX, from, kTag, comm_, MPI_STATUS_IGNORE);
-  std::vector<std::pair<Mat*, const cplx*>> part(end - begin);
-  const cplx* head = message.data();
-  std::int64_t used = std::int64_t(part.size());  // the headers, then the blocks
-  for (std::size_t i = 0; i < part.size() && used <= len; i++) {
-    part[i] = {&into[in_[begin + i].second], head + used};
-    used += std::int64_t(head[i].real()) * std::int64_t(head[i].imag());
+  Mat packed(len, 1, false);
+  MPI_Recv(packed.data(), len, MPI_C_DOUBLE_COMPLEX, from, kTag, comm_, MPI_STATUS_IGNORE);
+  std::vector<const cplx*> data(end - begin);
+  const cplx* head = packed.data();
+  std::int64_t used = std::int64_t(data.size());  // the headers, then the small blocks
+  for (std::size_t i = 0; i < data.size() && used <= len; i++) {
+    const std::int64_t size = std::int64_t(head[i].real()) * std::int64_t(head[i].imag());
+    data[i] = head + used;
+    if (size < kLarge) used += size;
   }
   if (used != len)
     throw std::runtime_error("Exchange: process " + std::to_string(from) + " sent other blocks than expected");
-  pfor(std::int64_t(part.size()), [&](std::int64_t i) {
+  pfor(std::int64_t(data.size()), [&](std::int64_t i) {
     Mat m(int(head[i].real()), int(head[i].imag()), false);
-    if (!m.empty()) std::copy_n(part[i].second, m.size(), m.data());
-    *part[i].first = std::move(m);
+    if (!large(m)) std::copy_n(data[i], m.size(), m.data());
+    block[begin + i] = std::move(m);
   });
+  for (std::size_t i = begin; i < end; i++)
+    if (Mat& m = block[i]; large(m))
+      MPI_Irecv(m.data(), int(m.size()), MPI_C_DOUBLE_COMPLEX, from, kTag, comm_, &open.emplace_back());
 }
 
+// MPI keeps the order of the messages from 1 process, both sides have the same sorted items, and each receive names
+// its source.  So 1 tag is sufficient, also if the sender is already in its next exchange.
 void Exchange::run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spent) {
   if (size_ == 1) return;
   const Timer timer{st.seconds};
@@ -191,21 +194,26 @@ void Exchange::run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spen
     std::sort(v->begin(), v->end());
     v->erase(std::unique(v->begin(), v->end()), v->end());
   }
-  // The errors of the sender are in pack(), before the first MPI_Isend: an active send must keep its buffer.
-  const std::vector<Message> messages = pack(get);
-  std::vector<MPI_Request> req(messages.size());
-  if (spent) spent->clear();
-  for (std::size_t i = 0; i < messages.size(); i++) {
-    const Mat& m = messages[i].data;
-    MPI_Isend(m.data(), m.rows(), MPI_C_DOUBLE_COMPLEX, messages[i].to, kTag, comm_, &req[i]);
+  // The errors of the sender are in messages(), before the first MPI_Isend: an active send must keep its blocks.
+  const std::vector<Message> sent = messages(get);
+  if (spent) std::erase_if(*spent, [](const auto& block) { return !large(block.second); });
+  std::vector<MPI_Request> open;
+  for (const Message& m : sent) {
+    const auto send = [&](const Mat& x) {
+      MPI_Isend(x.data(), int(x.size()), MPI_C_DOUBLE_COMPLEX, m.to, kTag, comm_, &open.emplace_back());
+    };
+    send(m.packed);
+    for (const Mat* x : m.large) send(*x);
     st.messages++;
-    st.bytes += m.size() * std::int64_t(sizeof(cplx));
+    st.bytes += m.entries * std::int64_t(sizeof(cplx));
   }
+  std::vector<Mat> block(in_.size());
   for (std::size_t a = 0, b; a < in_.size(); a = b) {
     for (b = a; b < in_.size() && in_[b].first == in_[a].first; b++) {}
-    receive(a, b, into);
+    receive(a, b, block, open);
   }
-  MPI_Waitall(int(req.size()), req.data(), MPI_STATUSES_IGNORE);
+  MPI_Waitall(int(open.size()), open.data(), MPI_STATUSES_IGNORE);
+  for (std::size_t i = 0; i < in_.size(); i++) into[in_[i].second] = std::move(block[i]);
   out_.clear();
   in_.clear();
 }
@@ -214,6 +222,7 @@ void Exchange::run(const BlockMap& from, BlockMap& into, CommStats& st) {
 }
 void Exchange::run(BlockMap&& from, BlockMap& into, CommStats& st) {
   run([&](std::uint64_t k) -> const Mat& { return at(from, k); }, into, st, &from);
+  from.clear();
 }
 
 Mat pack_ints(const std::vector<int>& v) {

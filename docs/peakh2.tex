@@ -1769,17 +1769,27 @@ memory alignment & all matrices start at 64-byte addresses\\
 \caption{\code{Exchange::run}}\label{alg:exchange}
 \begin{algorithmic}[1]
 \State sort the outgoing items by (destination, key) and the incoming items by (source, key); remove duplicates
-\State compute the place of each block in the message of its destination
-\For{all blocks \textbf{in parallel}} copy header (rows, columns) and data to the message \EndFor
-\State free the map of the sources, if the caller moves it into the call
-\For{each destination} \code{MPI_Isend} \EndFor
-\For{each source, ascending} \code{MPI_Probe}, \code{MPI_Recv}; unpack all blocks \textbf{in parallel} \EndFor
-\State \code{MPI_Waitall}
+\State \textbf{for} each destination: pack the headers (rows, columns) of all blocks, then the blocks below 4096 entries
+\State free the packed blocks of the sources, if the caller moves their map into the call
+\State \textbf{for} each destination: \code{MPI_Isend} of the packed part, then of each larger block, in place
+\For{each source, ascending}
+\State \code{MPI_Probe}, \code{MPI_Recv} of the packed part; unpack it \textbf{in parallel}
+\State \code{MPI_Irecv} of each larger block, into its matrix
+\EndFor
+\State \code{MPI_Waitall} for all sends and receives
+\State move the received blocks into the map of the caller
+\State free the other sources, if the caller moves their map into the call
 \end{algorithmic}
 \end{algorithm}
-No key travels, because both sides know the list. The receiver compares the length of the message with the sum of its headers; a difference shows that the 2 lists differ. All sends are non-blocking, so there is no deadlock. MPI keeps the order of messages between 2 processes, so 1 tag is sufficient for all rounds. A message holds the headers of all its blocks, then all data. All messages are packed before the first send: a missing block or a message that is too long throws while no send uses a buffer, and 1 map can hold the sources and the received blocks. The parallel loops are \code{pfor} loops, 1 task for each block; the map entries of the received blocks are inserted before the loop. With a map that is moved into the call the sources and the received blocks are not in memory at the same time (weight terms, sample tiles, child blocks of the level change).
-
-\code{share_sum} and \code{share_from} (sum, broadcast) use at most $2^{28}$ entries for each MPI call, because MPI counts are 32-bit.
+No key travels, because both sides know the list. The receiver compares the length of the packed part with the sum of its headers; a difference shows that the 2 lists differ. All sends are non-blocking, so there is no deadlock. All parts are packed before the first send: a missing block or a message that is too long throws while no send uses a block. The received blocks enter the map after the end of all sends, so 1 map can hold the sources and the received blocks.
+\paragraph{Order.}
+All MPI messages have the same tag. MPI matches those from 1 process in the order of their sends, if each receive names this process. The sender sends the large blocks in the order of the keys, and the receiver posts its receives in the same order. All processes run the exchanges in the same order, each one after the end of the one before. So the $i$-th receive from a process gets its $i$-th message, also if this process is already some waves ahead. A receive from any source would break this rule.
+\paragraph{Large blocks.}
+On the coarse levels a panel goes to most of the processes. With a copy for each destination the largest peak of 1 process in the LU does not fall with $P$, so a block of 4096 entries (64\,KB) or more travels without a copy. The packing of the smaller blocks keeps the number of messages small. Between processes of 1 computer limits of 512 to 8192 entries need about the same time. 1 message with a derived datatype would also need no copy, but Open MPI moves it in small parts: the LU is 2 to 3 times slower if other programs use the same cores.
+% MEASURE: count of MPI_Waitall by a PMPI library, ph2_run case rwg n 9 k 5 with P 16; case ellipsoid n 32000 k 10 with P 4 to 16 (no program of the repository)
+An exchange has few open messages: at most 225 sends and receives of 1 process for the RWG sphere with $N=2430$ and $P=16$, 28 for the ellipsoid with $N=32\,000$ and $P=4$ to 16.
+\paragraph{Sums and broadcasts.}
+\code{share_sum} and \code{share_from} use at most $2^{28}$ entries for each MPI call, because MPI counts are 32-bit.
 \paragraph{Communicator.}
 \code{Context} works on its own copy of the communicator (\code{MPI_Comm_dup}). So its messages cannot meet messages of the caller. The destructor frees the copy if MPI is active. \code{Context} and \code{Solver} cannot be copied. The constructor is collective and evaluates no entry of the kernel.
 
@@ -1859,7 +1869,7 @@ F\le c(\nu,\delta)\,n_{\max}^3\sum_{\ell\le L}2^\ell\le c(\nu,\delta)\,n_{\max}^
 \end{equation}
 The root adds $\frac83n_0^3$.
 \paragraph{Words and messages.}
-On levels $\ge\ell_\text{cut}$ only the boxes near the border of the part of a process send blocks, on coarser levels all boxes do: a process sends $O\big(\nu^2n^2[\sqrt{N/(n_\text{leaf}P)}+\log P]\big)$ complex words in the LU. An exchange has at most 1 message for each partner: at most 3 messages for each colour and partner.
+On levels $\ge\ell_\text{cut}$ only the boxes near the border of the part of a process send blocks, on coarser levels all boxes do: a process sends $O\big(\nu^2n^2[\sqrt{N/(n_\text{leaf}P)}+\log P]\big)$ complex words in the LU. A message is all that a process sends to 1 partner in 1 exchange, the packed part and the large blocks (Section~\ref{sec:exchange}): at most 3 messages for each colour and partner.
 \paragraph{Time.}
 Let $t_\text{flop}$, $t_\text{lat}$, $t_\text{word}$ be the times of a flop, a message and a word. $F^{(j)}_{c,p}$, $M^{(j)}_{c,p}$, $W^{(j)}_{c,p}$ are the flops, messages and words of process $p$ in step $j$ of round $c$. The round ends when the slowest process ends:
 \begin{equation}
@@ -2221,7 +2231,7 @@ function & routine & use\\
 The integer types limit the size of a problem and of a message.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item DoF numbers are 32-bit: $N<2^{31}$; \code{RwgKernel} numbers 3 edges for each triangle: $N<2^{30}$. Box numbers: fewer than $2^{29}$ nodes, \eqref{eq:key}. \code{RwgKernel} and \code{Context} throw above these limits.
-\item A message holds at most $2^{31}-1$ complex numbers (32\,GiB). \code{Exchange} throws above this limit. Sums and broadcasts of a block have no such limit (Section~\ref{sec:exchange}).
+\item A block, and the packed part of a message, hold at most $2^{31}-1$ complex numbers (32\,GiB). \code{Exchange} throws above this limit. Sums and broadcasts of a block have no such limit (Section~\ref{sec:exchange}).
 \item If $P>2^{\ell_\text{cut}}$ (small problems), the last processes own no box.
 \end{itemize}
 
