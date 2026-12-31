@@ -66,7 +66,7 @@ TEST(error_against_dense_lu) {
     const Mat& ref = c.a == s2 ? x2 : c.a == s1 ? x1 : none;
     const Result r = check_solve(c.name, *c.a, options(c.eps, 32, c.eta), c.factor, ref);
     if (r.lists.top >= r.tree.depth) check::fail(c.name, 0, "the case has only 1 level");
-    CHECK(r.st.guarded == 0 && r.st.fill_added > 0);
+    CHECK(r.st.weak_pivots == 0 && r.st.fill_added > 0);
     CHECK(r.st.root_size < r.tree.n / 2);
   }
 }
@@ -177,7 +177,7 @@ TEST(weak_pivots_go_to_the_skeleton) {
   for (const auto& [m, q, d, root] : {Case{70, 10, 0, 200}, {200, 2, 0, 320}, {200, 5, 1e-6, 220}}) {
     const Options o = options(1e-6);
     const Result r = check_solve("q " + std::to_string(q) + ", d " + sci(d), *coincident(m, q, d), o, 0.1);
-    CHECK(r.st.guarded > 0);
+    CHECK(r.st.weak_pivots > 0);
     CHECK(r.st.min_pivot >= o.guard);
     CHECK(r.st.root_size <= root);
   }
@@ -276,7 +276,7 @@ TEST(guard_keeps_the_pivots_and_the_error) {
   Options o = levels2(1e-4);
   o.guard = 0.3;  // some boxes need the common space, some keep all DoFs
   const Result r = check_solve("guard 0.3", *a, o, 2);
-  CHECK(r.st.guarded > 0);
+  CHECK(r.st.weak_pivots > 0);
   CHECK(r.st.min_pivot >= 0.3);
   CHECK(r.st.root_size < n2);
   o.guard = 1;  // no pivot passes: the root is the whole matrix
@@ -296,7 +296,7 @@ TEST(singular_leaf_blocks) {
   CHECK(t.size(x) <= t.size(x + 1));
   for (int i = 0; i < t.size(x); i++) std::swap(p[t.perm[t.beg[x] + i]], p[t.perm[t.beg[x + 1] + i]]);
   const Result r = check_solve("swap", Permuted(std::make_shared<Short>(g, 0.15), p), o, 2);
-  CHECK(r.st.guarded >= 2);
+  CHECK(r.st.weak_pivots >= 2);
   for (int y : {x, x + 1}) CHECK(r.kept[y] < t.size(y));  // the remedy keeps the elimination of the other directions
 }
 
@@ -433,8 +433,8 @@ TEST(statistics_do_not_depend_on_the_process_number) {
     st[i++] = s.context().st;
   }
   const auto& [p, q] = st;
-  CHECK(q.guarded > 0 && q.fill_added > 0 && q.resampled > 0 && q.min_pivot < 1);
-  CHECK(p.guarded == q.guarded && p.fill_added == q.fill_added);
+  CHECK(q.weak_pivots > 0 && q.fill_added > 0 && q.resampled > 0 && q.min_pivot < 1);
+  CHECK(p.weak_pivots == q.weak_pivots && p.fill_added == q.fill_added);
   CHECK(p.resampled == q.resampled && p.root_size == q.root_size);
   CHECK(scale[0] == scale[1] && p.min_pivot == q.min_pivot);
   CHECK(sum(double(p.entries)) == double(q.entries) && sum(double(p.updates)) == double(q.updates));

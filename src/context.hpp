@@ -40,7 +40,7 @@ struct Stats {
   std::int64_t b_h2 = 0, b_factor = 0, b_peak = 0;  // bytes; b_peak: largest value since build()
   // Equal on all processes.
   int root_size = 0, resampled = 0;                 // rows of the root; box sides that failed the test of the ID
-  int guarded = 0, fill_added = 0;                  // boxes with weak pivots; directions added for the fill
+  int weak_pivots = 0, fill_added = 0;              // boxes with weak pivots; directions added for the fill
   double min_pivot = 1;                             // smallest pivot ratio of the boxes
 };
 

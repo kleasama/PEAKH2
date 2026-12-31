@@ -1440,7 +1440,7 @@ SVD $A_{RR}=\Omega^\rr\operatorname{diag}(\sigma_i)\Omega^{\cc*}$. Set $\Up_B\ge
 \norm{T^\cc_BT^\rr_B}_2=\frac1{\min\sigma_i}\le\frac1{2\,\code{guard}\,\max(\chi_B,\sigma_{r_B})}\le\frac{2.5\cdot10^{4}}{\chi_B}\le\frac{2.5\cdot10^{4}}s\quad(\code{guard}=2\cdot10^{-5}).
 \label{eq:guardbound}
 \end{equation}
-With \eqref{eq:amplify} the rounding error of an update is about $2.5\cdot10^4u=2.8\cdot10^{-12}$ times $\norm{A_{XB}}_2\norm{A_{BY}}_2/\chi_B$ or less. The pivot ratio of the columns that stay is at least $2\,\code{guard}\ge2\cdot10^{-8}$, up to a rounding error of about $n_Bu$. So the new LU needs no test. The SVD runs only for a box that fails. \code{Stats::guarded} counts these boxes; \code{Stats::min_pivot} is the smallest $\varrho_B$ that passed.
+With \eqref{eq:amplify} the rounding error of an update is about $2.5\cdot10^4u=2.8\cdot10^{-12}$ times $\norm{A_{XB}}_2\norm{A_{BY}}_2/\chi_B$ or less. The pivot ratio of the columns that stay is at least $2\,\code{guard}\ge2\cdot10^{-8}$, up to a rounding error of about $n_Bu$. So the new LU needs no test. The SVD runs only for a box that fails. \code{Stats::weak_pivots} counts these boxes; \code{Stats::min_pivot} is the smallest $\varrho_B$ that passed.
 
 \paragraph{EFIE on a fine mesh.}
 On a mesh much finer than the wavelength the loop currents of a box have singular values down to about $0.1\,(\kappa l)^2s$, $l$: edge length (EFIE sphere, $N=1920$ to 7680). Below $2\,\code{guard}\,\chi_B$, from about 300 edges for each wavelength, they stay in the skeleton up to the root. A smaller \code{guard} gives a smaller root but a larger error: with $10^{-7}$ it is 2.7 times that of the default (median, EFIE sphere, $\kappa=0.03$ to 0.08, $\varepsilon=10^{-5}$).
@@ -2083,7 +2083,7 @@ file (\code{src/}) & content & chapter\\
 \code{context} & options and their checks, counters, data that all modules share, matrix entries, vector segments between 2 levels & \ref{ch:conventions}, \ref{ch:h2}\\
 \code{h2.hpp}, \code{h2_build} & \code{H2}; scaling, nested ID and its test, coupling and near blocks & \ref{ch:h2}\\
 \code{h2_recompress}, \code{h2_apply} & Gram recompression; product & \ref{sec:recompress}, \ref{sec:apply}\\
-\code{pivot} & work on a box: basis extension, guarded LU, records; no MPI & \ref{ch:rss}\\
+\code{pivot} & work on a box: basis extension, LU with the guard \eqref{eq:guard}, records; no MPI & \ref{ch:rss}\\
 \code{rss_factor} & RS-S LU: class \code{Elimination} with levels, colour rounds, level change, root assembly & \ref{ch:rss}, \ref{ch:parallel}\\
 \code{rss} & \code{Factors}: result of the LU; the solve & \ref{ch:rss}\\
 \code{root} & distributed dense LU & \ref{ch:rss}\\

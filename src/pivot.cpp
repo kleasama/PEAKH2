@@ -89,8 +89,8 @@ Pivot eliminate_box(Mat& a, Split u, Split v, double scale, double guard) {
   // the matrix scale (a diagonal block can be tiny): so is the pivot ratio.  (eq:guard)
   const double reference = std::max(a.norm() / std::sqrt(std::max(1.0, double(n))), scale);
   RedundantLu q = factor_redundant(a, u, v, reference);
-  p.guarded = q.ratio < guard;
-  if (p.guarded) {
+  p.weak = q.ratio < guard;
+  if (p.weak) {
     move_weak(q.ar, guard, q.largest, u, v);
     q = factor_redundant(a, u, v, reference);  // ratio: 2 guard or more
   }

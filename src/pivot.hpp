@@ -1,4 +1,4 @@
-// Work on 1 pivot box at its home: basis extension, guarded LU, generators.  No MPI, no tree, no shared data.
+// Work on 1 pivot box at its home: basis extension, LU with a pivot guard, generators.  No MPI, no tree.
 #pragma once
 #include "dense.hpp"
 
@@ -23,7 +23,7 @@ struct Pivot {
   Mat vs;                // n x k: V, skeleton basis of the columns
   Mat hs;                // r x k: H_BS = T^r A_BB V
   int added = 0;         // directions added for the fill, both sides
-  bool guarded = false;  // weak directions of A_RR are in the skeleton
+  bool weak = false;     // weak directions of A_RR are in the skeleton
   double ratio = 1;      // smallest pivot of A_RR, relative; 1 without a redundant part  (eq:guard)
 };
 // Unitary change of box B, LU of A_RR, generators.  a: finite A_BB in, Schur complement of A_SS out.

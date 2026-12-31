@@ -48,7 +48,7 @@ TEST(factors_reduce_the_box) {
       Mat s = a;
       const Pivot p = eliminate_box(s, split(orthonormal(n, k, 0.3)), split(orthonormal(n, k, 0.5)), 1, 1e-5);
       CHECK(p.us.cols() == k && p.vs.cols() == k && s.rows() == k && s.cols() == k);
-      CHECK(!p.guarded && p.added == 0);
+      CHECK(!p.weak && p.added == 0);
       CHECK_LE(defect(a, s, p), 1e-12);
     }
 }
@@ -78,7 +78,7 @@ TEST(weak_directions_go_to_the_skeleton) {
     const Mat w = orthonormal(40, 40, 0.3), z = orthonormal(40, 40, 0.5), a = mul(mul(w, diagonal(size)), z, 'N', 'C');
     Mat s = a;
     const Pivot p = eliminate_box(s, split(w.block(0, 34, 40, 6)), split(z.block(0, 34, 40, 6)), 1, 1e-5);
-    CHECK(p.guarded && p.us.cols() == 6 + 3);
+    CHECK(p.weak && p.us.cols() == 6 + 3);
     CHECK_LE(std::abs(p.ratio - 1), 1e-12);
     CHECK_LE(defect(a, s, p), 1e-12);
   }
@@ -90,7 +90,7 @@ TEST(only_directions_below_2_guards_are_weak) {
   d[0] = 0, d[1] = 1.5 * g, d[2] = 10 * g;
   Mat a = diagonal(d);
   const Pivot p = eliminate_box(a, split(last(40, 6)), split(last(40, 6)), 1, g);
-  CHECK(p.guarded && p.us.cols() == 6 + 2);
+  CHECK(p.weak && p.us.cols() == 6 + 2);
   CHECK_LE(std::abs(p.ratio / (10 * g) - 1), 1e-12);
 }
 
@@ -98,7 +98,7 @@ TEST(only_directions_below_2_guards_are_weak) {
 TEST(second_try_has_the_same_reference) {
   Mat a = diagonal({0, 0, 1e-3, 1e-3, 1e-3, 1e-3});
   const Pivot p = eliminate_box(a, split(Mat(6, 0)), split(Mat(6, 0)), 1, 1e-5);
-  CHECK(p.guarded && p.us.cols() == 2);
+  CHECK(p.weak && p.us.cols() == 2);
   CHECK_LE(std::abs(p.ratio / 1e-3 - 1), 1e-12);
 }
 
@@ -112,7 +112,7 @@ TEST(limit_is_relative_to_the_largest_singular_value) {
   const Mat q = orthonormal(n, n, 0.3), a = mul(q, mul(diagonal(d), q, 'N', 'C'));
   Mat s = a;
   const Pivot p = eliminate_box(s, split(Mat(n, 0)), split(Mat(n, 0)), 1e-9, 1e-5);
-  CHECK(p.guarded && p.us.cols() == 9);
+  CHECK(p.weak && p.us.cols() == 9);
   CHECK_LE(std::abs(p.ratio / 0.01 - 1), 1e-9);
   CHECK_LE(defect(a, s, p), 1e-12);
 }
@@ -127,7 +127,7 @@ TEST(limit_is_relative_to_the_block) {
   std::fill_n(d.begin() + 40, 55, 10 * guard * mean);
   Mat a = diagonal(d);
   const Pivot p = eliminate_box(a, u, u, 1e-9, guard);
-  CHECK(p.guarded && p.us.cols() == 5 + 40);
+  CHECK(p.weak && p.us.cols() == 5 + 40);
   CHECK_LE(std::abs(p.ratio / (10 * guard) - 1), 1e-8);
 }
 
@@ -136,7 +136,7 @@ TEST(box_far_below_the_matrix_scale_keeps_all_directions) {
   const Mat a = regular(n);
   Mat s = a;
   const Pivot p = eliminate_box(s, split(orthonormal(n, 2, 0.3)), split(orthonormal(n, 2, 0.5)), 1e9, 1e-5);
-  CHECK(p.guarded && p.us.cols() == n && p.ratio == 1);
+  CHECK(p.weak && p.us.cols() == n && p.ratio == 1);
   CHECK_LE(defect(a, s, p), 1e-12);
 }
 
@@ -150,7 +150,7 @@ TEST(reference_is_the_mean_size_of_the_block) {
     Mat a = diagonal(d);
     const Pivot p = eliminate_box(a, u, u, 1e-9, guard);
     const double ratio = f < 1 ? 1 : f * guard;  // 1: no redundant part
-    CHECK(p.guarded == (f < 1));
+    CHECK(p.weak == (f < 1));
     CHECK_LE(std::abs(p.ratio / ratio - 1), 1e-9);
   }
 }

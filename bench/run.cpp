@@ -97,7 +97,7 @@ std::vector<Output> outputs(const Input& in, const Run& r) {
       {"x_hash", std::string(hash), "\"%s\"", "hash of the bits of x: equal for each P and t on 1 CPU type"},
       {"n_root", double(q.root_size), "%.0f", "size of the dense root matrix"},
       {"kmax", double(r.kmax), "%.0f", "largest skeleton of a box"},
-      {"guarded", double(q.guarded), "%.0f", "boxes with weak pivots; these directions go to the skeleton"},
+      {"weak_pivots", double(q.weak_pivots), "%.0f", "boxes with weak pivots; these directions go to the skeleton"},
       {"min_pivot", q.min_pivot, "%.1e", "smallest pivot ratio of the boxes"},
       {"condition", r.condition, "%.1e", "estimate of s |(D A D)^-1|; eps x condition >= 1: no digit of x is safe"},
       {"resampled", double(q.resampled), "%.0f", "failed tests of an ID; rows and columns count apart"},

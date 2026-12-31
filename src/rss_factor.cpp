@@ -511,16 +511,16 @@ Factors factorise(Context& c, H2& h) {
   Factors f = Elimination(c, h).run();
   st.b_factor = f.bytes();
   st.root_size = f.root->size();
-  std::int64_t count[2] = {0, 0};  // guarded boxes, directions added
+  std::int64_t count[2] = {0, 0};  // boxes with weak pivots, directions added
   double least = 1;
   for (const Pivot& p : f.pivot) {
-    count[0] += p.guarded;
+    count[0] += p.weak;
     count[1] += p.added;
     least = std::min(least, p.ratio);
   }
   MPI_Allreduce(MPI_IN_PLACE, count, 2, MPI_INT64_T, MPI_SUM, c.comm);
   MPI_Allreduce(&least, &st.min_pivot, 1, MPI_DOUBLE, MPI_MIN, c.comm);
-  st.guarded = int(count[0]);
+  st.weak_pivots = int(count[0]);
   st.fill_added = int(count[1]);
   return f;
 }
