@@ -99,12 +99,13 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 
 | item | rule |
 |---|---|
-| convention | time factor exp(-i omega t), SI units, wave number `k` in rad/m |
-| mesh of `RwgKernel` | vertices in m, numbers from 0, 1 number for each point; edges at most 1 wavelength, with at most 2 triangles; alpha < 1: closed, normals outwards. Another mesh is an exception on this process, with the number of a triangle or of 2 vertices. 2 vertices nearer than 1e-6 of the shortest edge are 1 point: an error. Not seen for alpha = 1: a larger gap in a closed body. For a closed body N must be 1.5 x the number of triangles |
+| convention | time factor exp(-i omega t), SI units, wave number `k` in rad/m; loss: imaginary part above 0 (no check) |
+| mesh of `RwgKernel` | vertices in m, numbers from 0, each point once; edges at most 1 wavelength, with at most 2 triangles; alpha < 1: closed, normals outwards. A fault, also 2 vertices nearer than 1e-6 of the shortest edge, is an exception with the numbers of the triangle or the vertices. Alpha 1: no message for a gap in a closed body; check N = 1.5 x triangles |
 | radar cross section | 4 pi abs(F)^2 in m^2, F = `a.far_field(x, pol, dir)`, incident wave of 1 V/m |
 | current | `x[n]`: A/m across the edge `a.edge(n)`, from triangle plus to triangle minus |
 | edges | at most 0.1 wavelengths. `eps` does not contain the error of the mesh. On a fine mesh the error of the solution is above `eps`: EFIE with more than 10 edges for each wavelength, CFIE with more than about 20, where it is smaller (handbook, "Accuracy"). Then use the CFIE on closed bodies, or a smaller `eps` |
-| 2 close sheets, a fine and a coarse half | the default `gap` 0.3 cuts the boxes between the sheets; a leaf can then be larger than `nleaf`. 0: always at the median; more accurate for RWG cells of very different widths if the body is not thin. A thin body that is not parallel to an axis: turn the coordinates, else the number of rounds of the LU grows with N |
+| thin body, 2 close sheets | parallel to an axis: `gap` 0.3 cuts between the sides; a leaf can then be larger than `nleaf`. Not parallel: turn the coordinates, else the number of rounds of the LU grows with N |
+| RWG cells of very different widths, body not thin | `gap` 0 (always at the median) is more accurate |
 | leaf size | RWG: `nleaf` 90 can make the build 10 to 20 % faster |
 | your `block` | threads call it at the same time: it writes to `out` only; an entry has the same bits in each call; entries finite, relative noise below `eps` / 20, else the build is slow |
 | all processes | equal options, points and entries; the points can differ by rounding; no check of the entries |
