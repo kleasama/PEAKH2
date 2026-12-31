@@ -40,7 +40,7 @@
   uses: [tree.lists, tree.ring]
   tests: [test.tree]
 - id: tree.spread
-  is: farthest-point order of at most 16 points of a box; a parent uses the lists of its children
+  is: at most 16 points of a box, farthest first, of all fields; a parent takes them from its children
   doc: [sec:sample]
   src: [src/tree.cpp#spread_points, src/tree.cpp#farthest_points]
   uses: [tree.cluster]

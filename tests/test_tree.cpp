@@ -309,7 +309,7 @@ TEST(bit_reversed_prefix_is_spread) {
 }
 
 // Independent rule: the distances are computed again for each new point.  On a mesh of powers of 2 and with equal
-// points many distances are equal: then the first candidate counts.
+// points many distances are equal: then each of these points is correct.
 TEST(spread_points_are_in_farthest_point_order) {
   std::vector<double> twins;
   for (int i = 0; i < 100; i++) twins.insert(twins.end(), {double(i / 40), 0, 0});  // 3 different points
@@ -328,21 +328,34 @@ TEST(spread_points_are_in_farthest_point_order) {
         for (int ch : {2 * x, 2 * x + 1}) from.insert(from.end(), spread[ch].begin(), spread[ch].end());
       const Box3& b = t.box[x];
       const double centre[3] = {(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2};
-      std::vector<int> want;
-      while (want.size() < std::min<std::size_t>(16, from.size())) {
-        int best = -1;
-        double most = 0;
+      std::vector<int> have;
+      for (int chosen : spread[x]) {
+        double most = -1e300, value = 1e300;
         for (int i : from) {
-          if (std::find(want.begin(), want.end(), i) != want.end()) continue;
-          double d = want.empty() ? -distance(i, centre) : 1e300;
-          for (int j : want) d = std::min(d, distance(i, &p[3 * j]));
-          if (best < 0 || d > most) best = i, most = d;
+          if (std::find(have.begin(), have.end(), i) != have.end()) continue;
+          double d = have.empty() ? -distance(i, centre) : 1e300;
+          for (int j : have) d = std::min(d, distance(i, &p[3 * j]));
+          most = std::max(most, d);
+          if (i == chosen) value = d;
         }
-        want.push_back(best);
+        CHECK(value == most);
+        have.push_back(chosen);
       }
-      CHECK(spread[x] == want);
+      CHECK(have.size() == std::min<std::size_t>(16, from.size()));
     }
   }
+}
+
+// Vector kernel, 3 DoFs on each point: a list of 1 field only hides the other fields from the sample.
+TEST(spread_points_are_of_all_fields) {
+  const auto x = ellipsoid(1000, {1, 1, 1}).x;
+  std::vector<double> pts;
+  for (int i = 0; i < 3000; i++) pts.insert(pts.end(), &x[i / 3 * 3], &x[i / 3 * 3] + 3);
+  const Tree t = tree(pts, 60);
+  int all = 0, of_field[3] = {};
+  for (const auto& list : spread_points(t, tree_order(t, pts)))
+    for (int p : list) all++, of_field[t.perm[p] % 3]++;
+  for (int n : of_field) CHECK(6 * n >= all);  // 1/3 each
 }
 
 TEST(far_sample_is_in_the_far_field) {

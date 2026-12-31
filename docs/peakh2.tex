@@ -829,7 +829,9 @@ Positions that are even in the index are not even in space: a box with many smal
 i_1=\operatorname*{arg\,min}_{i\in\mathcal Z_X}|\vc x_i-\vc z_X|,\qquad i_{q+1}=\operatorname*{arg\,max}_{i\in\mathcal Z_X}\ \min_{p\le q}|\vc x_i-\vc x_{i_p}|,\quad q<16 .
 \label{eq:spread}
 \end{equation}
-At equal distances the first point of $\mathcal Z_X$ is taken.
+At equal distances the first point of $\mathcal Z_X$ is taken. The points of a leaf are in a pseudo-random order: if several DoFs are on 1 point (vector kernels), each field has its part of the list, and the sample sees all fields.
+% MEASURE: D (Solver::apply(identity) - A) D, 3 DoFs on each of 517 points (5 lines and points near them), eta 1.8, nleaf 38, eps 2.1e-8 (no program of the repository)
+Kernel of the Stokes equations, $N=1551$, error of $A_{\mathcal H^2}$: $0.18\,\varepsilon$, in the order of the DoF numbers $49\,\varepsilon$.
 \paragraph{Bit-reversed order.}
 With the least $\beta$ that gives $|Y|\le2^\beta$:
 \begin{equation}
@@ -2241,7 +2243,7 @@ suite & checks\\
 \bottomrule
 \endfoot
 \code{test_dense} & BLAS wrappers, tiles with equal bits for each $t$; ID error \eqref{eq:id-error}; eigenvectors; complement; LU; \code{pfor}, inner loops\\
-\code{test_tree} & sizes \eqref{eq:sizes}; split \eqref{eq:gap} against a full sort of each box; bodies without a gap; leaf colours of a body with a flat half; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); spread points \eqref{eq:spread}; samples; number of DoFs in the far field; test columns (Table~\ref{tab:testcolumns}) against an independent rule over all far lists; each point of the far field can be a column of \code{far_each}\\
+\code{test_tree} & sizes \eqref{eq:sizes}; split \eqref{eq:gap} against a full sort of each box; bodies without a gap; leaf colours of a body with a flat half; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); spread points \eqref{eq:spread}, from all fields of a vector kernel; samples; number of DoFs in the far field; test columns (Table~\ref{tab:testcolumns}) against an independent rule over all far lists; each point of the far field can be a column of \code{far_each}\\
 \code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also with 1 map as source and target, with a source map that is moved into the call and with 2 lists that differ; \code{Timer}\\
 \code{test_kernel} & \eqref{eq:second} against finite differences; potentials of a sphere; weights and normals of the points; meshes: \code{icosphere}, \code{plate}, \code{box}\\
 \code{test_rwg} & with PEAKMOM only: RWG entries \eqref{eq:entry} against point moments, also with loss; order, sign and edge of each DoF against a search in the mesh; each rule of Table~\ref{tab:mesh} and its message; seams with rounding, gaps just below and above the limit, time of the check for a plane mesh; plane wave against a closed form for $\kappa\to0$; far field against the rows of a plane wave (reciprocity); both waves: shifted mesh, some rows, wrong input, 1 PEAKMOM call for each triangle in use; results analytic in $\kappa$; far pairs against order 32 of PEAKMOM and against PEAKMOM alone, their rule; mesh sizes $2^{-80}$ to $2^{80}$; pairs in 1 plane, small folds, crossed planes; cells of 2 sizes with a common line, and 2 tetrahedra with a corner or an edge inside an edge of the other one, against conforming parts; numbers of the triangles in a PEAKMOM error; memory of touching pairs: 1 PEAKMOM call for each pair, calls from 2 threads at the same time, bytes, limit, errors; PEC sphere against the Mie series\\

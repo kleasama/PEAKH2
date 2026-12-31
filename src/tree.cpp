@@ -207,6 +207,13 @@ std::vector<int> bit_reversed(int n, int count) {
 }
 
 namespace {
+// splitmix64: number i of the sequence of a node.
+std::uint64_t pseudo_random(int node, std::uint64_t seed, int i) {
+  std::uint64_t r = seed + std::uint64_t(node) * 0xd1342543de82ef95u + std::uint64_t(i) * 0x9e3779b97f4a7c15u;
+  r = (r ^ (r >> 30)) * 0xbf58476d1ce4e5b9u;
+  r = (r ^ (r >> 27)) * 0x94d049bb133111ebu;
+  return r ^ (r >> 31);
+}
 // Not inline, as admissible(): on a regular mesh many distances are equal, up to the rounding.
 [[gnu::noinline]] double squared_distance(const double* x, const double* y) {
   double s = 0;
@@ -240,6 +247,9 @@ Spread spread_points(const Tree& t, const std::vector<double>& x) {
       const int b = t.first(l) + int(i);
       std::vector<int> from(l == t.depth ? t.size(b) : 0);
       std::iota(from.begin(), from.end(), t.beg[b]);
+      // Random order: of the DoFs on 1 point (vector kernels) each field can be the first.
+      std::sort(from.begin(), from.end(),
+                [&](int i, int j) { return pseudo_random(b, 0, i) < pseudo_random(b, 0, j); });
       if (l < t.depth)
         for (int ch : {2 * b, 2 * b + 1}) from.insert(from.end(), s[ch].begin(), s[ch].end());
       s[b] = farthest_points(x, from, t.box[b]);
@@ -329,16 +339,6 @@ std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<do
   }
   return out;
 }
-
-namespace {
-// splitmix64: number i of the sequence of a node.
-std::uint64_t pseudo_random(int node, std::uint64_t seed, int i) {
-  std::uint64_t r = seed + std::uint64_t(node) * 0xd1342543de82ef95u + std::uint64_t(i) * 0x9e3779b97f4a7c15u;
-  r = (r ^ (r >> 30)) * 0xbf58476d1ce4e5b9u;
-  r = (r ^ (r >> 27)) * 0x94d049bb133111ebu;
-  return r ^ (r >> 31);
-}
-}  // namespace
 
 std::vector<int> far_each(const Tree& t, const Lists& l, int node, std::vector<int> columns) {
   std::sort(columns.begin(), columns.end());
