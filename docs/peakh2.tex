@@ -282,12 +282,13 @@ symbol & meaning (code) & size\\
 \bottomrule
 \endfoot
 $A$; $A_\text{ID}$, $A_{\mathcal H^2}$ & matrix; its $\mathcal H^2$ approximation before and after the recompression & $N\times N$\\
+$x$, $b$; $\hat x$ & solution, right-hand side; computed solution & $N\times n_\text{rhs}$\\
 $D$, $d_i$, $A_D$ & diagonal scaling (\code{Context::d}), $A_D=DAD$ & $N$; $N\times N$\\
 $\kappa$, $\zeta$, $g$ & wave number (\code{k}), wave impedance, Green function & rad/m, $\Omega$, 1/m\\
-$\mathcal S$, $\vc f_n$, $\alpha$ & surface, RWG function, CFIE weight & \\
+$\mathcal S$, $\nrm$, $\vc f_n$, $\alpha$ & surface, its unit normal, RWG function, CFIE weight & \\
 $l_n$, $w_j$ & edge length, quadrature weight & m; scalar\\
 $X,Y,B,M$ & boxes; $B$: pivot box; $M$: box of $\Ring(B)$ & index sets\\
-$X^+$; $X_1,X_2$ & parent; children of $X$ & \\
+$X^+$; $X_1,X_2$; $\mathcal B_X$ & parent; children; bounding box of the points of $X$ (\code{Tree::box}) & \\
 $L$, $\ell_\text{top}$, $\ell_\text{cut}$ & leaf level, coarsest level with a far pair (\code{top}), cut level (\code{cut}) & integers\\
 $n_\text{leaf}$, $\eta$, $\gamma$ & leaf size, admissibility parameter, gap option & scalars\\
 $\Near,\Far,\Ring$ & neighbours, interaction list, 2-hop ring (\code{near}, \code{far}, \code{ring}) & lists of boxes\\
@@ -304,9 +305,11 @@ $\Theta_X$, $Z_X$, $\Gamma_X$ & basis Gram, weight, basis change (\code{gram}, \
 $\varepsilon$, $\varepsilon_\text{ID}$, $\varepsilon_t$ & tolerance (\code{eps}), ID tolerance $\varepsilon/20$, backward error (Section~\ref{sec:error}) & scalars\\
 $u$ & unit roundoff, $1.1\cdot10^{-16}$ & scalar\\
 $s$, $\tau$, $\theta$ & scale \eqref{eq:scale} (\code{Context::norm}), $\varepsilon s$, screen factor (\code{screen}) & scalars\\
-$\varphi_X$ & factor of the floor of the ID \eqref{eq:floor} & scalar\\
+$\bar\varepsilon_X$, $\varphi_X$ & cut of the ID \eqref{eq:rank}, factor of its floor \eqref{eq:floor} & scalars\\
+$\tau_B$ & limit of the dropped fill \eqref{eq:dropped} & scalar\\
+$\mathcal W(B)$ & blocks that the elimination of $B$ reads or writes \eqref{eq:writeset} & set of pairs\\
 $\chi_B$, $\varrho_B$ & size of the pivot block, pivot ratio \eqref{eq:guard} & scalars\\
-$n_X$, $k_X$, $r_X$ & active size, skeleton size, redundant size $n_X-k_X$ & integers\\
+$n_X$, $k_X$, $r_X$ & active size, skeleton size, redundant size $n_X-k_X$; $k_{\max}$: largest $k_X$ & integers\\
 $n'_X$ & size of $X$ at the time of a step: $n_X$ before the elimination of $X$, $k_X$ after it & integer\\
 $A_{XY}$, $\Phi_{XY}$ & near block, fill block in active coordinates & $n'_X\times n'_Y$\\
 $\tilde U_B$, $\tilde V_B$ & bases in active coordinates (\code{basis_}) & $n_B\times k^U_B$, $n_B\times k^V_B$\\
@@ -330,6 +333,9 @@ $h_K$, $w_K$ & size of the near field and weight of a cut box $K$ & Section~\ref
 $E$, $E_t$ & perturbations of $A$ & Sections~\ref{sec:error}, \ref{sec:unscaled}\\
 $F$, $M$, $W$ & flops, messages, words of a process & Section~\ref{sec:cost}\\
 $T$, $S$ & time; chain (inner tasks that must run in order) & Sections~\ref{sec:cost}, \ref{sec:replay}\\
+$\varphi$ & angle of a fold; exponent of the rank & Sections~\ref{sec:peakmom}, \ref{sec:highfreq}\\
+$t_\text{flop}$, $t_\text{lat}$, $t_\text{word}$, $t_\text{byte}$ & time of a flop, a message, a word, a byte & Sections~\ref{sec:cost}, \ref{sec:replay}\\
+$\hat x_X$, $\hat b_X$ & coordinates in the bases $V_X$, $U_X$ & Section~\ref{sec:apply}\\
 $q$, $i$, $j$, $c$ & counters; $c$ also: number of candidates & each section\\
 \end{longtable}
 
@@ -2237,33 +2243,29 @@ The integer types limit the size of a problem and of a message.
 \section{Test suites}
 \label{sec:tests}
 \code{make test} runs the suites of Table~\ref{tab:tests} for several pairs $P\times t$. A case compares with a dense or a closed-form reference. Other entries of \code{ctest} (\code{ph2_run.*}, \code{ph2_replay.*}, \code{ph2_scatter.*}) check the programs.
-{\small
-\begin{longtable}{@{}lL{128mm}@{}}
-\caption{Suites in \code{tests/} and the statements that they check.}\label{tab:tests}\\
+\begin{table}[H]
+\centering
+\caption{Suites in \code{tests/} and what they check.}\label{tab:tests}
+\begin{tabular}{@{}lL{128mm}@{}}
 \toprule
 suite & checks\\
 \midrule
-\endfirsthead
-\toprule
-suite & checks\\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-\code{test_dense} & BLAS wrappers, tiles with equal bits for each $t$; ID error \eqref{eq:id-error}; eigenvectors; complement; LU; \code{pfor}, inner loops\\
-\code{test_tree} & sizes \eqref{eq:sizes}; split \eqref{eq:gap} against a full sort of each box; bodies without a gap; leaf colours of a body with a flat half; cover (Proposition~\ref{prop:cover}); rings; colours \eqref{eq:disjoint}; bit reversal (Proposition~\ref{prop:bitrev}); spread points \eqref{eq:spread}, from all fields of a vector kernel; samples; number of DoFs in the far field; test columns (Table~\ref{tab:testcolumns}) against an independent rule over all far lists; each point of the far field can be a column of \code{far_each}, and sister boxes take other columns\\
-\code{test_comm} & partition; owner map \eqref{eq:own}; keys; exchange, also with 1 map as source and target, with a source map that is moved into the call and with 2 lists that differ; \code{Timer}\\
-\code{test_kernel} & \eqref{eq:second} against finite differences; potentials of a sphere; weights and normals of the points; meshes: \code{icosphere}, \code{plate}, \code{box}\\
-\code{test_rwg} & with PEAKMOM only: RWG entries \eqref{eq:entry} against point moments, also with loss; order, sign and edge of each DoF against a search in the mesh; each rule of Table~\ref{tab:mesh} and its message; seams with rounding, gaps just below and above the limit, time of the check for a plane mesh; plane wave against a closed form for $\kappa\to0$; far field against the rows of a plane wave (reciprocity); both waves: shifted mesh, some rows, wrong input, 1 PEAKMOM call for each triangle in use; results analytic in $\kappa$; far pairs against order 32 of PEAKMOM and against PEAKMOM alone, their rule; mesh sizes $2^{-80}$ to $2^{80}$; pairs in 1 plane, small folds, crossed planes; cells of 2 sizes with a common line, and 2 tetrahedra with a corner or an edge inside an edge of the other one, against conforming parts; numbers of the triangles in a PEAKMOM error; memory of touching pairs: 1 PEAKMOM call for each pair, calls from 2 threads at the same time, bytes, limit, errors; PEC sphere against the Mie series\\
-\code{test_h2} & product error: RWG on 1 sphere, on 2 spheres of different size and on plates with thin triangles; boxes with small and large cells; bodies that only 1 far box shows; error for a smooth vector with $N=64\,000$; test of the ID \eqref{eq:idtest} with samples of any size, and with a fault that only the random columns see; scaling \eqref{eq:maxscaling}, also for leaves that need the full near blocks; weights \eqref{eq:weight} against singular values; absolute floor; memory of the build and of the recompression; kernel with memory; number of entries and kernel calls; messages and bytes of a product; entries that are not finite; options, also the effect of $\eta$ and \code{id_factor}; equal bits\\
-\code{test_pivot} & a single box: factors \eqref{eq:records} and Schur complement; common skeleton size; guard \eqref{eq:guard}: weak directions, limit relative to the largest singular value and to the size of the block, each term of $\chi_B$; extension with $|\lambda|>\tau^2$\\
-\code{test_rss} & error against dense LU, for the first kind down to $\varepsilon=10^{-12}$; tiny diagonal entry; graded mesh; skeletons hold bases and fill \eqref{eq:dropped}; error of the LU alone at most its $\varepsilon$; guard \eqref{eq:guard}; screen \eqref{eq:screen}; tiny diagonal blocks, in half of the leaves and in all; small matrix without scaling; trace; volume of the messages; bytes of the factors and peak; equal counters for each $P$; CFIE and EFIE spheres and an open EFIE plate against dense LU; CFIE sphere against the Mie series\\
-\code{test_root} & root LU against LAPACK; equal bits; bytes and messages; singular matrix\\
-\code{test_solver} & error against dense LU for $\varepsilon=10^{-3},10^{-5},10^{-7}$; equal bits against 1 process with 1 thread, also with threads in a box; 1 BLAS thread; options and points that differ between the processes, also by rounding only; process memory after the LU at most $1.16$ times the factors $+$ 4\,MB on 1 process, $1.3$ times the factors $+$ 4\,MB on more; second \code{build} and second LU; type \code{Local}; \code{solve} and \code{apply} of a \code{const Solver}; sampled residual, also for a unit vector and with a NaN; \code{condition_estimate} against singular values and for a singular matrix; messages and communicator of the user; \code{build} that fails; entries and vectors that are not finite; wrong input and vectors of a wrong size on 1 process\\
-\code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process: error in \code{build}; in \code{sampled_residual}; not a \code{std::exception}; no memory in \code{factor}, \code{apply} or \code{solve}. No memory in the constructor: an exception on all\\
+\code{test_dense} & ID error \eqref{eq:id-error}, complement, LU, tiles \eqref{eq:tiles}, loops\\
+\code{test_tree} & sizes \eqref{eq:sizes}, split \eqref{eq:gap}, cover, colours \eqref{eq:disjoint}, spread points \eqref{eq:spread}, also from all fields of a vector kernel, samples, test columns\\
+\code{test_comm} & owner map \eqref{eq:own}, keys, exchange, also with 2 lists that differ\\
+\code{test_kernel} & \eqref{eq:second} against finite differences and potentials of a sphere; meshes\\
+\code{test_rwg} & entries \eqref{eq:entry} against point moments and order 32 of PEAKMOM; rules of the mesh (Table~\ref{tab:mesh}); far and touching pairs; plane wave; far field; Mie series\\
+\code{test_h2} & product error for spheres, plates and mixed cell sizes; test of the ID \eqref{eq:idtest}; scaling \eqref{eq:maxscaling}; weights \eqref{eq:weight}; memory\\
+\code{test_pivot} & factors of a box \eqref{eq:records}, extension, guard \eqref{eq:guard}\\
+\code{test_rss} & error against dense LU for both point kernels, EFIE and CFIE; graded mesh; tiny diagonal entries; screen \eqref{eq:screen}; messages and memory\\
+\code{test_root} & root LU against LAPACK; singular matrix\\
+\code{test_solver} & error against dense LU; equal bits for each $P$ and $t$; residual; condition estimate; wrong input; process memory after the LU at most 1.16 times ($P>1$: 1.3 times) the factors $+$ 4\,MB\\
+\code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process\\
 \code{test_loops} & each parallel loop of \code{src/} gives several tasks\\
-\code{test_clock} & clocks of the replay model (Section~\ref{sec:replay}) against times by hand\\
-\end{longtable}}
+\code{test_clock} & clocks of the replay model against times by hand\\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Accuracy}
 \label{sec:accuracy}
