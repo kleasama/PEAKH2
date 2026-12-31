@@ -24,7 +24,7 @@
 - id: h2.scale
   is: "s: largest 2-norm of a leaf diagonal block of D A D, 1 or more with D; unit of absolute thresholds"
   doc: [eq:scale, sec:buildorder]
-  src: [src/h2_build.cpp#diagonal_blocks, src/context.hpp#norm]
+  src: [src/h2_build.cpp#diagonal_blocks, src/context.hpp#scale]
   uses: [h2.equilibrate, dense.norm2]
 - id: h2.floor
   is: "absolute rank cuts 0.02 eps s (recompression), 0.02 eps s / id_factor or less for large boxes (ID)"

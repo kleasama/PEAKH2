@@ -116,7 +116,7 @@ class Elimination {
 };
 
 Elimination::Elimination(Context& c, H2& h)
-    : c_(c), h_(h), tau_(c.opt.eps * c.norm), screen_(c.opt.screen > 0 ? tau_ / c.opt.screen : -1) {
+    : c_(c), h_(h), tau_(c.opt.eps * c.scale), screen_(c.opt.screen > 0 ? tau_ / c.opt.screen : -1) {
   const Tree& t = c.tree;
   f_.n.assign(t.nodes(), 0);
   f_.k.assign(t.nodes(), 0);
@@ -264,7 +264,7 @@ void Elimination::extend_and_pivot(const Round& r, std::vector<Mat> gram) {
     Mat& a = at(near_, key(Kind::Near, b, b));
     if (!std::isfinite(a.norm()))
       throw std::runtime_error("RS-S: entries of box " + std::to_string(b) + " are not finite");
-    f_.pivot[b] = eliminate_box(a, std::move(split[i][kRow]), std::move(split[i][kCol]), c_.norm, c_.opt.guard);
+    f_.pivot[b] = eliminate_box(a, std::move(split[i][kRow]), std::move(split[i][kCol]), c_.scale, c_.opt.guard);
     f_.k[b] = f_.pivot[b].us.cols();
   });
 }

@@ -49,8 +49,8 @@ class Solver {
   // Throws on all processes if 1 of them has a wrong row number or a value that is not finite, or if the column
   // numbers differ.
   void check(const Mat& x, std::int64_t rows) const;
-  void scale(Mat& x) const;    // x <- D x
-  void unscale(Mat& x) const;  // x <- D^-1 x
+  void times_d(Mat& x) const;      // x <- D x
+  void divide_by_d(Mat& x) const;  // x <- D^-1 x
   int rows() const { return c_.local_range().second - c_.local_range().first; }
   mutable Context c_;
   H2 h_;

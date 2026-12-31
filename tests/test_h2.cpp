@@ -445,7 +445,7 @@ int check_ranks(const KernelPtr& a) {
       std::vector<double> lam;
       Mat w;
       herm_eig(mul(f, f, 'N', 'C'), lam, w);
-      const double cut = std::max(1e-8 * lam.back(), std::pow(0.02 * c.opt.eps * c.norm, 2));
+      const double cut = std::max(1e-8 * lam.back(), std::pow(0.02 * c.opt.eps * c.scale, 2));
       const auto above = [&](double v) {
         return int(std::count_if(lam.begin(), lam.end(), [&](double q) { return q > v; }));
       };

@@ -2,7 +2,7 @@
 - id: solver.facade
   is: "Solver: build, factor; const: solve, apply; each call is collective; vectors get the scaling D"
   doc: [sec:use, tab:equilibrate-use]
-  src: [src/solver.hpp#Solver, src/solver.cpp#Solver::factor, src/solver.cpp#Solver::scale]
+  src: [src/solver.hpp#Solver, src/solver.cpp#Solver::factor, src/solver.cpp#Solver::times_d]
   uses: [h2.recompress, h2.near, rss.factor, rss.solve, solver.vector, par.errors]
   tests: [test.accuracy, test.solver]
 - id: solver.vector

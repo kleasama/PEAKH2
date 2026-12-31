@@ -305,7 +305,7 @@ $m_1$, $m_\text{rnd}$ & test columns of the ID with weight 1; random test column
 $\Theta_X$, $Z_X$, $\Gamma_X$ & basis Gram, weight, basis change (\code{gram}, \code{weight}, \code{change}) & $k\times k$; $\Gamma$: $k'\times k$\\
 $\varepsilon$, $\varepsilon_\text{ID}$, $\varepsilon_t$ & tolerance (\code{eps}), ID tolerance $\varepsilon/20$, backward error (Section~\ref{sec:error}) & scalars\\
 $u$ & unit roundoff, $1.1\cdot10^{-16}$ & scalar\\
-$s$, $\tau$, $\theta$ & scale \eqref{eq:scale} (\code{Context::norm}), $\varepsilon s$, screen factor (\code{screen}) & scalars\\
+$s$, $\tau$, $\theta$ & scale \eqref{eq:scale} (\code{Context::scale}), $\varepsilon s$, screen factor (\code{screen}) & scalars\\
 $\bar\varepsilon_X$, $\varphi_X$ & cut of the ID \eqref{eq:rank}, factor of its floor \eqref{eq:floor} & scalars\\
 $\tau_B$ & limit of the dropped fill \eqref{eq:dropped} & scalar\\
 $\mathcal W(B)$ & blocks that the elimination of $B$ reads or writes \eqref{eq:writeset} & set of pairs\\

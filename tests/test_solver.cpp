@@ -340,7 +340,7 @@ TEST(condition_estimate_against_singular_values) {
       Mat x, y;
       std::vector<double> sigma;
       svd(c.entries(all, all), x, sigma, y);
-      const double estimate = s.condition_estimate(), ratio = estimate * sigma[0] / c.norm;
+      const double estimate = s.condition_estimate(), ratio = estimate * sigma[0] / c.scale;
       double most = estimate;
       MPI_Allreduce(MPI_IN_PLACE, &most, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
       CHECK(estimate == most);  // equal on all processes

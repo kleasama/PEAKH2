@@ -27,12 +27,12 @@ void Solver::check(const Mat& x, std::int64_t rows) const {
   share_max(c_.comm, bad);
   if (bad[0]) throw std::invalid_argument("Solver: a value of a vector is not finite");
 }
-void Solver::scale(Mat& x) const {
+void Solver::times_d(Mat& x) const {
   const int a = c_.local_range().first;
   for (int j = 0; j < x.cols(); j++)
     for (int i = 0; i < x.rows(); i++) x(i, j) *= c_.d[a + i];
 }
-void Solver::unscale(Mat& x) const {
+void Solver::divide_by_d(Mat& x) const {
   const int a = c_.local_range().first;
   for (int j = 0; j < x.cols(); j++)
     for (int i = 0; i < x.rows(); i++) x(i, j) *= 1 / c_.d[a + i];
@@ -82,9 +82,9 @@ Local Solver::solve(const Local& b) const {
   Local x;
   guarded(c_.comm, [&] {
     x = b;
-    scale(x.m);
+    times_d(x.m);
     lu.solve(x.m);
-    scale(x.m);
+    times_d(x.m);
   });
   return x;
 }
@@ -94,9 +94,9 @@ Local Solver::apply(const Local& x) const {
   Local y;
   guarded(c_.comm, [&] {
     y = x;
-    unscale(y.m);
+    divide_by_d(y.m);
     y.m = h2_apply(c_, h_, y.m);
-    unscale(y.m);
+    divide_by_d(y.m);
   });
   return y;
 }
@@ -179,7 +179,7 @@ double Solver::condition_estimate() const {
       growth = larger(growth, norm());
     }
   });
-  return growth * c_.norm;
+  return growth * c_.scale;
 }
 
 }  // namespace ph2
