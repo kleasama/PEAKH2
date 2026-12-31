@@ -558,7 +558,7 @@ j=\operatorname*{arg\,max}_{\lfloor3n/8\rfloor\le j\le\lfloor5n/8\rfloor}(c_j-c_
 \end{equation}
 The range of $j$ also obeys $2^{L-\ell-1}\le j\le n-2^{L-\ell-1}$: 1 DoF for each leaf below a child. $\gamma=0$ permits no cut at a gap.
 \paragraph{Reason.}
-A median plane that is no mirror plane of a body leaves some points of the upper side in a box with the lower side. Such a leaf is as wide as the body is thick, and all leaves around it are its neighbours. Then the largest near list and the number of colours (Section~\ref{sec:colouring}) grow with $N$ (Table~\ref{tab:gap}). The 2 plates of the table have 954 near entries for each DoF with $\gamma=0$, 338 with $\gamma=0.3$. The gap split does not help a thin body that is not parallel to an axis. A body without a gap, for example the ellipsoid 1, 0.6, 0.35, has the same tree for $\gamma=0$ and 0.3.
+A median plane that is no mirror plane of a body leaves some points of the upper side in a box with the lower side. Such a leaf is as wide as the body is thick, and all leaves around it are its neighbours. Then the largest near list and the number of colours (Section~\ref{sec:colouring}) grow with $N$ (Table~\ref{tab:gap}). The 2 plates of the table have 954 near entries for each DoF with $\gamma=0$, 338 with $\gamma=0.3$. The gap split does not help a thin body that is not parallel to an axis. With RWG functions a gap can be the inside of 1 wide cell: the cut then divides the 2 sides of this cell (Table~\ref{tab:thintriangles}). A body without a gap, for example the ellipsoid 1, 0.6, 0.35, has the same tree for $\gamma=0$ and 0.3.
 \begin{table}[htbp]
 \centering
 \caption{Largest number of colours of a level. Uniform points, $N=512\,000$, $\eta=2$, $n_\text{leaf}=50$; sizes in m.}\label{tab:gap}
@@ -975,13 +975,13 @@ Plate of the test \code{test_column_also_in_a_box_with_a_near_column}: $0.51\,\v
 \toprule
 body, kernel & $r$ & $d$ & no set & $\Far(X)$ & 1 ancestor & 2 ancestors & $L_X$\\
 \midrule
-plate, double layer & 0.005 & 1.5 & 1450 & 1450 & 1440 & 0.85 & 0.76\\
-plate, double layer & 0.02 & 0.8 & 7410 & 7410 & 7410 & 0.60 & 0.48\\
-plate, $1/R$, other phase & 0.02 & 1.0 & 1350 & 1290 & 1290 & 1260 & 0.37\\
+plate, double layer & 0.005 & 1.5 & 1450 & 1450 & 1440 & 0.74 & 0.79\\
+plate, double layer & 0.02 & 0.8 & 7410 & 7410 & 7410 & 0.48 & 0.53\\
+plate, $1/R$, other phase & 0.02 & 1.0 & 1050 & 1090 & 1090 & 1060 & 0.42\\
 ellipsoid, $1/R$, other phase & 0.005 & 2.0 & 157 & 186 & 185 & 0.56 & 0.56\\
 \midrule
-plate, double layer & 0.005 & 0.05 & $2.2\cdot10^4$ & $1.7\cdot10^4$ & $1.6\cdot10^4$ & $1.5\cdot10^4$ & $1.5\cdot10^4$\\
-plate, $1/R$, other phase & 0.005 & 0.5 & 754 & 1300 & 489 & 284 & 652\\
+plate, double layer & 0.005 & 0.05 & $2.2\cdot10^4$ & $1.7\cdot10^4$ & $1.6\cdot10^4$ & $1.6\cdot10^4$ & $1.3\cdot10^4$\\
+plate, $1/R$, other phase & 0.005 & 0.5 & 1230 & 781 & 607 & 1040 & 1070\\
 ellipsoid, $1/R$, other phase & 0.005 & 0.5 & 1490 & 1550 & 1010 & 816 & 1000\\
 \bottomrule
 \end{tabular}
@@ -1003,6 +1003,8 @@ Let $M_t$ be the test columns and $e_{ij}$ the entries of $M_t-\Xi_XM_t(\hat X,:
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item The cut is for a norm over $m_\text{QR}$ columns. If a far box has $m_y$ of them, an error of all its columns counts 1 time in the test, not $m_y$ times. So the test can pass an error of $10\sqrt{m_y}$ cuts in 1 far box.
 \item A small body that shares its box with other points can hide (last 3 rows of Table~\ref{tab:testlevels}): the median puts it into 1 box with a part of its neighbour if it is near. A random draw hits it only with a probability equal to its part of $\mathcal F_X$: all 16 draws miss 100 of 4000 columns with the probability $0.975^{16}=67\,\%$.
+% MEASURE: D (Solver::apply(identity) - A) D, 2 parallel square plates with random points, eta 2.54, nleaf 32 (no program of the repository)
+\item The hidden body can have half of all DoFs: double layer, 2 parallel plates of side 1 and 0.28 at the distance 0.0185, 564 and 563 points, $\varepsilon=2.9\cdot10^{-8}$: $120\,\varepsilon$, $1.2\,\varepsilon$ with \code{check} 256, $0.19\,\varepsilon$ with \code{sample} 4 (each 1.8 times the entries).
 \item Thin triangles: 1 or 2 functions of a far box can touch $X$ and be in no set (Table~\ref{tab:thintriangles}).
 \end{itemize}
 Remedies: Table~\ref{tab:remedies}. \code{sampled_residual} of all rows shows the error of the solution. Table~\ref{tab:idtest} gives the effect of the test.
@@ -1013,8 +1015,8 @@ Remedies: Table~\ref{tab:remedies}. \code{sampled_residual} of all rows shows th
 \toprule
 body, kernel & defaults & \code{check} 64 & \code{check} 256 & \code{sample} 4 & \code{sample} 8\\
 \midrule
-plate, double layer & $1.5\cdot10^4$ & 6770 (1.4) & 0.18 (2.0) & 8210 (1.7) & 159 (2.4)\\
-plate, $1/R$, other phase & 652 & 278 (1.2) & 0.26 (1.9) & 293 (1.7) & 0.22 (3.0)\\
+plate, double layer & $1.3\cdot10^4$ & 9960 (1.4) & 0.19 (2.0) & 6770 (1.7) & 159 (2.4)\\
+plate, $1/R$, other phase & 1070 & 327 (1.2) & 0.25 (1.9) & 36.2 (1.7) & 0.22 (3.0)\\
 ellipsoid, $1/R$, other phase & 1000 & 278 (1.2) & 0.15 (1.7) & 48.0 (1.5) & 11.4 (2.4)\\
 \bottomrule
 \end{tabular}
@@ -2386,12 +2388,12 @@ Limits of the suites for the error of the solution, $\varepsilon=10^{-4}$:
 \item The same mesh with 9 and 10 levels, $\varepsilon=10^{-6}$, $n_\text{leaf}=20$ (not in the suites): $\norm{A_D-A_{\mathcal H^2}}_2=0.1$ and $0.4\,\varepsilon\norm{A_D}_2$. The error of the solution is 48 and 69\,$\varepsilon$, in the norm \eqref{eq:normD} 2.7 and 3.2\,$\varepsilon$.
 \item One diagonal entry is 0, $10^{-14}$ or $10^{-6}$: $3\,\varepsilon$ (\code{tiny_diagonal_entry}).
 \item The diagonal blocks of half of the leaves have the size 0, $10^{-14}$ or $10^{-8}$, other near blocks the size 1, $\eta=0.3$: $10\,\varepsilon$ (\code{tiny_diagonal_blocks}). With $\eta=0.5$ the entries of size 1 of some rows are in the far field, $D$ does not see them, and the error is up to $1900\,\varepsilon$.
-\item Long thin triangles, in the suites 3 plates only: Table~\ref{tab:thintriangles}. The error depends on the random numbers of the test: the worst plate ($14\times14$, $\varepsilon=10^{-6}$, $\eta=3$, $n_\text{leaf}=20$) has $E>1$ for 17 of 20 sequences.
+\item Long thin triangles, in the suites 3 plates only: Table~\ref{tab:thintriangles}. The error depends on the random numbers of the test: the worst plate ($14\times14$, $\varepsilon=10^{-6}$, $\eta=3$, $n_\text{leaf}=20$) has $E>1$ for 11 of 20 sequences.
 \item Half of the rows are 0 outside the diagonal: $3\,\varepsilon$ for the far blocks with \code{sample} 4 (\code{larger_sample_finds_a_sparse_far_field}). With \code{sample} 1 the error can be in 1 row, and \code{sampled_residual} can miss it.
 \end{itemize}
 \begin{table}[htbp]
 \centering
-\caption{Long thin triangles: $E=\norm{A_D-A_{\mathcal H^2}}_2/(\varepsilon\norm{A_D}_2)$. Plates: EFIE, 30 plates with $12\times12$ to $22\times22$ squares, $x\to x^2$ or $x^3$ on both sides, some turned or with a shear. Other bodies: 67 graded plates, wedges, needles, strips, close sheets, small bodies near a plate; EFIE, MFIE, CFIE. $N=408$ to 1408, $\varepsilon=10^{-3}$ to $10^{-10}$, $\eta=1$ to 3. Entries: mean.}\label{tab:thintriangles}
+\caption{Long thin triangles: $E=\norm{A_D-A_{\mathcal H^2}}_2/(\varepsilon\norm{A_D}_2)$. Plates: EFIE, 30 plates with $12\times12$ to $22\times22$ squares, $x\to x^2$ or $x^3$ on both sides, some turned or with a shear. Other bodies: 67 graded plates, wedges, needles, strips, close sheets, small bodies near a plate; EFIE, MFIE, CFIE. Cylinder: radius 1\,m, height 0.1\,m, 20 sectors, 8 rings; EFIE, CFIE. $N=408$ to 1408, $\varepsilon=10^{-3}$ to $10^{-10}$, $\eta=1$ to 3. Entries: mean.}\label{tab:thintriangles}
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
  & & \multicolumn{3}{c}{defaults} & \multicolumn{3}{c@{}}{\code{sample} 4}\\
@@ -2399,17 +2401,20 @@ Limits of the suites for the error of the solution, $\varepsilon=10^{-4}$:
 bodies & settings & $E>1$ & largest $E$ & entries$/N^2$ & $E>1$ & largest $E$ & entries$/N^2$\\
 \midrule
 % MEASURE: norm of D (Solver::apply(identity) - A) D against that of D A D (PEAKMOM; no program of the repository)
-plates, $n_\text{leaf}=$ 8 & 30 & 3 & 2.02 & 2.27 & 0 & 0.22 & 4.42\\
-\hphantom{plates, $n_\text{leaf}=$ }20 & 240 & 28 & 278 & 1.82 & 0 & 0.56 & 3.34\\
-\hphantom{plates, $n_\text{leaf}=$ }32 & 73 & 4 & 20.5 & 1.64 & 0 & 0.27 & 2.74\\
-\hphantom{plates, $n_\text{leaf}=$ }50 & 270 & 7 & 3.26 & 1.34 & 0 & 0.29 & 2.07\\
+plates, $n_\text{leaf}=$ 8 & 30 & 2 & 2.02 & 2.27 & 0 & 0.22 & 4.42\\
+\hphantom{plates, $n_\text{leaf}=$ }20 & 240 & 29 & 279 & 1.82 & 0 & 0.56 & 3.34\\
+\hphantom{plates, $n_\text{leaf}=$ }32 & 73 & 3 & 7.58 & 1.64 & 0 & 0.27 & 2.74\\
+\hphantom{plates, $n_\text{leaf}=$ }50 & 270 & 6 & 3.23 & 1.34 & 0 & 0.29 & 2.07\\
 \hphantom{plates, $n_\text{leaf}=$ }100 & 30 & 0 & 0.23 & 1.16 & 0 & 0.23 & 1.50\\
-plates, all & 643 & 42 & 278 & 1.59 & 0 & 0.56 & 2.70\\
+plates, all & 643 & 40 & 279 & 1.59 & 0 & 0.56 & 2.70\\
 \midrule
-other bodies & 871 & 53 & 352 & 1.71 & 2 & 1.22 & 2.98\\
+other bodies & 871 & 51 & 102 & 1.71 & 2 & 1.22 & 2.98\\
+closed flat cylinder, 25:1 & 20 & 11 & 19.2 & 1.63 & 0 & 0.89 & 2.82\\
 \bottomrule
 \end{tabular}
 \end{table}
+% MEASURE: E as in tab:thintriangles, 62 meshes x 10 random settings (eps 1e-3 to 1e-8, eta 1 to 3, nleaf 20 to 100), option gap (no program of the repository)
+62 other meshes with 10 settings each (plates with random, graded or moved cells, bodies of revolution, boxes, ellipsoids): $E>1$ for 34 settings with \code{gap} 0.3, 20 with \code{gap} 0; $E>10$ for 9 and 2; largest $E$ 187 and 21.5; entries$/N^2$ 1.62 and 1.61. The difference comes from 4 meshes with cells of very different widths: 15 settings and 1. In 1 of these \code{gap} 0 is worse: 21.5 in place of 0.97.
 
 \paragraph{Small tolerances.}
 The error follows $\varepsilon$ down to $10^{-12}$ (Table~\ref{tab:smalleps}). \code{test_rss} checks the first kind with $N=800$: error at most $2\,\varepsilon$ for $10^{-9}$, at most $\varepsilon$ for $10^{-10}$, $3\cdot10^{-11}$ and $10^{-12}$.
@@ -2764,7 +2769,7 @@ EFIE, CFIE on a fine mesh & the error of the EFIE is about $\varepsilon/(2(\kapp
 the same, plane wave & the residual grows as $1/\kappa l$, \eqref{eq:dense-mesh} & smaller \code{eps}\\
 EFIE with more than about 300 edges for each wavelength & the guard keeps the loop currents up to the root: $n_0$ up to $0.5\,N$ (Section~\ref{sec:guard}) & CFIE on closed bodies\\
 thin body that is not parallel to an axis & no gap in a coordinate: the near lists and the colours grow with $N$ (Table~\ref{tab:gap}) & turn the coordinates\\
-long thin triangles & far boxes hold points, not the supports of the RWG functions: with triangles of 300:1 and more the supports of 2 far boxes can touch, and the sample and its test can miss these 1 or 2 functions. Also thin wedges and needles. Largest error 352\,$\varepsilon$ (Table~\ref{tab:thintriangles}) & \code{sample} 4: at most $1.3\,\varepsilon$, 1.5 to 2 times the entries; better triangles\\
+long thin triangles & far boxes hold points, not the supports of the RWG functions: with triangles of about 20:1 and more (small leaves: also with good triangles) the supports of 2 far boxes can touch, and the sample and its test can miss these 1 or 2 functions. A cut at a gap can also divide the 2 sides of 1 wide cell. Examples: graded plates, thin wedges, needles, a closed flat cylinder. Largest error 279\,$\varepsilon$ (Table~\ref{tab:thintriangles}) & \code{gap} 0 if the cells have very different widths and the body is not thin (Table~\ref{tab:gap}): 34 to 20 of 620 settings above $\varepsilon$, no more entries; \code{sample} 4: at most $1.3\,\varepsilon$, 1.5 to 2 times the entries; better triangles; \emph{a box that holds the supports, not the points}\\
 small elements near large ones & the condition \eqref{eq:adm} takes the larger diameter: the near list of a box of large elements has all boxes of small elements around it, so the lists and colours grow with $N$ & element sizes that change slowly\\
 edge with 3 triangles (junction of sheets) & exception of \code{RwgKernel} (Table~\ref{tab:mesh}) & \emph{RWG functions on junctions}\\
 gap in a closed body above $10^{-6}$ of the shortest edge, $\alpha=1$ & no message, wrong current (Section~\ref{sec:rwg}) & 1 number for each point; $N=\frac32$ of the number of triangles for a closed body\\
@@ -2774,7 +2779,7 @@ corner or edge of a body inside the face of a triangle & no message; error of th
 \addlinespace
 \multicolumn{3}{@{}l}{\emph{Accuracy}}\\*
 tolerance & $\varepsilon<10^{-8}$: no truncation, larger ranks (Section~\ref{sec:recompress}) & \emph{QR or SVD in place of Grams}\\
-sample & a small body that shares a far box with other points can hide from the test \eqref{eq:idtest}: error up to $2\cdot10^4\,\varepsilon$ (Table~\ref{tab:remedies}) & \code{check} 256: about 2 times the entries; residual of all rows\\
+sample & a body that shares a far box with points that do not show the fault can hide from the test \eqref{eq:idtest}: a small body, or a small plate near a large one with a double layer. Error up to $1.3\cdot10^4\,\varepsilon$ (Table~\ref{tab:remedies}) & \code{check} 256 or \code{sample} 4 (about 2 times the entries), then the residual of all rows\\
 noise of the entries & above $\varepsilon/20$ the ranks of the ID and the build time grow, \eqref{eq:noise} & more accurate entries; larger \code{eps}\\
 pivots & rounding amplified up to $2.5\cdot10^4$ times after the remedy, \eqref{eq:guardbound} & larger \code{guard}\\
 scaling & $D$ is symmetric. If the rows and the columns need different factors, for example $\Delta A_0\Delta^{-1}$ with $\Delta_{ii}$ between $10^{-3}$ and $10^3$, the error is up to 130\,$\varepsilon$, and \code{condition_estimate} can be 26 times too low & scale the matrix before the solver\\

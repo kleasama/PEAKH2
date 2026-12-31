@@ -104,7 +104,7 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 | radar cross section | 4 pi abs(F)^2 in m^2, F = `a.far_field(x, pol, dir)`, incident wave of 1 V/m |
 | current | `x[n]`: A/m across the edge `a.edge(n)`, from triangle plus to triangle minus |
 | edges | at most 0.1 wavelengths. `eps` does not contain the error of the mesh. On a fine mesh the error of the solution is above `eps`: EFIE with more than 10 edges for each wavelength, CFIE with more than about 20, where it is smaller (handbook, "Accuracy"). Then use the CFIE on closed bodies, or a smaller `eps` |
-| 2 close sheets, a fine and a coarse half | the default `gap` 0.3 cuts the boxes between the sheets; a leaf can then be larger than `nleaf`. 0: always at the median. A thin body that is not parallel to an axis: turn the coordinates, else the number of rounds of the LU grows with N |
+| 2 close sheets, a fine and a coarse half | the default `gap` 0.3 cuts the boxes between the sheets; a leaf can then be larger than `nleaf`. 0: always at the median; more accurate for RWG cells of very different widths if the body is not thin. A thin body that is not parallel to an axis: turn the coordinates, else the number of rounds of the LU grows with N |
 | leaf size | RWG: `nleaf` 90 can make the build 10 to 20 % faster |
 | your `block` | threads call it at the same time: it writes to `out` only; an entry has the same bits in each call; entries finite, relative noise below `eps` / 20, else the build is slow |
 | all processes | equal options, points and entries; the points can differ by rounding; no check of the entries |
