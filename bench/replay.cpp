@@ -560,7 +560,7 @@ void help() {
       "1 JSON line for the run (model 0), then 1 line for each pair P x t (model 1), first the least P t.\n"
       "keys: as ph2_run (nrhs 1), and\n"
       "  speedup_*      time of the model for P = 1, t = 1 / time of the model\n"
-      "  columns        columns of the ID / columns of its first round\n"
+      "  columns        columns of the ID / columns of its first round; the entries that the scaling reads count too\n"
       "  gflops         rate of the products in the LU (1e9/s)\n"
       "  c1             time of step K1 at this rate, in flops / n^3\n");
 }

@@ -50,9 +50,8 @@ model)  # ph2_replay against the counters of ph2_run, and against the times of i
     m=$(value "$4" "$1") r=$(value "$5" "$1")
     awk -v m="$m" -v r="$r" -v a="$2" -v b="$3" 'BEGIN { exit !(r > 0 && m >= a * r && m <= b * r) }'
   }
-  model=$("$replay" n 2000 k 5 pmax 3)
-  for p in 2 3; do
-    run=$($mpirun $p "$program" n 2000 k 5) row=$(echo "$model" | grep "\"model\":1,\"P\":$p,")
+  for p in 2 3 5; do
+    row=$("$replay" n 2000 k 5 pmax $p | grep "\"model\":1,\"P\":$p,") run=$($mpirun $p "$program" n 2000 k 5)
     # LU: the model does not know which Grams are below the limit and travel as empty blocks.
     for a in "msgs_build 1 1" "msgs_factor 1 1" "msgs_solve 1 1" "MB_msg_build 0.99 1.01" \
       "MB_msg_factor 1 1.2" "MB_msg_solve 0.99 1.01"; do
