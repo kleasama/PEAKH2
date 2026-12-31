@@ -124,7 +124,7 @@ t threads. The largest process has the given memory.
 | point kernel | 128 000 | 10 | 1 x 4 | 6.7 | 5.0 | 0.20 | 9e-5 | 1686 |
 | point kernel | 128 000 | 10 | 4 x 1 | 8.0 | 4.4 | 0.17 | 9e-5 | 436 |
 | point kernel | 512 000 | 10 | 4 x 1 | 28.2 | 15.7 | 0.90 | 6e-5 | 1524 |
-| RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 8.9 | 2.1 | 0.03 | 7e-5 | 765 |
+| RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 8.9 | 2.1 | 0.03 | 6e-5 | 765 |
 | RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 30.8 | 8.2 | 0.11 | 1e-4 | 2447 |
 
 Plan 50 to 65 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
