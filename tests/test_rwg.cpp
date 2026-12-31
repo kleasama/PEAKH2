@@ -479,6 +479,16 @@ TEST(input_check_of_a_plane_mesh_is_fast) {
     CHECK_LE(seconds([&](V3 x) { return V3{x[c], x[(c + 1) % 3], x[(c + 2) % 3]}; }), 20 * turned);
 }
 
+// Some cones from a point of a bent body to its triangles have a negative volume, the full body has not.
+TEST(bent_body_with_triangles_in_any_order) {
+  const Mesh m = mapped(icosphere(3, {1, 0.3, 0.3}), [](V3 x) { return V3{x[0], x[1], x[2] + 2 * x[0] * x[0]}; });
+  const int n = int(m.t.size()) / 3;
+  Mesh mixed = m;
+  for (int t = 0; t < n; t++)
+    for (int c = 0; c < 3; c++) mixed.t[3 * t + c] = m.t[3 * (7 * t % n) + c];
+  CHECK(RwgKernel(mixed, 1, 0.5).plane_wave({1, 0, 0}, {0, 0, 1}).rows() == n * 3 / 2);
+}
+
 // EFIE: the normals have no effect.  MFIE, CFIE: normals into the region of the field, so inward for a cavity.
 TEST(rwg_accepts_each_legal_orientation) {
   const V3 pol = {0.48, 0.6, -0.64}, dir = {0.8, 0, 0.6};
