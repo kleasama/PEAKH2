@@ -1429,7 +1429,7 @@ SVD $A_{RR}=\Omega^\rr\operatorname{diag}(\sigma_i)\Omega^{\cc*}$. Set $\Up_B\ge
 \norm{T^\cc_BT^\rr_B}_2=\frac1{\min\sigma_i}\le\frac1{2\,\code{guard}\,\max(\chi_B,\sigma_{r_B})}\le\frac{2.5\cdot10^{4}}{\chi_B}\le\frac{2.5\cdot10^{4}}s\quad(\code{guard}=2\cdot10^{-5}).
 \label{eq:guardbound}
 \end{equation}
-With \eqref{eq:amplify} the rounding error of an update is about $2.5\cdot10^4u=2.8\cdot10^{-12}$ times $\norm{A_{XB}}_2\norm{A_{BY}}_2/\chi_B$ or less. The pivot ratio of the columns that stay is at least $2\,\code{guard}$, so the second test passes. Only rounding of about $n_Bu\,\sigma_{r_B}$ could make it fail; then all columns go to the skeleton: $r_B=0$, no elimination of this box on this level. The SVD runs only for a box that fails. \code{Stats::guarded} counts these boxes; \code{Stats::min_pivot} is the smallest $\varrho_B$ that passed.
+With \eqref{eq:amplify} the rounding error of an update is about $2.5\cdot10^4u=2.8\cdot10^{-12}$ times $\norm{A_{XB}}_2\norm{A_{BY}}_2/\chi_B$ or less. The pivot ratio of the columns that stay is at least $2\,\code{guard}\ge2\cdot10^{-8}$, up to a rounding error of about $n_Bu$. So the new LU needs no test. The SVD runs only for a box that fails. \code{Stats::guarded} counts these boxes; \code{Stats::min_pivot} is the smallest $\varrho_B$ that passed.
 
 \paragraph{EFIE on a fine mesh.}
 On a mesh much finer than the wavelength the loop currents of a box have singular values down to about $0.1\,(\kappa l)^2s$, $l$: edge length (EFIE sphere, $N=1920$ to 7680). Below $2\,\code{guard}\,\chi_B$, from about 300 edges for each wavelength, they stay in the skeleton up to the root. A smaller \code{guard} gives a smaller root but a larger error: with $10^{-7}$ it is 2.7 times that of the default (median, EFIE sphere, $\kappa=0.03$ to 0.08, $\varepsilon=10^{-5}$).
@@ -1437,13 +1437,11 @@ On a mesh much finer than the wavelength the loop currents of a box have singula
 \caption{Pivot of box $B$ (\code{eliminate_box})}\label{alg:pivot}
 \begin{algorithmic}[1]
 \State extend both sides and pad to the common size $k_B$, Section~\ref{sec:extension}
-\For{$i=1,2$ \textbf{while} $r_B>0$}
 \State \code{factor_redundant}: $A_{RR}\gets\Ups_{\!B}(A_{BB}\Vp_B)$; LU; $\varrho_B$, $\chi_B$ by \eqref{eq:guard}
-\If{$\varrho_B\ge\code{guard}$} \textbf{break} \EndIf
-\If{$i=1$} \code{move_weak}: SVD of $A_{RR}$; columns with $\sigma_i<2\,\code{guard}\,\max(\chi_B,\sigma_{r_B})$ to both skeletons
-\Else\ all columns to the skeleton: $r_B=0$
+\If{$\varrho_B<\code{guard}$}
+\State \code{move_weak}: SVD of $A_{RR}$; columns with $\sigma_i<2\,\code{guard}\,\max(\chi_B,\sigma_{r_B})$ to both skeletons
+\State \code{factor_redundant} for the columns that stay
 \EndIf
-\EndFor
 \State in parallel for $n_B>64$: $A_{SS}$; $H_{BS}$; $G_{SB}$; $T^\rr_B$; $T^\cc_B$ by \eqref{eq:twosided}, \eqref{eq:records}
 \State $A_{BB}\gets A_{SS}-G_{SB}H_{BS}$
 \end{algorithmic}

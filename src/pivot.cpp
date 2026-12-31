@@ -92,12 +92,7 @@ Pivot eliminate_box(Mat& a, Split u, Split v, double scale, double guard) {
   p.guarded = q.ratio < guard;
   if (p.guarded) {
     move_weak(q.ar, guard, q.largest, u, v);
-    q = factor_redundant(a, u, v, reference);
-  }
-  if (q.ratio < guard) {  // the second failure: no redundant part
-    u.move(u.r.cols());
-    v.move(v.r.cols());
-    q = factor_redundant(a, u, v, reference);
+    q = factor_redundant(a, u, v, reference);  // ratio: 2 guard or more
   }
   p.ratio = q.ratio;
   // Factors and Schur complement of A_SS.  (eq:records, eq:twosided)
