@@ -71,7 +71,7 @@ constexpr int kTag = 71;  // of all messages of Exchange
 constexpr std::int64_t kLarge = 1 << 12;  // entries (64 KB): from this size a block travels alone and without a copy
 bool large(const Mat& m) { return m.size() >= kLarge; }
 constexpr const char* kKindName[] = {"Near", "Fill", "Coup", "GramR", "GramC", "Tr", "Us", "Gs", "Tc", "Vs",
-                                     "Hs", "G", "H", "SkelU", "SkelV", "Chunk", "WorkU", "WorkV", "Vec", "Aux"};
+                                     "Hs", "G", "H", "SkelR", "SkelC", "Chunk", "WorkR", "WorkC", "Vec", "Aux"};
 static_assert(std::size(kKindName) == std::size_t(Kind::Aux) + 1);
 }  // namespace
 

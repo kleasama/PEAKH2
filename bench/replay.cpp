@@ -186,7 +186,7 @@ void Replay::id_level(int l) {
       for (int p = a; p <= b; p++)
         for (int ch : {2 * x, 2 * x + 1})
           for (Side s : {kRow, kCol})
-            clock_.send(key(s == kRow ? Kind::SkelU : Kind::SkelV, ch), o_.home(ch), p, r_.id[s][ch]);
+            clock_.send(key(s == kRow ? Kind::SkelR : Kind::SkelC, ch), o_.home(ch), p, r_.id[s][ch]);
     });
   clock_.deliver();
   const auto candidates = [&](int x, Side s) {
@@ -200,7 +200,7 @@ void Replay::id_level(int l) {
         const int p = a + i % (b - a + 1);
         const double entries = candidates(x, s) * (tile[i + 1] - tile[i]);
         clock_.work(p, kSample, entries);
-        clock_.send(key(s == kRow ? Kind::WorkU : Kind::WorkV, x, i), p, o_.home(x), entries);
+        clock_.send(key(s == kRow ? Kind::WorkR : Kind::WorkC, x, i), p, o_.home(x), entries);
       }
     }
   });
@@ -219,8 +219,8 @@ void Replay::id_level(int l) {
 void Replay::couplings() {
   for (int l = ls_.top; l <= t_.depth; l++)
     for_couplings(l, [&](int x, int y, int own) {
-      clock_.send(key(Kind::SkelU, x), o_.home(x), own, r_.id[kRow][x]);
-      clock_.send(key(Kind::SkelV, y), o_.home(y), own, r_.id[kCol][y]);
+      clock_.send(key(Kind::SkelR, x), o_.home(x), own, r_.id[kRow][x]);
+      clock_.send(key(Kind::SkelC, y), o_.home(y), own, r_.id[kCol][y]);
       clock_.work(own, kBlock, double(r_.id[kRow][x]) * r_.id[kCol][y]);
     });
   clock_.deliver();
@@ -256,8 +256,8 @@ void Replay::recompress() {
     clock_.deliver();
     for_couplings(l, [&](int x, int y, int own) {
       clock_.work(own, kRecomp, 8 * id(x, kRow) * id(y, kCol) * (id(x, kRow) + id(y, kCol)));
-      clock_.send(key(Kind::WorkU, x, y), own, o_.home(x), packed(x, kRow));
-      clock_.send(key(Kind::WorkV, x, y), own, o_.home(y), packed(y, kCol));
+      clock_.send(key(Kind::WorkR, x, y), own, o_.home(x), packed(x, kRow));
+      clock_.send(key(Kind::WorkC, x, y), own, o_.home(y), packed(y, kCol));
     });
     clock_.run();
     clock_.deliver();

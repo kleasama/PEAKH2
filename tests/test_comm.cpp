@@ -136,8 +136,8 @@ TEST(a_missing_block_is_an_error_with_its_name) {
   const std::map<Kind, std::string> names = {
       NAMED(Near),  NAMED(Fill),  NAMED(Coup),  NAMED(GramR), NAMED(GramC),
       NAMED(Tr),    NAMED(Us),    NAMED(Gs),    NAMED(Tc),    NAMED(Vs),
-      NAMED(Hs),    NAMED(G),     NAMED(H),     NAMED(SkelU), NAMED(SkelV),
-      NAMED(Chunk), NAMED(WorkU), NAMED(WorkV), NAMED(Vec),   NAMED(Aux)};
+      NAMED(Hs),    NAMED(G),     NAMED(H),     NAMED(SkelR), NAMED(SkelC),
+      NAMED(Chunk), NAMED(WorkR), NAMED(WorkC), NAMED(Vec),   NAMED(Aux)};
 #undef NAMED
   CHECK(names.size() == std::size_t(Kind::Aux) + 1);
   for (const auto& [kind, name] : names) CHECK(text(kind, 7, 5) == "block " + name + " (7, 5) is missing");

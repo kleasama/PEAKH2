@@ -174,10 +174,10 @@ struct IdSide {
   int fit = 0, single = 0;         // sizes of the sample and of the test columns with weight 1
   std::vector<int> tile_begin{0};  // first column of each tile, then the number of columns
   int tiles() const { return int(tile_begin.size()) - 1; }
-  std::uint64_t tile(int i) const { return key(side == kRow ? Kind::WorkU : Kind::WorkV, x, i); }
+  std::uint64_t tile(int i) const { return key(side == kRow ? Kind::WorkR : Kind::WorkC, x, i); }
 };
 
-std::uint64_t skeleton_key(int x, Side s) { return key(s == kRow ? Kind::SkelU : Kind::SkelV, x); }
+std::uint64_t skeleton_key(int x, Side s) { return key(s == kRow ? Kind::SkelR : Kind::SkelC, x); }
 // Message: the skeletons of the children of all boxes of a level, for the group of the parent.
 BlockMap child_skeletons(Context& c, const H2& h, int level) {
   Exchange ex(c.comm);

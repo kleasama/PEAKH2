@@ -27,7 +27,7 @@ struct Owner {
 Owner build_owner(const Tree& t, const Lists& l, int procs);
 
 enum class Kind : std::uint64_t {
-  Near, Fill, Coup, GramR, GramC, Tr, Us, Gs, Tc, Vs, Hs, G, H, SkelU, SkelV, Chunk, WorkU, WorkV, Vec, Aux
+  Near, Fill, Coup, GramR, GramC, Tr, Us, Gs, Tc, Vs, Hs, G, H, SkelR, SkelC, Chunk, WorkR, WorkC, Vec, Aux
 };
 // Key of block (x, y): kind (6 bits), x, y (29 bits each); and its parts.  (eq:key, tab:kinds)
 std::uint64_t key(Kind k, int x, int y = 0);

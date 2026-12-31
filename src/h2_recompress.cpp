@@ -84,7 +84,7 @@ Mat weight_term(const Context& c, const H2& h, const Sides& gram, const BlockMap
   hermitise(z);
   return z;
 }
-// Message: the terms from other owners at the homes, key (WorkU or WorkV, x, y).
+// Message: the terms from other owners at the homes, key (WorkR or WorkC, x, y).
 BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap& got, int level) {
   const Owner& o = c.owner;
   struct Task { int x, y; Side s; Mat* out; };
@@ -93,11 +93,11 @@ BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap
   Exchange ex(c.comm);
   for (int x : c.groups(level))
     for (int y : c.lists.far[x]) {
-      const auto u = key(Kind::WorkU, x, y), v = key(Kind::WorkV, x, y);
+      const auto u = key(Kind::WorkR, x, y), v = key(Kind::WorkC, x, y);
       const int own = o.own(x, y);
       ex.add(u, own, o.home(x));
       ex.add(v, own, o.home(y));
-      ex.add(key(Kind::WorkV, y, x), o.own(y, x), o.home(x));
+      ex.add(key(Kind::WorkC, y, x), o.own(y, x), o.home(x));
       if (own == c.rank && !c.mine(x)) tasks.push_back({x, y, kRow, &out[u]});
       if (own == c.rank && !c.mine(y)) tasks.push_back({x, y, kCol, &out[v]});
     }
@@ -139,7 +139,7 @@ Mat far_weight(const Context& c, const H2& h, const Sides& gram, const BlockMap&
   for (int y : c.lists.far[x]) {
     const int i = s == kRow ? x : y, j = s == kRow ? y : x;  // coupling block C(i, j)
     if (c.owner.own(i, j) == c.rank) z.add(0, 0, weight_term(c, h, gram, got, i, j, s));
-    else z.add(0, 0, at(remote, key(s == kRow ? Kind::WorkU : Kind::WorkV, i, j)));
+    else z.add(0, 0, at(remote, key(s == kRow ? Kind::WorkR : Kind::WorkC, i, j)));
   }
   return z;
 }
