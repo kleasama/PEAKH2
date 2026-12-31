@@ -153,7 +153,8 @@
   doc: [tab:tests, eq:idtest]
   src: [tests/test_tree.cpp#columns_that_test_the_id, tests/test_tree.cpp#each_far_box_has_a_test_column,
         tests/test_tree.cpp#test_columns_of_the_far_boxes_leave_no_point_out,
-        tests/test_h2.cpp#test_columns_at_a_random_place, tests/test_h2.cpp#boxes_that_fail_the_test_get_a_larger_sample,
+        tests/test_h2.cpp#test_column_also_in_a_box_with_a_near_column,
+        tests/test_h2.cpp#boxes_that_fail_the_test_get_a_larger_sample,
         tests/test_h2.cpp#product_of_2_spheres_with_different_points,
         tests/test_h2.cpp#product_of_a_plate_and_a_small_sphere,
         tests/test_h2.cpp#random_columns_find_a_fault_in_the_distant_field,

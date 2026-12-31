@@ -137,7 +137,7 @@ RwgKernel thin_triangles(int nx, int ny, const F& f, const G& g) {
 }
 double cube(double x) { return x * x * x; }
 }  // namespace
-// If the spread points take the columns nearest to a box into its sample, the test does not see the fault: 166 eps.
+// If the spread points take the columns nearest to a box into its sample, the test does not see the fault: 20 eps.
 // Only with 3 processes: 20 s on 1 core, and the bits do not depend on P.
 TEST(product_on_a_plate_with_thin_triangles) {
   if (check::procs() != 3) return;
@@ -150,9 +150,8 @@ TEST(test_columns_from_the_lists_of_the_ancestors) {
   if (check::procs() != 3) return;
   within("efie", whole_error(thin_triangles(15, 15, cube, cube), options(1e-3, 20)), 1e-3);
 }
-// If a test column of a far box is the next one in the order of the sample, both leave out the same points: 26 eps.
-// Only with 3 processes, as above.
-TEST(test_columns_at_a_random_place) {
+// A far box with a near column needs a second test column: without it 27 eps.  Only with 3 processes, as above.
+TEST(test_column_also_in_a_box_with_a_near_column) {
   if (check::procs() != 3) return;
   const auto both_ends = [](double x) { return (x < 0.5 ? std::pow(2 * x, 4) : 2 - std::pow(2 - 2 * x, 4)) / 2; };
   const auto a = thin_triangles(19, 19, both_ends, [](double y) { return 0.6 * y; });
@@ -222,7 +221,7 @@ TEST(random_columns_find_a_fault_in_the_distant_field) {
     s.build();
     return rel_diff(s.gather(s.apply(s.scatter(b))), y) / o.eps;
   };
-  CHECK_LE(product_error(), 0.05);  // 0.02; 0.3 without the random columns
+  CHECK_LE(product_error(), 0.03);  // 0.018; 0.058 without the random columns
   o.check = 0;
   CHECK_LE(3, product_error());  // the case needs the test
 }
@@ -752,7 +751,7 @@ TEST(eta_and_id_factor_have_their_effect) {
     Context c(*a, o, MPI_COMM_WORLD);
     return double(total(build_h2(c).ru));
   };
-  CHECK_LE(1.1 * id_ranks(20), id_ranks(200));  // 1276, 1545
+  CHECK_LE(1.1 * id_ranks(20), id_ranks(200));  // 1287, 1551
 }
 
 TEST(empty_input_and_a_lost_near_block) {

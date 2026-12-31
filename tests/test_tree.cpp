@@ -494,4 +494,7 @@ TEST(test_columns_of_the_far_boxes_leave_no_point_out) {
     columns.push_back(int(t.n) + i);  // not a point of the tree
   }
   CHECK(std::int64_t(seen.size()) == far_size(t, l, s));
+  const auto a = far_each(t, l, s, {}), b = far_each(t, l, s - 1, {});  // 2 sisters take other points of the same boxes
+  const auto shared = a.size() - l.far[s].size();
+  CHECK(shared > 0 && !std::equal(a.end() - shared, a.end(), b.end() - shared));
 }
