@@ -381,8 +381,8 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
   CHECK_LE(error(c, h, d).far / c.opt.eps, 3);
 }
 
-// x = 1: the errors of all far entries add.  With the floor 0.02 eps s / id_factor alone: 0.9 eps, and it grows like N.
-// With the factor 1.5 in the floor of find_basis: 0.66 eps.
+// x = 1: the errors of all far entries add.  With the floor 0.02 eps s / id_factor alone: 0.79 eps, with growth like N;
+// with the factor 1.5 in the floor of find_basis: 0.64 eps.
 // Only with threads: 7 s on 1 core.
 TEST(error_for_a_smooth_vector_grows_slowly) {
   if (check::procs() > 1 || omp_get_max_threads() == 1) return;
@@ -390,6 +390,7 @@ TEST(error_for_a_smooth_vector_grows_slowly) {
   const auto a = body(n);
   Context c(*a, options(1e-4, 50), MPI_COMM_WORLD);
   const H2 h = build_blocks(c);
+  CHECK_LE(total(h.ru), 98300);  // 97335; with the factor 0.5 in the floor: 99214
   Mat x(n, 1);
   for (int i = 0; i < n; i++) x(i, 0) = 1.0;
   const Mat y = h2_apply(c, h, x);

@@ -395,18 +395,20 @@ TEST(columns_that_test_the_id) {
     }
     return d;
   };
-  int upper = 0;  // test boxes from the lists of the ancestors
+  int left_out = 0;  // boxes that are not among the nearest
   for (int s = t.first(l.top); s < t.nodes(); s++) {
     std::vector<int> smp = far_sample(t, l, spread, s, 40);
-    const auto near = far_nearest(t, l, x, s, 6, smp);
-    // Independent rule: the 6 nearest boxes of all lists, from each the nearest point that is not in the sample.
+    const int count = s % 2 == 0 ? 16 : 100;  // the default; all boxes
+    const auto near = far_nearest(t, l, x, s, count, smp);
+    // Independent rule: the nearest boxes of all lists, from each the nearest point that is not in the sample.
     std::vector<std::pair<double, int>> box;
     for (int a = s; a >= 1; a >>= 1)
       for (int y : l.far[a]) box.emplace_back(dist(t.box[s], t.box[y]), y);
     std::sort(box.begin(), box.end());
+    left_out += int(box.size()) > count;
+    CHECK(box.size() < 100);
     std::size_t k = 0;
-    for (std::size_t b = 0; b < std::min<std::size_t>(6, box.size()); b++) {
-      upper += level_of(box[b].second) < level_of(s);
+    for (std::size_t b = 0; b < std::min<std::size_t>(count, box.size()); b++) {
       double best = 1e300;
       for (int i = t.beg[box[b].second]; i < t.end[box[b].second]; i++)
         if (std::find(smp.begin(), smp.end(), i) == smp.end()) best = std::min(best, off(s, i));
@@ -431,7 +433,7 @@ TEST(columns_that_test_the_id) {
     CHECK(std::includes(far.begin(), far.end(), q.begin(), q.end()));
     CHECK(q.size() > 0.95 * far.size() || far.empty());  // no part of the far field is left out
   }
-  CHECK(upper > 0);
+  CHECK(left_out > 0);
   CHECK(far_random(t, l, 1, 10, 0).empty() && far_nearest(t, l, x, 1, 10, {}).empty());
   std::vector<int> v{5, 1};
   add_new(v, {1, 7, 5, 7, 2});
