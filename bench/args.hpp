@@ -43,7 +43,7 @@ inline const Setting kSettings[] = {
     {"nleaf", &ph2::Options::nleaf, "target of the leaf size; with cuts at gaps a leaf can be larger"},
     {"gap", &ph2::Options::gap, "cut a box at a coordinate gap above gap x side, near its middle; 0: median split"},
     {"sample", &ph2::Options::sample, "scale of the first far-field sample; larger for a sparse far field"},
-    {"check", &ph2::Options::check, "near and random test columns (each) of the ID; 1 in each other far box; 0: none"},
+    {"check", &ph2::Options::check, "near and random test columns (each) of the ID; 1 in each far box; 0: none"},
     {"equilibrate", &ph2::Options::equilibrate, "1: scale A to D A D, for meshes with small and large elements"},
     {"id_factor", &ph2::Options::id_factor, "ID tolerance = eps / id_factor"},
     {"guard", &ph2::Options::guard, "smallest pivot ratio (1e-8 or more); weaker directions go to the skeleton"},

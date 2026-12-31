@@ -50,14 +50,20 @@ model)  # ph2_replay against the counters of ph2_run, and against the times of i
     m=$(value "$4" "$1") r=$(value "$5" "$1")
     awk -v m="$m" -v r="$r" -v a="$2" -v b="$3" 'BEGIN { exit !(r > 0 && m >= a * r && m <= b * r) }'
   }
-  for p in 2 3 5; do
-    row=$("$replay" n 2000 k 5 pmax $p | grep "\"model\":1,\"P\":$p,") run=$($mpirun $p "$program" n 2000 k 5)
+  counters() {  # P, least msgs_build of the model / run, case
+    p=$1 least=$2
+    shift 2
+    row=$("$replay" "$@" pmax $p | grep "\"model\":1,\"P\":$p,") run=$($mpirun $p "$program" "$@")
     # LU: the model does not know which Grams are below the limit and travel as empty blocks.
-    for a in "msgs_build 1 1" "msgs_factor 1 1" "msgs_solve 1 1" "MB_msg_build 1 1" \
+    for a in "msgs_build $least 1" "msgs_factor 1 1" "msgs_solve 1 1" "MB_msg_build 1 1" \
       "MB_msg_factor 1 1.2" "MB_msg_solve 0.99 1.01"; do
-      agree $a "$row" "$run" || fault "P = $p, ${a%% *}: model $m, run $r"
+      agree $a "$row" "$run" || fault "$*, P = $p, ${a%% *}: model $m, run $r"
     done
-  done
+  }
+  counters 2 1 n 2000 k 5
+  counters 3 1 n 2000 k 5
+  counters 5 1 n 2000 k 5
+  counters 3 0.98 case plates n 2000 k 25  # some IDs have 2 rounds; the model sends all their tiles in 1 message
   for i in 1 2 3; do  # a busy machine can stop a run between 2 phases
     model=$("$replay" n 2000 k 5 pmax 1)
     run=$(echo "$model" | sed -n 1p) row=$(echo "$model" | sed -n 2p)
