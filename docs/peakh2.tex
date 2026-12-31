@@ -1806,7 +1806,11 @@ No key travels, because both sides know the list. The receiver compares the leng
 \paragraph{Order.}
 All MPI messages have the same tag. MPI matches those from 1 process in the order of their sends, if each receive names this process. The sender sends the large blocks in the order of the keys, and the receiver posts its receives in the same order. All processes run the exchanges in the same order, each one after the end of the one before. So the $i$-th receive from a process gets its $i$-th message, also if this process is already some waves ahead. A receive from any source would break this rule.
 \paragraph{Large blocks.}
-On the coarse levels a panel goes to most of the processes. With a copy for each destination the largest peak of 1 process in the LU does not fall with $P$, so a block of 4096 entries (64\,KB) or more travels without a copy. The packing of the smaller blocks keeps the number of messages small. Between processes of 1 computer limits of 512 to 8192 entries need about the same time. 1 message with a derived datatype would also need no copy, but Open MPI moves it in small parts: the LU is 2 to 3 times slower if other programs use the same cores.
+On the coarse levels a panel goes to most of the processes. So a block of 4096 entries (64\,KB) or more travels without a copy.
+% MEASURE: ph2_run case rwg n 9 k 5 with P 8 and 16 (key MB_peak_max); with copies: the same with commit 8886e7e
+For the RWG sphere with $N=2430$ the largest peak of 1 process is 15.4\,MB for $P=8$ and 9.2\,MB for $P=16$; with a copy for each destination it is 23.5 and 37.6\,MB. The packing of the smaller blocks keeps the number of messages small. Between processes of 1 computer limits of 512 to 8192 entries need about the same time.
+% MEASURE: t_factor of ph2_run case rwg n 9 k 5 and case ellipsoid n 16000 k 5 next to 2 endless loops, 4x1 and 8x1, medians of 12 runs in turn, second machine of tab:scaling (derived datatype: no program of the repository)
+1 message with a derived datatype would also need no copy, but Open MPI moves it in small parts: on 4 cores, with 2 other busy programs, the LU for $4\times1$ and $8\times1$ is 2 to 3 times slower.
 % MEASURE: count of MPI_Waitall by a PMPI library, ph2_run case rwg n 9 k 5 with P 16; case ellipsoid n 32000 k 10 with P 4 to 16 (no program of the repository)
 An exchange has few open messages: at most 225 sends and receives of 1 process for the RWG sphere with $N=2430$ and $P=16$, 28 for the ellipsoid with $N=32\,000$ and $P=4$ to 16.
 \paragraph{Sums and broadcasts.}
