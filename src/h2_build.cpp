@@ -171,7 +171,7 @@ struct IdSide {
   int want;                        // size of the next sample
   std::vector<int> cand;           // candidates C_X: DoFs of a leaf, or the skeletons of the 2 children
   std::vector<int> smp{};          // columns: the sample J_X, then the test columns
-  int fit = 0, near = 0;           // sizes of the sample and of the test columns with weight 1
+  int fit = 0, single = 0;         // sizes of the sample and of the test columns with weight 1
   std::vector<int> tile_begin{0};  // first column of each tile, then the number of columns
   int tiles() const { return int(tile_begin.size()) - 1; }
   std::uint64_t tile(int i) const { return key(side == kRow ? Kind::WorkU : Kind::WorkV, x, i); }
@@ -231,7 +231,7 @@ void add_columns(const Context& c, const Points& p, IdSide& w) {
   w.fit = int(w.smp.size());
   add_new(w.smp, near);
   if (c.opt.check > 0) add_new(w.smp, far_each(c.tree, c.lists, w.x, w.smp));
-  w.near = int(w.smp.size()) - w.fit;
+  w.single = int(w.smp.size()) - w.fit;
   add_new(w.smp, far_random(c.tree, c.lists, w.x, c.opt.check, 2 * w.want + w.side));
   while (w.tile_begin.back() < int(w.smp.size()))
     w.tile_begin.push_back(std::min(w.tile_begin.back() + tile, int(w.smp.size())));
@@ -266,9 +266,9 @@ void sample_tiles(Context& c, const Points& p, std::vector<IdSide>& sides, Block
   ex.run(std::move(sent), tiles, c.st.c_build);
 }
 
-// Test of the ID of f(:, 0..m-1) on the other columns of f.  Each of the first `near` test columns stands for
+// Test of the ID of f(:, 0..m-1) on the other columns of f.  Each of the first `single` test columns stands for
 // itself, the random ones stand for the whole far field.  (eq:idtest)
-bool passes(const Mat& f, const RowId& id, int m, int near) {
+bool passes(const Mat& f, const RowId& id, int m, int single) {
   constexpr double margin = 10;  // permitted error in units of the cut
   const int n = f.rows(), h = f.cols() - m, r = int(id.piv.size());
   if (h == 0 || n == r) return true;
@@ -276,11 +276,11 @@ bool passes(const Mat& f, const RowId& id, int m, int near) {
   for (int j = 0; j < h; j++)
     for (int i = 0; i < r; i++) sk(i, j) = e(id.piv[i], j);
   gemm('N', 'N', -1.0, id.p, sk, 1.0, e);
-  const double rest = h > near ? double(m) / (h - near) : 0;
+  const double rest = h > single ? double(m) / (h - single) : 0;
   double worst = 0;
   for (int i = 0; i < n; i++) {
     double v = 0;
-    for (int j = 0; j < h; j++) v += (j < near ? 1 : rest) * std::norm(e(i, j));
+    for (int j = 0; j < h; j++) v += (j < single ? 1 : rest) * std::norm(e(i, j));
     worst = std::max(worst, v);
   }
   return std::sqrt(worst) <= margin * id.cut;
@@ -297,7 +297,7 @@ bool find_basis(const Context& c, H2& h, const IdSide& w, const BlockMap& tiles)
   const double cols = std::min(1.0, w.fit / std::max(1.0, double(far_size(c.tree, c.lists, w.x))));
   const double floor = std::min(c.absolute_cut(tol), std::sqrt(rows * cols) * tol * c.norm);
   RowId id = row_id(f.block(0, 0, f.rows(), w.fit), tol, floor);
-  const bool good = passes(f, id, w.fit, w.near);
+  const bool good = passes(f, id, w.fit, w.single);
   std::vector<int>& skel = (w.side == kRow ? h.su : h.sv)[w.x];
   skel.clear();
   for (int p : id.piv) skel.push_back(w.cand[p]);
