@@ -39,6 +39,10 @@
   is: "table of keys from the JSON lines: 1 row for the repetitions of a run, least and largest value"
   src: [scripts/show.py]
   uses: [bench.run]
+- id: bench.nodes
+  is: "ph2_run on several nodes: equal program and CPU, transport, pinned threads, equal x_hash, residual"
+  src: [scripts/nodes.sh]
+  uses: [bench.run, bench.hash, bench.show, solver.residual]
 - id: bench.blocks
   is: "ph2_blocks: block partition and ranks of the H2-matrix as data of a handbook figure"
   src: [bench/blocks.cpp]
