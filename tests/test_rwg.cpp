@@ -636,8 +636,8 @@ TEST(far_pairs_have_the_accuracy_of_peakmom) {
   // Small k d, large distance: each rule has only its rounding error left.
   for (int q : {7, 12, 16}) {
     const FarError f = far_errors(0.02, 60, 1.2, q).at(q);
-    CHECK_LE(f.l, 1e-9);
-    CHECK_LE(f.nk, 1e-9);
+    CHECK_LE(f.l, 1e-12);
+    CHECK_LE(f.nk, 2e-11);
   }
 }
 

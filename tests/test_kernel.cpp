@@ -39,9 +39,9 @@ TEST(point_weights_integrate_polynomials) {
     x2 += s.w * x[0] * x[0], z2 += s.w * x[2] * x[2], xy += s.w * x[0] * x[1], z += s.w * x[2];
   }
   for (std::size_t i = 0; i < p.x.size(); i += 3) q += p.w * p.x[i] * p.x[i + 1] * p.x[i + 2];
-  CHECK_LE(std::abs(x2 - 4 * pi / 3), 1e-3);
-  CHECK_LE(std::abs(z2 - 4 * pi / 3), 1e-3);
-  CHECK_LE(std::abs(xy), 1e-3);
+  CHECK_LE(std::abs(x2 - 4 * pi / 3), 1e-5);
+  CHECK_LE(std::abs(z2 - 4 * pi / 3), 1e-5);
+  CHECK_LE(std::abs(xy), 1e-5);
   CHECK_LE(std::abs(z), 1e-12);  // the heights are symmetric
   CHECK_LE(std::abs(q - 0.3 / 4), 1e-14);  // plate at z = 0.3 only
 }
