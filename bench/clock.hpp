@@ -65,7 +65,7 @@ class Clock {
   void send(std::uint64_t item, int from, int to, double words) {
     if (from != to) items_.push_back({from, to, item, words});
   }
-  // As ph2::Exchange::run: 1 message for each pair of processes, with 1 more word for each item.
+  // As ph2::CommStats: 1 message for each pair of processes, with 1 more word for each item.
   void deliver() {
     std::sort(items_.begin(), items_.end());
     items_.erase(std::unique(items_.begin(), items_.end()), items_.end());

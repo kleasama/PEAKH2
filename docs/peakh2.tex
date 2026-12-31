@@ -1972,7 +1972,7 @@ Task $j$ has the time $T_j$. Its chain $S_j\le T_j$ is the longest sequence of i
 \max\Big(\max_jS_j,\ \frac1t\sum_jT_j+\frac12\Big(1-\frac1t\Big)\max_jS_j\Big).
 \label{eq:wave}
 \end{equation}
-Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$, a fit to measured chains ($N=64\,000$, $\kappa=44$) with both bases in parallel. Other tasks: $S_j=T_j$. The model does not contain the memory bandwidth, network load and noise of the system. Its values are no measurement.
+Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$, a fit to measured chains ($N=64\,000$, $\kappa=44$) with both bases in parallel. Other tasks: $S_j=T_j$. The model does not contain the memory bandwidth, network load and noise of the system, or the latency of the large blocks (Section~\ref{sec:exchange}). Its values are no measurement.
 
 \paragraph{Check of the model.}
 % MEASURE: ph2_replay n 32000 k 10 pmax 8 and ph2_run with P = 2 to 8 (keys MB_msg_*, msgs_*); case rwg n 5 k 3; k 1 with P 2
