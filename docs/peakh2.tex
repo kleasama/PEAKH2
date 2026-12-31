@@ -338,7 +338,7 @@ $q$, $i$, $j$, $c$ & counters; $c$ also: number of candidates & each section\\
 \label{ch:integral}
 \section{Fields of a surface current}
 \label{sec:fields}
-This section writes the scattered field as operators on the surface current. Body: perfect electric conductor (PEC) with surface $\mathcal S$, unit normal $\nrm$ to the exterior, exterior medium $(\kappa,\zeta)$ with permeability $\mu$ and permittivity $\epsilon_\mathrm e$. The unknown is the surface current $\vc J$. With $R=|\vc r-\vc r'|$:
+Body: perfect electric conductor (PEC) with surface $\mathcal S$, unit normal $\nrm$ to the exterior, exterior medium $(\kappa,\zeta)$ with permeability $\mu$ and permittivity $\epsilon_\mathrm e$. The unknown is the surface current $\vc J$. With $R=|\vc r-\vc r'|$:
 \begin{equation}
 g(\vc r,\vc r')=\frac{e^{\ii\kappa R}}{4\pi R}.
 \label{eq:green}
@@ -446,7 +446,7 @@ Z^{\mathcal M}_{mn}=\tfrac12\langle\vc f_m,\vc f_n\rangle+\langle\nrm\times\vc f
 
 \section{Row scaling}
 \label{sec:scaling}
-This section gives the linear system of the code. Divide each row of \eqref{eq:cfie} by $\zeta$; the solution $x$ does not change:
+Divide each row of \eqref{eq:cfie} by $\zeta$; the solution $x$ does not change:
 \begin{equation}
 A_{mn}=\alpha Z^{\mathcal L}_{mn}+(1-\alpha)Z^{\mathcal M}_{mn},\qquad
 b_m=\frac\alpha\zeta\langle\vc f_m,\vc E^{inc}\rangle+(1-\alpha)\langle\vc f_m,\nrm\times\vc H^{inc}\rangle .
@@ -722,7 +722,7 @@ On the leaf level $\eta=2$ has less than half of the neighbours, ring boxes and 
 %======================================================================================
 \chapter{H2 construction}
 \label{ch:h2}
-The build goes from the leaves to level $\ell_\text{top}$. For each box it takes a sample of far columns (Section~\ref{sec:sample}), finds the skeleton with a pivoted QR (Section~\ref{sec:id}) and tests it with other columns (Section~\ref{sec:idtest}). Then the couplings are entries of $A$ (Section~\ref{sec:coupling}), and a recompression makes the bases orthonormal and smaller (Section~\ref{sec:recompress}).
+The build goes from the leaves to level $\ell_\text{top}$ (Algorithm~\ref{alg:id}). For each box it takes a sample of far columns (Section~\ref{sec:sample}), finds the skeleton with a pivoted QR (Section~\ref{sec:id}) and tests it with other columns (Section~\ref{sec:idtest}). Then the couplings are entries of $A$ (Section~\ref{sec:coupling}), and a recompression makes the bases orthonormal and smaller (Section~\ref{sec:recompress}).
 
 \section{Form}
 \label{sec:h2form}
@@ -1024,7 +1024,7 @@ ellipsoid, $1/R$, other phase & 1000 & 278 (1.2) & 0.15 (1.7) & 48.0 (1.5) & 11.
 
 \section{Noise of the entries}
 \label{sec:noise}
-This section gives the accuracy that a kernel must have. The kernel gives $A_{ij}(1+\xi_{ij})$. Let the $\xi_{ij}$ be independent of each other with size $\xi$ (noise). Noise has full rank. In $M$ each row gets a noise part with norm up to about $\xi|R_{00}|$, and the QR cannot remove it with the other rows, because $m_\text{QR}>c$. So $|R_{ii}|$ does not fall below about $\xi|R_{00}|$. The cut in \eqref{eq:rank} is $\frac\varepsilon{20}|R_{00}|$. The condition is
+The kernel gives $A_{ij}(1+\xi_{ij})$. Let the $\xi_{ij}$ be independent of each other with size $\xi$ (noise). Noise has full rank. In $M$ each row gets a noise part with norm up to about $\xi|R_{00}|$, and the QR cannot remove it with the other rows, because $m_\text{QR}>c$. So $|R_{ii}|$ does not fall below about $\xi|R_{00}|$. The cut in \eqref{eq:rank} is $\frac\varepsilon{20}|R_{00}|$. The condition is
 \begin{equation}
 \xi\lesssim\varepsilon_\text{ID}=\frac{\varepsilon}{20}\quad\text{relative to the far field of the box.}
 \label{eq:noise}
@@ -1077,7 +1077,7 @@ Equation \eqref{eq:id-error} bounds $e^U$ and $e^V$ only for the rows and column
 
 \section{Gram recompression}
 \label{sec:recompress}
-The ID bases are not orthonormal, and the ranks of $\varepsilon_\text{ID}$ are too large for $\varepsilon$. The recompression makes orthonormal nested bases with the ranks of $\varepsilon$. The method follows the total weights of \cite{boerm2010,boerm2023}, with Gram matrices in place of QR factors. A Gram matrix is a sum over blocks, so it is easy to distribute.
+The ID bases are not orthonormal, and the ranks of $\varepsilon_\text{ID}$ are too large for $\varepsilon$. The recompression (Algorithm~\ref{alg:recompress}) makes orthonormal nested bases with the ranks of $\varepsilon$. The method follows the total weights of \cite{boerm2010,boerm2023}, with Gram matrices in place of QR factors. A Gram matrix is a sum over blocks, so it is easy to distribute.
 \paragraph{Weights.}
 The far-field block row of $X$ is $A_\text{ID}(X,\mathcal F_X)=U_X\Upsilon_X^{*}$. By \eqref{eq:farfield} and \eqref{eq:h2} the parts of $\Upsilon_X^{*}$ are $C_{XY}V_Y^{*}$ for $Y\in\Far(X)$ and $E_X\Upsilon_{X^+}^{*}$. So $Z^U_X=\Upsilon_X^{*}\Upsilon_X$ is
 \begin{equation}
@@ -1257,7 +1257,7 @@ The method is RS-S: recursive skeletonisation with strong admissibility \cite{mi
 \caption{Elimination of box $B$. $X,Y\in\Near(B)$ with $Y\in\Ring(X)$; $M\in\Ring(B)$. (b)~The rows and columns $R$ have no far field; their fill has a norm of at most $\tau_B$, \eqref{eq:dropped}, and is dropped. (c)~The update makes fill in the far block $(X,Y)$. $G$, $H$ are stored.}
 \label{fig:elimination}
 \end{figure}
-The LU goes from level $L$ to $\ell_\text{top}$, then to the dense root. The active unknowns of a box are its DoFs (leaf) or the skeleton coordinates of its 2 children. Let $\tilde U_B$ be $U_B$ (leaf) or the padded stack \eqref{eq:parentbasis} (parent), and $\tilde V_B$ the same for the columns. Both have orthonormal columns.
+The LU goes from level $L$ to $\ell_\text{top}$, then to the dense root. The active unknowns of a box are its DoFs (leaf) or the skeleton coordinates of its 2 children. Let $\tilde U_B$ be $U_B$ (leaf) or the padded stack \eqref{eq:parentbasis} (parent), and $\tilde V_B$ the same for the columns. Both have orthonormal columns. Table~\ref{tab:state} gives the blocks in these coordinates.
 \begin{table}[H]
 \centering
 \caption{Blocks of a level in active coordinates.}\label{tab:state}
@@ -1449,7 +1449,7 @@ On a mesh much finer than the wavelength the loop currents of a box have singula
 
 \section{Level change}
 \label{sec:level}
-The skeleton unknowns of 2 children become the active unknowns of their parent, $n_X=k_{X_1}+k_{X_2}$. This section gives the blocks and the bases of the parent. The skeleton order makes $\hat U_{X_a}^{*}\tilde U_{X_a}=[I;0]$ and $\hat V_{Y_b}^{*}\tilde V_{Y_b}=[I;0]$. So a coupling block in skeleton coordinates is
+The skeleton unknowns of 2 children become the active unknowns of their parent, $n_X=k_{X_1}+k_{X_2}$. The skeleton order makes $\hat U_{X_a}^{*}\tilde U_{X_a}=[I;0]$ and $\hat V_{Y_b}^{*}\tilde V_{Y_b}=[I;0]$. So a coupling block in skeleton coordinates is
 \begin{equation}
 \hat U_{X_a}^{*}\big(\tilde U_{X_a}C_{X_aY_b}\tilde V_{Y_b}^{*}\big)\hat V_{Y_b}=\begin{bmatrix}C_{X_aY_b}&0\\0&0\end{bmatrix}=:\operatorname{pad}(C_{X_aY_b}).
 \label{eq:pad}
@@ -1514,7 +1514,7 @@ The LU changes the matrix by about $\varepsilon s$ (Section~\ref{sec:error}), so
 
 \section{Solve}
 \label{sec:solve}
-The solve replays the eliminations on the right-hand side, up the tree and down again. \code{Solver::solve} scales $b$ and $x$ with $D$ (Table~\ref{tab:equilibrate-use}). Forward sweep, in the order of Algorithm~\ref{alg:rss}. Equation \eqref{eq:rowR} and the elimination of $z_B$ give
+The solve replays the eliminations on the right-hand side, up the tree and down again (Algorithm~\ref{alg:solve}). \code{Solver::solve} scales $b$ and $x$ with $D$ (Table~\ref{tab:equilibrate-use}). Forward sweep, in the order of Algorithm~\ref{alg:rss}. Equation \eqref{eq:rowR} and the elimination of $z_B$ give
 \begin{equation}
 b_R=T^\rr_Bb_B,\qquad b_S=\hat U_B^{*}b_B-G_{SB}b_R,\qquad b_X\gets b_X-G_{XB}b_R,\quad X\in\Near(B)\setminus\{B\}.
 \label{eq:forward}
@@ -1542,7 +1542,7 @@ Each stored factor entry is used once: 8 flops for each entry and right-hand sid
 
 \section{Error of the LU}
 \label{sec:error}
-This section bounds the backward error of the factors. The LU makes 2 approximations: it drops the terms \eqref{eq:dropped}, and it skips the products \eqref{eq:screen}. All other steps are exact in exact arithmetic.
+The LU makes 2 approximations: it drops the terms \eqref{eq:dropped}, and it skips the products \eqref{eq:screen}. All other steps are exact in exact arithmetic.
 \paragraph{A drop is an additive perturbation.}
 Let $\mathcal Q^\rr$, $\mathcal Q^\cc$ ($N\times N$, unitary) be the product of all unitary changes up to a step. Split the coordinates into eliminated ones ($e$) and active ones ($a$). The active matrix is the Schur complement $\hat A=A_{aa}-A_{ae}A_{ee}^{-1}A_{ea}$ of $\mathcal Q^{\rr*}A_{\mathcal H^2}\mathcal Q^\cc$. Change $\hat A$ to $\hat A+\hat E$. This is the Schur complement of the same matrix with $A_{aa}+\hat E$. So in the original coordinates the change is
 \begin{equation}
@@ -1569,7 +1569,7 @@ Let $\varepsilon_t=\norm{E_t}_2/\norm A_2$ be the backward error. The runs of Ta
 
 \section{Error in the unscaled system}
 \label{sec:unscaled}
-This section says what the tolerance means for the matrix and the solution of the user. $A$, $b$, $x$ are the data of the user here, $A_D$ and $y$ the scaled ones. By Section~\ref{sec:error} the solver gives $\hat y$ with $(A_D+E_t)\hat y=Db$, $\norm{E_t}_2=\varepsilon_t\norm{A_D}_2$.
+$A$, $b$, $x$ are the data of the user here, $A_D$ and $y$ the scaled ones. By Section~\ref{sec:error} the solver gives $\hat y$ with $(A_D+E_t)\hat y=Db$, $\norm{E_t}_2=\varepsilon_t\norm{A_D}_2$.
 \paragraph{Error of an entry.}
 Put $\hat y=D^{-1}\hat x$ and multiply by $D^{-1}$: $(A+D^{-1}E_tD^{-1})\hat x=b$. With $|(E_t)_{ij}|\le\norm{E_t}_2$:
 \begin{equation}
@@ -1712,7 +1712,6 @@ Gram & $\Theta_{X_a}$; $\Gamma_{X_a}$ & $k\times k$; $k'\times k$ & $\home(X_a)$
 
 \section{One writer}
 \label{sec:writer}
-This section proves that the threads and the processes need no locks for the blocks of the matrix.
 \begin{prop}\label{prop:writer}
 In each compute step each block has at most 1 writer task. This task runs at the owner of the block.
 \end{prop}
@@ -1727,7 +1726,7 @@ So no block needs a lock, a reduction or a ghost copy with a write-back. The cou
 
 \section{Equal bits}
 \label{sec:bits}
-This section shows why $P$ and $t$ do not change a bit of the result. So a test can compare a parallel run with a serial one bit by bit.
+A test can compare a parallel run with a serial one bit by bit.
 \begin{prop}\label{prop:bits}
 The factors and the solution have equal bits for all $P$ and $t$. Conditions: the same program, the same CPU type, 1 BLAS thread.
 \end{prop}
@@ -1809,7 +1808,7 @@ Rules:
 
 \section{Threads in a box}
 \label{sec:boxthreads}
-A coarse level has fewer boxes for each colour than threads. If each box is a single task, the largest box sets the time of the step. So the work of a large box is split.
+A coarse level has fewer boxes for each colour than threads. If each box is a single task, the largest box sets the time of the step. So the work of a large box is split (Table~\ref{tab:boxthreads}).
 \begin{table}[H]
 \centering
 \caption{Split of the work of a box.}\label{tab:boxthreads}
@@ -1841,7 +1840,6 @@ Q_\perp=\begin{bmatrix}0\\I\end{bmatrix}-V\,(T\,V_2^{*}).
 \end{equation}
 \section{Cost model}
 \label{sec:cost}
-This section gives the flops, the messages, the time and the memory of the LU as functions of the box sizes.
 \paragraph{Flops.}
 A complex multiply-add is 8 flops. Table~\ref{tab:flops} sums the products of \eqref{eq:fillgram}, \eqref{eq:panels}, \eqref{eq:schur-skeleton}, \eqref{eq:schur}.
 \begin{table}[H]
@@ -2071,7 +2069,7 @@ file (\code{src/}) & content & chapter\\
 
 \section{Blocks of far pairs}
 \label{sec:farpairs}
-Most pairs of a build are far apart, and PEAKMOM takes a single pair for each call. \code{far_pairs} computes the same integrals for a test triangle $T$ and 8 source triangles $T'$ in a SIMD block. PEAKMOM computes all other pairs and is the reference of the tests.
+Most pairs of a build are far apart, and PEAKMOM takes a single pair for each call. \code{far_pairs} computes the same integrals for a test triangle $T$ and 8 source triangles $T'$ in a SIMD block (Algorithm~\ref{alg:farpairs}). PEAKMOM computes all other pairs and is the reference of the tests.
 
 Take the centroid of each triangle as its origin. $\vc c$, $\vc c'$: centroids; $\vc p_a$, $\vc s_b$: vertices; $l_a$, $l'_b$: lengths of the opposite edges. Points $\vc x_i\in T$, $\vc y_j\in T'$ and weights $w_i$, $w_j$ with the sum 1 come from the same symmetric triangle rule. Let
 \begin{equation}
@@ -2167,7 +2165,7 @@ On a sphere PEAKMOM needs 47\,$\mu$s for a pair with a common edge and 80\,$\mu$
 
 \section{Error policy}
 \label{sec:errors}
-This section says what a fault does to a parallel job. A wrong input gives an exception on all processes, so the program can continue. A later fault on 1 process ends the MPI job (Table~\ref{tab:errors}).
+A wrong input gives an exception on all processes, so the program can continue. A later fault on 1 process ends the MPI job (Table~\ref{tab:errors}).
 \begin{longtable}{@{}L{71mm}L{38mm}L{44mm}@{}}
 \caption{Faults and their effect.}\label{tab:errors}\\
 \toprule
@@ -2269,7 +2267,6 @@ suite & checks\\
 
 \section{Accuracy}
 \label{sec:accuracy}
-This section says which error of the solution to expect for a tolerance $\varepsilon$, and what to do if it is too large.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \emph{Second-kind point kernel, MFIE}: the error is below $\varepsilon$ (Table~\ref{tab:accuracy}). Set \code{eps} to the accuracy that you need.
 \item \emph{CFIE}: the error is below $\varepsilon$ with at most about 20 edges for each wavelength. On a finer mesh it grows, because the CFIE contains the EFIE: 0.6, 1.7, 5.0\,$\varepsilon$ with 17, 52, 174 edges for each wavelength (sphere of Table~\ref{tab:accuracy}, $\kappa=3$, 1, 0.3). Then use a smaller \code{eps}.
@@ -2503,7 +2500,7 @@ $\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm y_2/\norm{Db}_2$ & b
 
 \section{Backward error of the LU}
 \label{sec:backward-check}
-This section checks the bound \eqref{eq:backward} directly (Table~\ref{tab:backward}). $\hat F$ is the exact product of the factors: the inverse of the solution operator, applied to the identity. $E=\hat F-A_{\mathcal H^2}$ with $A_{\mathcal H^2}$ from \code{Solver::apply}. The diagonals are constant here, so $D$ is a multiple of $I$ and changes no ratio of the table.
+Table~\ref{tab:backward} checks the bound \eqref{eq:backward}. $\hat F$ is the exact product of the factors: the inverse of the solution operator, applied to the identity. $E=\hat F-A_{\mathcal H^2}$ with $A_{\mathcal H^2}$ from \code{Solver::apply}. The diagonals are constant here, so $D$ is a multiple of $I$ and changes no ratio of the table.
 \begin{table}[htbp]
 \centering
 \caption{Backward error. Ellipsoid, $N=1000$, $n_\text{leaf}=16$, $\kappa=5$, $\theta=200$.}\label{tab:backward}
@@ -2525,7 +2522,6 @@ first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.16 & 26.5 & 0.245\\
 
 \section{Choice of the admissibility and the leaf size}
 \label{sec:eta}
-This section gives the reasons for the default values $\eta=2$ and $n_\text{leaf}=50$.
 \paragraph{Admissibility.}
 A larger $\eta$ gives fewer near blocks and fewer colours, but larger ranks (Table~\ref{tab:eta}). $\eta=3$ needs 12\,\% fewer flops than $\eta=2$, but its root is 3.7 times as large.
 \begin{table}[htbp]
@@ -2564,7 +2560,7 @@ point \eqref{eq:second} & 32\,000 & 10 & 50 & 31 & 1.8 & 1.3 & 338\\
 
 \section{Distributed runs}
 \label{sec:distributed}
-This section counts what the processes send and store (Table~\ref{tab:distributed}). The factor memory does not depend on $P$, as \eqref{eq:memory} states. \code{test_solver} compares the solution for $P=2,3,5$ with the solution of a single process in the same program: the difference is exactly 0 (Proposition~\ref{prop:bits}).
+Table~\ref{tab:distributed} counts what the processes send and store. The factor memory does not depend on $P$, as \eqref{eq:memory} states. \code{test_solver} compares the solution for $P=2,3,5$ with the solution of a single process in the same program: the difference is exactly 0 (Proposition~\ref{prop:bits}).
 \begin{table}[htbp]
 \centering
 \caption{Messages and memory. Ellipsoid, $N=4000$, $\kappa=5$, $\varepsilon=10^{-4}$, $t=1$; sums over all processes. The residual, $n_0$ and the number of updates are equal for all $P$.}\label{tab:distributed}
@@ -2585,7 +2581,6 @@ $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 
 \section{Scaling}
 \label{sec:scalingruns}
-This section says which pair $P\times t$ to use, how the cost grows with $N$, and what limits a run on many cores.
 \paragraph{Processes or threads?}
 Both work: on 4 cores build + LU are 2.4 to 3.7 times faster than on 1 core, and the pairs $1\times4$, $2\times2$, $4\times1$ differ by at most 24\,\% (Table~\ref{tab:scaling}). Which pair is the fastest depends on the machine and the problem: on the second machine the point kernel with $N=128\,000$ needs 9.5\,s with $1\times4$ and 6.3\,s with $4\times1$, so try the pairs with \code{make bench}. On many cores use 1 process for each socket and threads on its cores: the largest process has about $1/P$ of the factors, but each process repeats $80N$ bytes \eqref{eq:replicated} and the serial work on the tree, and in the model the LU is up to 2.2 times faster with threads (Table~\ref{tab:replaypairs}).
 \begin{table}[htbp]
@@ -2734,12 +2729,13 @@ $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 
 \label{ch:limits}
 \section{High frequency}
 \label{sec:highfreq}
-This section shows how a growth of the ranks changes the cost. Let a box of level $\ell$ have diameter $a_\ell$. On a surface $a_\ell^2\propto2^{-\ell}$. With a fixed number of points per wavelength $\kappa^2\propto N$. So $\kappa a_\ell\propto(N/2^\ell)^{1/2}$. Let the rank grow as $k_\ell\propto(\kappa a_\ell)^\varphi$. Equation \eqref{eq:memory} and Table~\ref{tab:flops} give
+Let a box of level $\ell$ have diameter $a_\ell$. On a surface $a_\ell^2\propto2^{-\ell}$. With a fixed number of points per wavelength $\kappa^2\propto N$. So $\kappa a_\ell\propto(N/2^\ell)^{1/2}$. Let the rank grow as $k_\ell\propto(\kappa a_\ell)^\varphi$. Equation \eqref{eq:memory} and Table~\ref{tab:flops} give
 \begin{equation}
 \mathcal M\propto\sum_\ell2^\ell k_\ell^2\propto\sum_\ell2^\ell\Big(\frac N{2^\ell}\Big)^{\varphi},\qquad
 F\propto\sum_\ell2^\ell k_\ell^3\propto\sum_\ell2^\ell\Big(\frac N{2^\ell}\Big)^{3\varphi/2}.
 \label{eq:highfreq}
 \end{equation}
+Table~\ref{tab:highfreq} gives the sums.
 \begin{table}[H]
 \centering
 \caption{Growth at a fixed number of points per wavelength, from \eqref{eq:highfreq}.}\label{tab:highfreq}
