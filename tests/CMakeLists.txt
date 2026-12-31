@@ -135,7 +135,7 @@ if(PEAKH2_BENCH)
   endif()
   foreach(id ${checks})
     string(REGEX REPLACE ".*[.]" "" check ${id})
-    add_test(NAME ${id} COMMAND sh ${PROJECT_SOURCE_DIR}/bench/check.sh ${check} $<TARGET_FILE:ph2_run>
+    add_test(NAME ${id} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/check.sh ${check} $<TARGET_FILE:ph2_run>
              ${MPIEXEC_EXECUTABLE} ${PEAKH2_MPIEXEC_FLAGS} ${MPIEXEC_NUMPROC_FLAG})
     set_tests_properties(${id} PROPERTIES PROCESSORS 4 TIMEOUT 60 ENVIRONMENT "OMP_NUM_THREADS=1;${env}")
   endforeach()

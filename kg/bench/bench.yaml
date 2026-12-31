@@ -57,4 +57,4 @@
   tests: [test.bench]
 - id: test.bench
   is: "ctest entries of the programs: wrong values, x_hash, model against run, figure, Mie, radar, faults"
-  src: [tests/CMakeLists.txt#ph2_bench_test, bench/check.sh]
+  src: [tests/CMakeLists.txt#ph2_bench_test, tests/check.sh]
