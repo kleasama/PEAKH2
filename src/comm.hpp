@@ -107,6 +107,6 @@ void share_max(MPI_Comm c, std::vector<int>& v);
 // with equal size on all processes.
 void share_sum(MPI_Comm c, Mat& m, std::int64_t chunk = 1 << 28);
 void share_from(MPI_Comm c, int root, Mat& m, std::int64_t chunk = 1 << 28);
-void share_from(MPI_Comm c, int root, std::vector<double>& v);
+void share_from(MPI_Comm c, int root, std::vector<double>& v, std::int64_t chunk = 1 << 28);
 
 }  // namespace ph2

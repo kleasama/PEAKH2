@@ -386,5 +386,8 @@ TEST(share_sum_and_share_from_in_small_chunks) {
       for (std::int64_t i = 0; i < a.size(); i++) CHECK(a.data()[i] == cplx(p * (p + 1) / 2, double(p * i)));
       share_from(MPI_COMM_WORLD, p - 1, b, chunk);
       CHECK(same(b, stamp(m, n, 9)));
+      std::vector<double> v(std::size_t(m * n), me), last(v.size(), p - 1);
+      share_from(MPI_COMM_WORLD, p - 1, v, chunk);
+      CHECK(v == last);
     }
 }
