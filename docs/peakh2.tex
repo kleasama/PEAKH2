@@ -200,7 +200,7 @@ and gives the largest value. $A$, $b$, $\hat x$ are not scaled. $\norm b_2$ is o
 v_{i+1}=A_D^{-1}\frac{v_i}{\norm{v_i}_2},\qquad \text{estimate}=s\max_{i=1,2,3}\norm{v_i}_2 .
 \label{eq:conditionestimate}
 \end{equation}
-By \eqref{eq:normD} the error in the norm $\norm\cdot_D$ can be up to about $\varepsilon$ times this value. If the product is 1 or more, no digit of $\hat x$ is safe (Table~\ref{tab:conditionestimate}). The value is not $\cond_2(A_D)$: $s$ is the norm of a leaf block, not of $A_D$. With exact factors it is a lower limit; the factors are not exact, so it can also be too high.
+By \eqref{eq:normD} the error in the norm $\norm\cdot_D$ can be up to about $\varepsilon\norm{A_D}_2/s$ times this value. $\norm{A_D}_2/s$ is 1 to 2 for RWG functions and 3.3 for the point kernel \eqref{eq:second} (Table~\ref{tab:backward}); for the first kind it grows with $N$ (Table~\ref{tab:limits}). If $\varepsilon$ times the value is 1 or more, no digit of $\hat x$ is safe (Table~\ref{tab:conditionestimate}). With exact factors the value is a lower limit; the factors are not exact, so it can also be too high.
 
 \paragraph{New kernel.}
 Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contract of \code{block}: reentrant; the value of an entry has the same bits in each block that contains it; no state; all entries finite. The noise of the entries has the limit \eqref{eq:noise}. A kernel with costly integrals can also give \code{with_memory}: a second kernel with the same bits that can keep data. \code{build} takes all entries from it.
@@ -2293,8 +2293,8 @@ suite & checks\\
 \section{Accuracy}
 \label{sec:accuracy}
 \begin{itemize}\setlength{\itemsep}{0pt}
-% MEASURE: 335 runs against dense LU: point kernels, EFIE, MFIE, CFIE on 15 bodies, eps 1e-9 to 1e-2, 4 right-hand sides (no program of the repository)
-\item \emph{Elements of equal size}: the error is below $\varepsilon$ times \code{condition_estimate}. If the estimate is below 3 (MFIE, point kernel \eqref{eq:second}), the error is about $\varepsilon$: at most $1.7\,\varepsilon$ in 81 runs. Set \code{eps} to the accuracy that you need.
+% MEASURE: 416 runs against dense LU: point kernels, EFIE, MFIE, CFIE, 14 kinds of bodies, eps 1e-12 to 3e-2, 4 right-hand sides (no program of the repository)
+\item \emph{Elements of equal size, RWG functions or second kind}: the error is below $\varepsilon$ times \code{condition_estimate}. If the estimate is below 3 (MFIE, point kernel \eqref{eq:second}), the error is about $\varepsilon$: at most $1.7\,\varepsilon$ in 97 runs. Set \code{eps} to the accuracy that you need.
 % MEASURE: |x - x_dense| of each sphere, icosphere(5), gap 0.5 between the surfaces, k 3, eps 1e-4, plane wave, sampled_residual on 200 rows; |.|_D with Context::d (no program of the repository)
 \item \emph{Small elements near large ones}: the error on the small ones has the first factor of \eqref{eq:norm2}. MFIE, $\kappa=3$, 2 spheres with 500 triangles each, radius 1\,m and $r$: the current of the small one has the error 0.7, 7, 12, $250\,\varepsilon$ for $r=1$, 0.1, 0.01, 0.001\,m. The error in the norm $\norm\cdot_D$ is below $\varepsilon$, and the estimate (1.8) and the residual (0.2 to $0.3\,\varepsilon$) do not show the loss. Use a smaller \code{eps}.
 \item \emph{CFIE}: the error is about $\varepsilon$ with at most about 20 edges for each wavelength. On a finer mesh it grows, because the CFIE contains the EFIE: 0.6, 1.7, 5.0\,$\varepsilon$ with 17, 52, 174 edges for each wavelength (sphere of Table~\ref{tab:accuracy}, $\kappa=3$, 1, 0.3). Then use a smaller \code{eps}.
@@ -2815,6 +2815,8 @@ triangles that overlap or cross & no message, wrong entries & correct mesh\\
 corner or edge of a body inside the face of a triangle & no message; error of the $3\times3$ block of this pair up to $5\cdot10^{-3}$. Inside an edge it is legal (Section~\ref{sec:peakmom}) & a vertex of the mesh at this point; \emph{cut into 3 parts}\\
 \addlinespace
 \multicolumn{3}{@{}l}{\emph{Accuracy}}\\*
+% MEASURE: |x - x_ref| / (|x_ref| eps condition_estimate), b = A x_ref with exact entries, x_ref a plane wave, k 1, eps 1e-4, equal weights; spiral points on the unit sphere, regular points in a cube (no program of the repository)
+first kind, own matrix & the error can be above $\varepsilon$ times \code{condition_estimate}, because $\norm{A_D}_2/s$ grows with $N$ (Section~\ref{sec:use}). Kernel $e^{\ii\kappa R}/R$: 2.1 and 3.1 times for a sphere with $N=8000$ and 20\,000, 3.2 and 5.0 times for a cube with $N=8000$ and 15\,625 & smaller \code{eps}\\
 tolerance & $\varepsilon<10^{-8}$: no truncation, larger ranks (Section~\ref{sec:recompress}) & \emph{QR or SVD in place of Grams}\\
 sample & a body that shares a far box with points that do not show the fault can hide from the test \eqref{eq:idtest}: a small body, or a small plate near a large one with a double layer. Error up to $1.3\cdot10^4\,\varepsilon$ (Table~\ref{tab:remedies}) & \code{test_columns} 256 or \code{sample} 4 (about 2 times the entries), then the residual of all rows\\
 noise of the entries & above $\varepsilon/20$ the ranks of the ID and the build time grow, \eqref{eq:noise} & more accurate entries; larger \code{eps}\\

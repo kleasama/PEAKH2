@@ -36,10 +36,11 @@ class Solver {
   // |(A x - b)_I| / (|b| sqrt(m / N)) with a bit-reversed sample I of m <= `count` rows of the true matrix: the largest
   // value of the columns.  0 if the residual is 0, infinity if only b is 0.  The last digits depend on P.
   double sampled_residual(const Local& x, const Local& b, int count) const;
-  // Estimate of s |(D A D)^-1|_2 from 3 solves with the factors.  The error of D^-1 x can be up to about eps x this
-  // value; that of x is larger if the elements differ in size.  No digit of x is safe if the product is 1 or more.
-  // Much too low (measured: 26 x) if the rows and the columns need different scales.  The last digits depend on P.
-  // (eq:scale, eq:normD, eq:norm2)
+  // Estimate of s |(D A D)^-1|_2 from 3 solves with the factors.  The error of D^-1 x can be up to about
+  // eps |D A D|_2 / s x this value; that of x is larger if the elements differ in size.  |D A D|_2 / s is 1 to 4 for
+  // RWG functions and the second kind; for the first kind it grows with N.  No digit of x is safe if eps x this value
+  // is 1 or more.  Much too low (measured: 26 x) if the rows and the columns need different scales.  The last digits
+  // depend on P.  (eq:scale, eq:normD, eq:norm2)
   double condition_estimate() const;
   // The data of this process, to read.
   const Context& context() const { return c_; }

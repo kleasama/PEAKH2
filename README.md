@@ -44,7 +44,7 @@ N = 18 n^2) and `rwg_plate` (EFIE, n x n cells). Output: 1 JSON line for each ru
 |---|---|
 | `t_build`, `t_factor`, `t_solve` | times (s) |
 | `residual` | relative residual on 200 rows, largest value of the columns. CFIE, MFIE, second kind, elements of equal size: about `eps`; EFIE on a fine mesh: larger. Above 100 `eps`: do not use the solution |
-| `condition` | estimate of s \|(D A D)^-1\| (handbook, "Use"); limit of the error of x for elements of equal size: `eps` x `condition`; at 1 or more no digit is safe |
+| `condition` | estimate of s \|(D A D)^-1\| (handbook, "Use"); limit of the error of x for RWG functions of equal size and for the second kind: `eps` x `condition`; first kind, own matrix: larger (handbook, "All limits"); at 1 or more no digit is safe |
 | `MB_factor`, `MB_rss_max` | factors of all processes; memory of the largest process |
 
 `python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table of these lines.
