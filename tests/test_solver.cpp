@@ -196,7 +196,10 @@ TEST(solver_has_1_place) {
   CHECK((std::is_same_v<decltype(std::declval<Solver&>().context()), const Context&>));  // options: checked 1 time
 }
 
-// A full vector has another order: it is no local part, also on 1 process.
+// A full vector has another order: it is no local part, also on 1 process and in braces.
+template <class T>
+concept TakesMatInBraces = requires(void f(const T&), const Mat& full) { f({full}); };
+static_assert(TakesMatInBraces<Mat> && !TakesMatInBraces<Local>);
 TEST(local_part_of_a_vector) {
   CHECK(!(std::is_invocable_v<decltype(&Solver::solve), Solver, Mat>));
   CHECK(!(std::is_invocable_v<decltype(&Solver::apply), Solver, Mat>));
@@ -357,7 +360,7 @@ TEST(calls_in_a_wrong_order_and_a_singular_matrix) {
   CHECK_THROWS(s.factor(), std::logic_error);  // before build
   CHECK_THROWS(s.h2(), std::logic_error);
   s.build();
-  CHECK_THROWS(s.solve({rhs(100, 1)}), std::logic_error);  // before factor
+  CHECK_THROWS(s.solve(Local{rhs(100, 1)}), std::logic_error);  // before factor
   CHECK_THROWS(s.condition_estimate(), std::logic_error);
   CHECK_THROWS(s.rss(), std::logic_error);
   // The LU reports a singular matrix on each process.
@@ -407,7 +410,7 @@ TEST(wrong_input_on_1_process) {
     all("residual b", [&] { s.sampled_residual(b, *w, 10); });
   }
   all("scatter", [&] { s.scatter(full); });
-  all("residual columns", [&] { s.sampled_residual(b, {Mat(hi - lo, 1)}, 10); });
+  all("residual columns", [&] { s.sampled_residual(b, Local{Mat(hi - lo, 1)}, 10); });
   for (int count : {-5, 0, 11, 20})
     if (count < 1 || check::procs() > 1) all("residual count", [&] { s.sampled_residual(b, b, bad ? count : 10); });
   Options wrong = o;
@@ -528,7 +531,7 @@ TEST(build_that_fails_after_a_good_one) {
   a.bad = true;
   CHECK_THROWS(s.build(), int);
   CHECK_THROWS(s.factor(), std::logic_error);
-  CHECK_THROWS(s.apply({rhs(n2, 1)}), std::logic_error);
+  CHECK_THROWS(s.apply(Local{rhs(n2, 1)}), std::logic_error);
   CHECK_THROWS(s.h2(), std::logic_error);
   a.bad = false;
   s.build();

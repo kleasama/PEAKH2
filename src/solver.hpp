@@ -1,6 +1,7 @@
 // Facade: build, factor, solve.
 #pragma once
 #include <memory>
+#include <utility>
 
 #include "rss.hpp"
 
@@ -8,7 +9,10 @@ namespace ph2 {
 
 // The part of a vector on this process, 1 column for each right-hand side.  Row i belongs to DoF Solver::dofs()[i].
 // Only for the solver that gave dofs() or scatter(): the points, the options and P set the rows and their order.
+// A full vector is no Local: solve(full) and solve({full}) do not compile.
 struct Local {
+  Local() = default;
+  explicit Local(Mat v) : m(std::move(v)) {}
   Mat m;
 };
 

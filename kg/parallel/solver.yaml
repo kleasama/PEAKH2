@@ -6,7 +6,7 @@
   uses: [h2.recompress, h2.near, rss.factor, rss.solve, solver.vector, par.errors]
   tests: [test.accuracy, test.solver]
 - id: solver.vector
-  is: "Local: rows in tree order, for 1 solver, checked; dofs: DoF of a row; scatter, gather: DoF order"
+  is: "Local, no Mat: tree order of 1 solver, checked; dofs: DoF of a row; scatter, gather: DoF order"
   doc: [sec:use, tab:errors]
   src: [src/solver.hpp#Local, src/solver.cpp#Solver::check, src/solver.cpp#Solver::dofs,
         src/solver.cpp#Solver::scatter, src/solver.cpp#Solver::gather, src/context.cpp#Context::local_range]
