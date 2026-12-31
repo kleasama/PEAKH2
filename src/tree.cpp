@@ -304,29 +304,6 @@ std::int64_t far_size(const Tree& t, const Lists& l, int node) {
   return s;
 }
 
-namespace {
-// Finds the point of the box y that is nearest to the box b and not in `skip` (sorted).  best: (squared distance,
-// position), the least so far.  Nearer child first; a child that is farther than `best` has no nearer point.
-void search_nearest(const Tree& t, const std::vector<double>& x, const Box3& b, const std::vector<int>& skip, int y,
-                    std::pair<double, int>& best) {
-  if (y >= t.first(t.depth)) {
-    for (int j = t.beg[y]; j < t.end[y]; j++) {
-      double d = 0;
-      for (int a = 0; a < 3; a++) {
-        const double p = x[3 * std::size_t(j) + a], g = std::max({0.0, b.lo[a] - p, p - b.hi[a]});
-        d += g * g;
-      }
-      if (std::pair(d, j) < best && !std::binary_search(skip.begin(), skip.end(), j)) best = {d, j};
-    }
-    return;
-  }
-  std::pair near{dist(b, t.box[2 * y]), 2 * y}, other{dist(b, t.box[2 * y + 1]), 2 * y + 1};
-  if (other < near) std::swap(near, other);
-  for (const auto& [d, child] : {near, other})
-    if (d * d * (1 - 1e-12) <= best.first) search_nearest(t, x, b, skip, child, best);
-}
-}  // namespace
-
 std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<double>& x, int node, int count,
                              const std::vector<int>& skip) {
   auto have = skip;
@@ -338,9 +315,17 @@ std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<do
   if (int(box.size()) > count) box.resize(count);
   std::vector<int> out;
   for (const auto& e : box) {
-    std::pair best{HUGE_VAL, -1};
-    search_nearest(t, x, t.box[node], have, e.second, best);
-    if (best.second >= 0) out.push_back(best.second);
+    double best = 0;
+    int at = -1;
+    for (int j = t.beg[e.second]; j < t.end[e.second]; j++) {
+      double d = 0;
+      for (int a = 0; a < 3; a++) {
+        const double p = x[3 * std::size_t(j) + a], g = std::max({0.0, t.box[node].lo[a] - p, p - t.box[node].hi[a]});
+        d += g * g;
+      }
+      if ((at < 0 || d < best) && !std::binary_search(have.begin(), have.end(), j)) best = d, at = j;
+    }
+    if (at >= 0) out.push_back(at);
   }
   return out;
 }
