@@ -85,7 +85,6 @@ class Exchange {
     int to;
     Mat packed;  // 1 header (rows, cols) for each block, then the small blocks
     std::vector<const Mat*> large;
-    std::int64_t entries;  // of the headers and all blocks
   };
   void run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spent);
   std::vector<Message> messages(const Get& get) const;

@@ -214,9 +214,10 @@ TEST(exchanges_in_turn_with_small_and_large_blocks) {
     return stamp(m, n, 100 * (3 * s + turn) + i);
   };
   CommStats st;
+  std::int64_t entries = 0;
   for (int turn = 0; turn < 3; turn++) {
     std::vector<Mat> mine;
-    for (int i = 0; i < blocks; i++) mine.push_back(block(turn, me, i));
+    for (int i = 0; i < blocks; i++) entries += (p - 1) * (1 + mine.emplace_back(block(turn, me, i)).size());
     Exchange ex(MPI_COMM_WORLD);
     for (int j = 0; j < blocks * p * p; j++) {
       const int q = me % 2 ? j : blocks * p * p - 1 - j;
@@ -227,7 +228,7 @@ TEST(exchanges_in_turn_with_small_and_large_blocks) {
     CHECK(int(got.size()) == blocks * (p - 1));
     for (const auto& [k, m] : got) CHECK(same(m, block(turn, y_of(k), x_of(k))));
   }
-  CHECK(st.messages == 3 * (p - 1));
+  CHECK(st.messages == 3 * (p - 1) && st.bytes == 16 * entries);
 }
 
 // Block i goes from s to s + i.  Each process sends its own block i and gets another block i in the same map.  A send

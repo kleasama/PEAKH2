@@ -141,12 +141,11 @@ void Exchange::add(std::uint64_t k, int src, int dst) {
 std::vector<Exchange::Message> Exchange::messages(const Get& get) const {
   std::vector<Message> all;
   for (std::size_t a = 0, b; a < out_.size(); a = b) {
-    Message& m = all.emplace_back(Message{out_[a].first, {}, {}, 0});
+    Message& m = all.emplace_back(Message{out_[a].first, {}, {}});
     std::vector<const Mat*> blocks;
     std::int64_t len = 0, longest = 0;
     for (b = a; b < out_.size() && out_[b].first == m.to; b++) {
       const Mat& x = *blocks.emplace_back(&get(out_[b].second));
-      m.entries += 1 + x.size();
       len += 1 + (large(x) ? 0 : x.size());
       longest = std::max(longest, x.size());
     }
@@ -209,11 +208,11 @@ void Exchange::run(const Get& get, BlockMap& into, CommStats& st, BlockMap* spen
   for (const Message& m : sent) {
     const auto send = [&](const Mat& x) {
       MPI_Isend(x.data(), int(x.size()), MPI_C_DOUBLE_COMPLEX, m.to, kTag, comm_, &open.emplace_back());
+      st.bytes += x.size() * std::int64_t(sizeof(cplx));
     };
     send(m.packed);
     for (const Mat* x : m.large) send(*x);
     st.messages++;
-    st.bytes += m.entries * std::int64_t(sizeof(cplx));
   }
   std::vector<Mat> block(in_.size());
   for (std::size_t a = 0, b; a < in_.size(); a = b) {
