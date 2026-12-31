@@ -279,6 +279,7 @@ TEST(a_spent_map_keeps_only_its_large_blocks_for_the_send) {
   mem::reset_peak();
   ex.run(std::move(mine), got, st);
   CHECK_LE(double(mem::peak() - base) / 16, 2.1 * 100 * 1000 + 20 * 5000);
+  CHECK(mine.empty());
   for (int i = 0; i < 120 && p > 1; i++) CHECK(same(at(got, key(Kind::Aux, prev, i)), block(prev, i)));
 }
 
@@ -305,7 +306,7 @@ TEST(exchange_rejects_a_message_above_the_count_limit) {
   CHECK(st.messages == 0);
 }
 
-// The item lists of the sender and of the receiver differ: an error, not data at a wrong place.
+// The 2 item lists have different lengths: an error, not data at a wrong place.
 TEST(exchange_rejects_a_message_with_other_blocks) {
   const int me = check::rank();
   if (check::procs() == 1 || me > 1) return;
