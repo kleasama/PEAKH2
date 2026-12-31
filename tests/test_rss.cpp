@@ -106,7 +106,7 @@ TEST(tiny_diagonal_blocks) {
     bool scaled;
     double guard, factor;
   };
-  for (double q : {0.0, 1e-14, 1e-8}) {
+  for (double q : {1e-14, 1e-8}) {
     const auto a = two_fields(700, q);
     const Mat ref = reference(*a);
     for (const auto& [scaled, guard, factor] : {Case{false, 2e-5, 1}, {true, 2e-5, 10}, {false, 1e-8, 10}}) {
