@@ -50,7 +50,7 @@
   uses: [tree.sample, dense.row_id, h2.floor, h2.id_test, h2.entries, par.exchange]
   tests: [test.h2]
 - id: h2.id_test
-  is: "row error on near (weight 1) and random (m / h) far columns outside the QR <= 10 x cut"
+  is: "row error on test columns outside the QR <= 10 x cut; weight of a random one m / h, of the others 1"
   doc: [sec:idtest, eq:idtest, tab:idtest]
   src: [src/h2_build.cpp#passes, src/context.hpp#check]
   uses: [tree.testcolumns, dense.row_id, h2.floor, par.share]
