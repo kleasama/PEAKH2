@@ -508,7 +508,7 @@ TEST(memory_of_the_build) {
   const auto before = mem::current();
   mem::reset_peak();
   const H2 h = build_h2(c);
-  CHECK_LE(double(mem::peak() - before) / double(h.bytes()), 1.43);  // 1.37; 1.75 with the tiles of all levels
+  CHECK_LE(double(mem::peak() - before) / double(h.bytes()), 1.43);  // 1.33; 3.6 with the tiles of all levels
 }
 
 // Work arrays of a product and of a solve, in units of the vector: a sweep down frees the segments that it has read.
@@ -524,7 +524,7 @@ TEST(memory_of_the_sweeps) {
     f();
     return double(mem::peak() - base) / (16.0 * double(x.m.size()));
   };
-  CHECK_LE(peak([&] { s.apply(x); }), 4.6);  // 4.3
+  CHECK_LE(peak([&] { s.apply(x); }), 4.6);  // 4.2
   s.factor();
   CHECK_LE(peak([&] { s.solve(x); }), 3.5);  // 3.4
 }
