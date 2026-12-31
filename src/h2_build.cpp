@@ -219,8 +219,10 @@ void add_columns(const Context& c, const Points& p, IdSide& w) {
   std::erase_if(sample, [&](int j) { return std::find(near.begin(), near.end(), j) != near.end(); });
   add_new(w.smp, sample);
   w.fit = int(w.smp.size());
+  std::vector<int> each;
+  if (c.opt.check > 0) each = far_each(c.tree, c.lists, p.spread, w.x, w.smp, near);
   add_new(w.smp, near);
-  if (c.opt.check > 0) add_new(w.smp, far_each(c.tree, c.lists, p.spread, w.x, w.smp, w.fit));
+  add_new(w.smp, each);
   w.near = int(w.smp.size()) - w.fit;
   add_new(w.smp, far_random(c.tree, c.lists, w.x, c.opt.check, 2 * w.want + w.side));
   while (w.tile_begin.back() < int(w.smp.size()))

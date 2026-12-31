@@ -345,25 +345,25 @@ std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<do
   return out;
 }
 
-std::vector<int> far_each(const Tree& t, const Lists& l, const Spread& spread, int node,
-                          const std::vector<int>& columns, int fit) {
-  auto all = columns;
-  std::vector<int> test(columns.begin() + fit, columns.end()), out;
-  std::sort(all.begin(), all.end());
+std::vector<int> far_each(const Tree& t, const Lists& l, const Spread& spread, int node, std::vector<int> sample,
+                          std::vector<int> test) {
+  std::sort(sample.begin(), sample.end());
   std::sort(test.begin(), test.end());
+  const auto in_box = [&](const std::vector<int>& v, int y) {
+    return int(std::lower_bound(v.begin(), v.end(), t.end[y]) - std::lower_bound(v.begin(), v.end(), t.beg[y]));
+  };
+  std::vector<int> out;
+  const auto add_first_new = [&](const std::vector<int>& v) {
+    const auto p = std::find_if(v.begin(), v.end(), [&](int j) {
+      return !std::binary_search(sample.begin(), sample.end(), j);
+    });
+    if (p != v.end()) out.push_back(*p);
+    return p != v.end();
+  };
   for (int a = node; a >= 1; a >>= 1)
-    for (int y : l.far[a]) {
-      const auto in_box = [&](const std::vector<int>& v) {
-        return int(std::lower_bound(v.begin(), v.end(), t.end[y]) - std::lower_bound(v.begin(), v.end(), t.beg[y]));
-      };
-      const int have = in_box(all);
-      if (in_box(test) > 0 || have == t.size(y)) continue;
-      for (int j : first_points(t, spread, y, have + 1))
-        if (!std::binary_search(all.begin(), all.end(), j)) {
-          out.push_back(j);
-          break;
-        }
-    }
+    for (int y : l.far[a])
+      if (in_box(test, y) == 0 && !add_first_new(spread[y]))
+        add_first_new(first_points(t, spread, y, in_box(sample, y) + 1));
   return out;
 }
 

@@ -449,23 +449,23 @@ TEST(each_far_box_has_a_test_column) {
   int tested = 0, full = 0, own = 0, upper = 0;
   for (int count : {40, 300})
     for (int s = 1; s < t.nodes(); s++) {
-      std::vector<int> columns = far_sample(t, l, spread, s, count), want;
-      const int fit = int(columns.size());
-      add_new(columns, far_nearest(t, l, x, s, 6, columns));
+      const auto sample = far_sample(t, l, spread, s, count), near = far_nearest(t, l, x, s, 6, sample);
+      std::vector<int> want;
       for (int a = s; a >= 1; a >>= 1)
         for (int y : l.far[a]) {
-          std::vector<int> order = spread[y], in;  // in: numbers of the columns in y
+          if (std::any_of(near.begin(), near.end(), [&](int i) { return t.beg[y] <= i && i < t.end[y]; })) {
+            tested++;
+            continue;
+          }
+          std::vector<int> order = spread[y];
           for (int i : bit_reversed(t.size(y), t.size(y))) order.push_back(t.beg[y] + i);
-          for (int k = 0; k < int(columns.size()); k++)
-            if (t.beg[y] <= columns[k] && columns[k] < t.end[y]) in.push_back(k);
           const auto first = std::find_if(order.begin(), order.end(), [&](int i) {
-            return std::find(columns.begin(), columns.end(), i) == columns.end();
+            return std::find(sample.begin(), sample.end(), i) == sample.end();
           });
-          if (!in.empty() && in.back() >= fit) tested++;
-          else if (first == order.end()) full++;
+          if (first == order.end()) full++;
           else (a == s ? own : upper)++, want.push_back(*first);
         }
-      CHECK(far_each(t, l, spread, s, columns, fit) == want);
+      CHECK(far_each(t, l, spread, s, sample, near) == want);
     }
   CHECK(tested > 0 && full > 0 && own > 0 && upper > 0);
 }
