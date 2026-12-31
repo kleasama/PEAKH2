@@ -206,12 +206,12 @@ TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 3 * o.eps);  // 5.1: the case needs the test
 }
 
-// exp(20 i r^2) / (4 pi r): the phase turns faster far from the box, so 1 test column in each far box does not see all
+// exp(10 i r^2) / (4 pi r): the phase turns faster far from the box, so 1 test column in each far box does not see all
 // of the fault.
 TEST(random_columns_find_a_fault_in_the_distant_field) {
   const int n = 2000;
   const Formula a(ellipsoid(n, {1, 0.6, 0.35}).x, [](int i, int j, double r) {
-    return i == j ? cplx(0.5) : std::polar(1 / (4 * std::numbers::pi * r * n), 20 * r * r);
+    return i == j ? cplx(0.5) : std::polar(1 / (4 * std::numbers::pi * r * n), 10 * r * r);
   });
   const Mat b = rhs(n, 2), y = mul(dense(a), b);
   Options o = options(1e-4);
@@ -221,7 +221,7 @@ TEST(random_columns_find_a_fault_in_the_distant_field) {
     s.build();
     return rel_diff(s.gather(s.apply(s.scatter(b))), y) / o.eps;
   };
-  CHECK_LE(product_error(), 0.03);  // 0.018; 0.058 without the random columns
+  CHECK_LE(product_error(), 0.03);  // 0.024; 0.035 if a random column has the weight 1; 0.074 without them
   o.check = 0;
   CHECK_LE(3, product_error());  // the case needs the test
 }
