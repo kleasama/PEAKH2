@@ -8,6 +8,7 @@
 
 #include "check.hpp"
 #include "kernel_point.hpp"
+#include "sample.hpp"
 #include "tree.hpp"
 
 using namespace ph2;

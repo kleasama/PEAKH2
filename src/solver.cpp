@@ -4,6 +4,7 @@
 #include <cmath>
 #include <string>
 
+#include "sample.hpp"
 #include "threads.hpp"
 
 namespace ph2 {

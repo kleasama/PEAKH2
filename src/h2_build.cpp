@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "h2.hpp"
+#include "sample.hpp"
 #include "threads.hpp"
 
 namespace ph2 {

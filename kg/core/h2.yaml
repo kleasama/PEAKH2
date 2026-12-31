@@ -29,7 +29,7 @@
 - id: h2.floor
   is: "absolute rank cuts 0.02 eps s (recompression), 0.02 eps s / id_factor or less for large boxes (ID)"
   doc: [eq:rank, eq:trunc, sec:recompress]
-  src: [src/context.hpp#absolute_cut, src/h2_build.cpp#find_basis, src/tree.cpp#far_size, src/h2_recompress.cpp#truncate]
+  src: [src/context.hpp#absolute_cut, src/h2_build.cpp#find_basis, src/sample.cpp#far_size, src/h2_recompress.cpp#truncate]
   uses: [h2.scale]
   tests: [test.floor]
 - id: h2.stats
@@ -58,7 +58,7 @@
 - id: h2.resample
   is: "a box that fails keeps all columns and adds columns up to 1.5 x the sample; stop: no box fails"
   doc: [sec:idtest, alg:id]
-  src: [src/h2_build.cpp#id_level, src/h2_build.cpp#add_columns, src/tree.cpp#add_new, src/context.hpp#resampled]
+  src: [src/h2_build.cpp#id_level, src/h2_build.cpp#add_columns, src/sample.cpp#add_new, src/context.hpp#resampled]
   uses: [h2.id_test, tree.sample]
   tests: [test.id]
 - id: h2.coupling

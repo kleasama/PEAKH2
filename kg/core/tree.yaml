@@ -1,4 +1,4 @@
-# Cluster tree, block lists, colours, samples.
+# Cluster tree, block lists, colours, samples and test columns of the ID.
 - id: tree.cluster
   is: complete binary tree, split along the longest side at the median; no empty leaf; heap numbers
   doc: [sec:split, eq:depth, tab:leaf]
@@ -42,18 +42,18 @@
 - id: tree.spread
   is: at most 16 points of a box, farthest first, of all fields; a parent takes them from its children
   doc: [sec:sample]
-  src: [src/tree.cpp#spread_points, src/tree.cpp#farthest_points]
+  src: [src/sample.cpp#spread_points, src/sample.cpp#farthest_points]
   uses: [tree.cluster]
   tests: [test.tree, test.h2]
 - id: tree.sample
   is: "far-field sample: half own list, half ancestors; in a box its spread points, then bit-reversed"
   doc: [alg:sample, eq:bitrev]
-  src: [src/tree.cpp#far_sample, src/tree.cpp#sample_group, src/tree.cpp#first_points, src/tree.cpp#bit_reversed]
+  src: [src/sample.cpp#far_sample, src/sample.cpp#sample_group, src/sample.cpp#first_points, src/sample.cpp#bit_reversed]
   uses: [tree.lists, tree.spread]
   tests: [test.tree, test.h2]
 - id: tree.testcolumns
   is: "test columns of the ID, not in its QR: near boxes of all lists; 1 in each far box; random"
   doc: [tab:testcolumns]
-  src: [src/tree.cpp#far_nearest, src/tree.cpp#far_each, src/tree.cpp#far_random]
+  src: [src/sample.hpp, src/sample.cpp#far_nearest, src/sample.cpp#far_each, src/sample.cpp#far_random]
   uses: [tree.lists, tree.sample]
   tests: [test.id]

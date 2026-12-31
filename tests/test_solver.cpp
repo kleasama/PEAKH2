@@ -7,6 +7,7 @@
 #include <tuple>
 #include <type_traits>
 
+#include "sample.hpp"
 #include "solver_ref.hpp"
 
 extern "C" int openblas_get_num_threads() __attribute__((weak));
