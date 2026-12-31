@@ -107,16 +107,24 @@ void guarded(MPI_Comm c, const std::function<void()>& f) {
 }
 
 void together(MPI_Comm c, const std::function<void()>& f) {
+  int rank;
+  MPI_Comm_rank(c, &rank);
   std::exception_ptr err;
+  char text[256] = "unknown error";
   try {
     f();
+  } catch (const std::exception& e) {
+    err = std::current_exception();
+    std::snprintf(text, sizeof text, "%s", e.what());
   } catch (...) {
     err = std::current_exception();
   }
-  int bad = err != nullptr;
+  int bad = err ? rank : -1;  // the last process with an error
   MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, c);
+  if (bad < 0) return;
+  MPI_Bcast(text, sizeof text, MPI_CHAR, bad, c);
   if (err) std::rethrow_exception(err);
-  if (bad) throw CollectiveError("error on another process");
+  throw CollectiveError("process " + std::to_string(bad) + ": " + text);
 }
 
 Exchange::Exchange(MPI_Comm c) : comm_(c) {

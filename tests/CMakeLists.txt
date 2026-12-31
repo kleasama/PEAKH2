@@ -121,7 +121,7 @@ if(PEAKH2_BENCH)
                  $<TARGET_FILE:ph2_run> n 600 dense 1)
   ph2_bench_error(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)
   ph2_bench_error(ph2_run.not_a_number "alpha 0,5: not a number" $<TARGET_FILE:ph2_run> alpha 0,5)
-  ph2_bench_error(ph2_run.fault "error on another process"
+  ph2_bench_error(ph2_run.fault "ph2_run: process 1: unknown case foo"
                   $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
   # x = 2 + 0 i: FNV-1a of the 16 bytes by another program.
   ph2_bench_test(ph2_run.hash "\"x_hash\":\"62b5771e87bce925\"" $<TARGET_FILE:ph2_run> n 1 equilibrate 0)

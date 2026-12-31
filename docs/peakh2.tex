@@ -2194,7 +2194,7 @@ entry not finite (\code{Context::entries} checks each entry and gives its DoF nu
 \end{longtable}
 \code{comm} has 2 functions for the errors of \code{f}:
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item \code{together(comm, f)}: \code{f} has no MPI call. A maximum over the processes tells if there is an error. A process with an error throws it; the others throw \code{CollectiveError}. The program can continue. Use: checks of the input. Make the \code{RwgKernel} and the waves in \code{together}, as \code{ph2_scatter} does: then all processes get an exception.
+\item \code{together(comm, f)}: \code{f} has no MPI call. A maximum over the processes tells if there is an error. A process with an error throws it; the others throw \code{CollectiveError} with the number and the message of the last process with an error. The program can continue. Use: checks of the input. Make the \code{RwgKernel} and the waves in \code{together}, as \code{ph2_scatter} does: then all processes get an exception.
 \item \code{guarded(comm, f)}: \code{f} has MPI calls. \code{CollectiveError} goes to the caller on all processes. All other errors, also an exception that is not a \code{std::exception}: with $P=1$ the exception goes to the caller. With $P>1$ the process prints 1 line on \code{stderr} and calls \code{MPI_Abort}.
 \end{itemize}
 \paragraph{Reason for the abort.}

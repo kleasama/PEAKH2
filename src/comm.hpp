@@ -53,7 +53,8 @@ struct CollectiveError : std::runtime_error {
 // Runs f.  An error on 1 of several processes prints a message and ends the job, because the others wait for
 // the messages of this one.  CollectiveError, and any error on 1 process, goes to the caller.
 void guarded(MPI_Comm c, const std::function<void()>& f);
-// Runs f, a function without MPI calls.  An error on 1 process is an error on all: the others throw CollectiveError.
+// Runs f, a function without MPI calls.  An error on 1 process is an error on all: the others throw CollectiveError
+// with the text of this error.
 void together(MPI_Comm c, const std::function<void()>& f);
 
 struct CommStats {
