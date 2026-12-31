@@ -200,7 +200,7 @@ TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   const PointKernel a(two_plates(1152, 0.5), 50);
   Options o = options(1e-5, 50);
   CHECK(check_product("k 50", a, o, 3).resampled > 0);  // 1.0
-  o.check = 0;
+  o.test_columns = 0;
   Context c(a, o, MPI_COMM_WORLD);
   const H2 h = build_blocks(c);
   CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 3 * o.eps);  // 5.1: the case needs the test
@@ -222,7 +222,7 @@ TEST(random_columns_find_a_fault_in_the_distant_field) {
     return rel_diff(s.gather(s.apply(s.scatter(b))), y) / o.eps;
   };
   CHECK_LE(product_error(), 0.03);  // 0.024; 0.035 if a random column has the weight 1; 0.074 without them
-  o.check = 0;
+  o.test_columns = 0;
   CHECK_LE(3, product_error());  // the case needs the test
 }
 
@@ -717,7 +717,7 @@ TEST(options_are_checked) {
   bad("nleaf must be >= 1", &Options::nleaf, 0, -1);
   bad("id_factor must be >= 1", &Options::id_factor, 0, 0.9, nan);
   bad("sample must be > 0", &Options::sample, 0, -1, nan);
-  bad("check must be >= 0", &Options::check, -1);
+  bad("test_columns must be >= 0", &Options::test_columns, -1);
   bad("gap must be >= 0", &Options::gap, -0.1, nan);
   bad("guard must be >= 1e-8 and <= 1", &Options::guard, 0, -0.1, 1e-9, 1.1, nan);
   bad("screen must be >= 0", &Options::screen, -1, nan);

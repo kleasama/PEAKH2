@@ -230,7 +230,7 @@ name & default & meaning & see\\
 \multicolumn{4}{@{}l}{\emph{Keep the default}}\\
 \code{eta} & 2 & admissibility $\eta$; tested from 1 to 3 & \eqref{eq:adm}\\
 \code{id_factor} & 20 & $\varepsilon/\varepsilon_\text{ID}$ & \eqref{eq:rank}\\
-\code{check} & 16 & near and random test columns (each) of the ID, and 1 in each far box; 0: no test & Table~\ref{tab:testcolumns}\\
+\code{test_columns} & 16 & near and random test columns (each) of the ID, and 1 in each far box; 0: no test & Table~\ref{tab:testcolumns}\\
 \code{equilibrate} & true & scale $A$ to $DAD$; false: $D=I$ & \eqref{eq:equilibrate}\\
 \code{guard} & $2\cdot10^{-5}$ & smallest pivot ratio of $A_{RR}$; at least $10^{-8}$ & \eqref{eq:guard}\\
 \code{screen} & 200 & $\theta$: skip small Schur updates; 0: keep all & \eqref{eq:screen}\\
@@ -301,7 +301,7 @@ $C_{XY}$ & coupling block (\code{coup}) & $k^U_X\times k^V_Y$\\
 $\hat X$, $\check X$ & row and column skeleton (\code{su}, \code{sv}) & $k^U_X$, $k^V_X$ indices\\
 $\mathcal C_X$, $J_X$, $\Xi_X$ & candidates, far-field sample, interpolation matrix & $c$, $m_\text{QR}$; $c\times k$\\
 $m$, $m_\text{QR}$ & sample size \eqref{eq:samplesize}; number of columns in the QR & integers\\
-$m_1$, $m_\text{rnd}$ & test columns of the ID with weight 1; random test columns (at most \code{check}) & integers\\
+$m_1$, $m_\text{rnd}$ & test columns of the ID with weight 1; random test columns (at most \code{test_columns}) & integers\\
 $\Theta_X$, $Z_X$, $\Gamma_X$ & basis Gram, weight, basis change (\code{gram}, \code{weight}, \code{change}) & $k\times k$; $\Gamma$: $k'\times k$\\
 $\varepsilon$, $\varepsilon_\text{ID}$, $\varepsilon_t$ & tolerance (\code{eps}), ID tolerance $\varepsilon/20$, backward error (Section~\ref{sec:error}) & scalars\\
 $u$ & unit roundoff, $1.1\cdot10^{-16}$ & scalar\\
@@ -957,9 +957,9 @@ Test columns that are not in the QR show the error of $\Xi_X$ on the rest of $\m
 \toprule
 set & columns & weight\\
 \midrule
-near, \code{far_nearest} & the \code{check} boxes of $L_X$ with the smallest distance to $\mathcal B_X$; from each the column nearest to $\mathcal B_X$ that is not in $J_X$ & 1\\
+near, \code{far_nearest} & the \code{test_columns} boxes of $L_X$ with the smallest distance to $\mathcal B_X$; from each the column nearest to $\mathcal B_X$ that is not in $J_X$ & 1\\
 each, \code{far_each} & from each box of $L_X$ 1 pseudo-random column that is not in $J_X$ and not near, if the box has one; the generator is a function of $X$, the box and the number of columns so far & 1\\
-random, \code{far_random} & \code{check} uniform draws from $\mathcal F_X$; the generator is a function of $X$, the side and $m$ & $m_\text{QR}/m_\text{rnd}$\\
+random, \code{far_random} & \code{test_columns} uniform draws from $\mathcal F_X$; the generator is a function of $X$, the side and $m$ & $m_\text{QR}/m_\text{rnd}$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -969,7 +969,7 @@ $m_1$ is the number of columns of the first 2 sets, $m_\text{rnd}$ that of the r
 \item The near columns are chosen before the sample and are never in the QR of the same step. The spread points \eqref{eq:spread} are the outer points of a far box, so 1 of them is often the point nearest to $X$. If the QR has this column, the test sees no fault there.
 % MEASURE: test product_on_a_plate_with_thin_triangles of test_h2 (EFIE plate, N 877, k 3, eta 3, nleaf 50, eps 1e-5, P 3)
 EFIE plate with thin triangles, $N=877$, $\eta=3$, $\varepsilon=10^{-5}$: $\norm{A_D-A_{\mathcal H^2}}_2/\norm{A_D}_2=0.16\,\varepsilon$; with the near columns in the QR $20\,\varepsilon$.
-\item Each: a small body that fills 1 far box has a test column also if \code{check} other boxes are nearer (Table~\ref{tab:testlevels}). A box with a near column gives 1 more.
+\item Each: a small body that fills 1 far box has a test column also if \code{test_columns} other boxes are nearer (Table~\ref{tab:testlevels}). A box with a near column gives 1 more.
 % MEASURE: test test_column_also_in_a_box_with_a_near_column of test_h2 (EFIE plate, N 1045, k 3, eta 3, nleaf 20, eps 1e-4, P 3); the settings of tab:thintriangles
 Plate of the test \code{test_column_also_in_a_box_with_a_near_column}: $0.51\,\varepsilon$, without the second column in these boxes $27\,\varepsilon$. In the 1514 settings of Table~\ref{tab:thintriangles} the error is above $\varepsilon$ in 91, without it in 142; it adds 4\,\% to the entries. The place in the box, random or the next one in the order of Algorithm~\ref{alg:sample}, has no visible effect: 91 and 88 settings.
 \item Random: the complete far field, also the parts of a large box that 1 column does not show.
@@ -1005,14 +1005,14 @@ Let $M_t$ be the test columns and $e_{ij}$ the entries of $M_t-\Xi_XM_t(\hat X,:
 \item Incremental sample: a side of a box that fails keeps all its columns, sample and test. All go to the next QR. Algorithm~\ref{alg:sample} with $m\gets m+\lfloor m/2\rfloor+1$ (at most $N$) and new test sets add only columns that the box does not have. So each column is evaluated once. The other boxes keep their ID.
 \item Stop rule: no box of the level fails. The loop always ends: $m$ grows until the full far field is in the QR. A sample of all columns leaves the near test columns out; they go into the QR if the test fails. Then there is no test column. There is also no test if $k=c$: the ID is exact.
 \item A maximum over the processes shares the failures of a round: $2^{\ell+1}$ integers.
-\item \code{Stats::resampled} counts the failures. \code{check} 0 removes the test.
+\item \code{Stats::resampled} counts the failures. \code{test_columns} 0 removes the test.
 \end{itemize}
 \textbf{Limit.} The test is no proof: 1 column of a large box does not show all of it.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item The cut is for a norm over $m_\text{QR}$ columns. If a far box has $m_y$ of them, an error of all its columns counts 1 time in the test, not $m_y$ times. So the test can pass an error of $10\sqrt{m_y}$ cuts in 1 far box.
 \item A small body that shares its box with other points can hide (last 3 rows of Table~\ref{tab:testlevels}): the median puts it into 1 box with a part of its neighbour if it is near. A random draw hits it only with a probability equal to its part of $\mathcal F_X$: all 16 draws miss 100 of 4000 columns with the probability $0.975^{16}=67\,\%$.
 % MEASURE: D (Solver::apply(identity) - A) D, 2 parallel square plates with random points, eta 2.54, nleaf 32 (no program of the repository)
-\item The hidden body can have half of all DoFs: double layer, 2 parallel plates of side 1 and 0.28 at the distance 0.0185, 564 and 563 points, $\varepsilon=2.9\cdot10^{-8}$: $120\,\varepsilon$, $1.2\,\varepsilon$ with \code{check} 256, $0.19\,\varepsilon$ with \code{sample} 4 (each 1.8 times the entries).
+\item The hidden body can have half of all DoFs: double layer, 2 parallel plates of side 1 and 0.28 at the distance 0.0185, 564 and 563 points, $\varepsilon=2.9\cdot10^{-8}$: $120\,\varepsilon$, $1.2\,\varepsilon$ with \code{test_columns} 256, $0.19\,\varepsilon$ with \code{sample} 4 (each 1.8 times the entries).
 \item Thin triangles: 1 or 2 functions of a far box can touch $X$ and be in no set (Table~\ref{tab:thintriangles}).
 \end{itemize}
 Remedies: Table~\ref{tab:remedies}. \code{sampled_residual} of all rows shows the error of the solution. Table~\ref{tab:idtest} gives the effect of the test.
@@ -1021,7 +1021,8 @@ Remedies: Table~\ref{tab:remedies}. \code{sampled_residual} of all rows shows th
 \caption{Remedies for a small body that shares its far box: error as in Table~\ref{tab:testlevels}, last 3 rows. In parentheses: entries relative to the defaults.}\label{tab:remedies}
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
-body, kernel & defaults & \code{check} 64 & \code{check} 256 & \code{sample} 4 & \code{sample} 8\\
+& & \multicolumn{2}{c}{\code{test_columns}} & \multicolumn{2}{c@{}}{\code{sample}}\\
+body, kernel & defaults & 64 & 256 & 4 & 8\\
 \midrule
 plate, double layer & $1.3\cdot10^4$ & 9960 (1.4) & 0.19 (2.0) & 6770 (1.7) & 159 (2.4)\\
 plate, $1/R$, other phase & 1070 & 327 (1.2) & 0.25 (1.9) & 36.2 (1.7) & 0.22 (3.0)\\
@@ -1756,7 +1757,7 @@ step & reason for equal bits\\
 tree, lists, colours, samples & each process computes them from the coordinates of process 0; strict sort key\\
 scaling $D$ & $d_i$ of a step is a function of near entries of its leaf and of the $d$ of the step before, computed by 1 task; the sum over the processes adds 1 value and zeros: exact; the flag of a weak leaf is a maximum\\
 sample matrix, near blocks & an entry does not depend on the tile or on the kernel call (Section~\ref{sec:peakmom})\\
-test of the sample & the test columns are a function of the tree, the coordinates, the box, the side, $m$ and \code{check}; the failures are shared with the maximum\\
+test of the sample & the test columns are a function of the tree, the coordinates, the box, the side, $m$ and \code{test_columns}; the failures are shared with the maximum\\
 sums of Grams and weights & 1 process adds complete blocks in ascending order of the partner box\\
 Schur updates & at most 1 product for each target and round (Proposition~\ref{prop:writer}); rounds are ordered\\
 scale $s$, sizes $k_X$ & reduction with the maximum: exact\\
@@ -2385,7 +2386,7 @@ second kind, $\Delta A\Delta^{-1}$ & 500 & 5 & $10^{-6}$ & $3.9\cdot10^7$ & $5.9
 The first far-field sample is then too small. The test of the sample corrects this (Table~\ref{tab:idtest}).
 \begin{table}[htbp]
 \centering
-\caption{Effect of the test of the sample \eqref{eq:idtest}, $\varepsilon=10^{-6}$. Ellipsoid: $N=3000$; plates: $N=3042$. Last row: \code{ph2_run case plates n 3042 distance 0.5 k 40 eps 1e-6 dense 1}, for the columns ``no test'' with \code{check 0}.}\label{tab:idtest}
+\caption{Effect of the test of the sample \eqref{eq:idtest}, $\varepsilon=10^{-6}$. Ellipsoid: $N=3000$; plates: $N=3042$. Last row: \code{ph2_run case plates n 3042 distance 0.5 k 40 eps 1e-6 dense 1}, for the columns ``no test'' with \code{test_columns 0}.}\label{tab:idtest}
 \begin{tabular}{@{}lrrrrrr@{}}
 \toprule
  & & \multicolumn{2}{c}{error$/\varepsilon$} & \multicolumn{2}{c}{entries$/N^2$} & \\
@@ -2800,7 +2801,7 @@ corner or edge of a body inside the face of a triangle & no message; error of th
 \addlinespace
 \multicolumn{3}{@{}l}{\emph{Accuracy}}\\*
 tolerance & $\varepsilon<10^{-8}$: no truncation, larger ranks (Section~\ref{sec:recompress}) & \emph{QR or SVD in place of Grams}\\
-sample & a body that shares a far box with points that do not show the fault can hide from the test \eqref{eq:idtest}: a small body, or a small plate near a large one with a double layer. Error up to $1.3\cdot10^4\,\varepsilon$ (Table~\ref{tab:remedies}) & \code{check} 256 or \code{sample} 4 (about 2 times the entries), then the residual of all rows\\
+sample & a body that shares a far box with points that do not show the fault can hide from the test \eqref{eq:idtest}: a small body, or a small plate near a large one with a double layer. Error up to $1.3\cdot10^4\,\varepsilon$ (Table~\ref{tab:remedies}) & \code{test_columns} 256 or \code{sample} 4 (about 2 times the entries), then the residual of all rows\\
 noise of the entries & above $\varepsilon/20$ the ranks of the ID and the build time grow, \eqref{eq:noise} & more accurate entries; larger \code{eps}\\
 pivots & rounding amplified up to $2.5\cdot10^4$ times after the remedy, \eqref{eq:guardbound} & larger \code{guard}\\
 scaling & $D$ is symmetric. If the rows and the columns need different factors, for example $\Delta A_0\Delta^{-1}$ with $\Delta_{ii}$ between $10^{-3}$ and $10^3$, the error is up to 130\,$\varepsilon$, and \code{condition_estimate} can be 26 times too low & scale the matrix before the solver\\

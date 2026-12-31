@@ -19,7 +19,7 @@ void check(const Options& o) {
   need(o.nleaf >= 1, "Options: nleaf must be >= 1");
   need(o.id_factor >= 1, "Options: id_factor must be >= 1");
   need(o.sample > 0, "Options: sample must be > 0");
-  need(o.check >= 0, "Options: check must be >= 0");
+  need(o.test_columns >= 0, "Options: test_columns must be >= 0");
   need(o.gap >= 0, "Options: gap must be >= 0");
   need(o.guard >= 1e-8 && o.guard <= 1, "Options: guard must be >= 1e-8 and <= 1");
   need(o.screen >= 0, "Options: screen must be >= 0");
@@ -33,9 +33,9 @@ void check(const std::vector<double>& points, int n) {
 // All options and the number of points.
 std::vector<double> numbers(const Options& o, int n) {
   // A new option does not compile without a name here.
-  const auto& [eps, eta, nleaf, id_factor, sample, check, gap, equilibrate, guard, screen, root_tile, keep_h2,
+  const auto& [eps, eta, nleaf, id_factor, sample, test_columns, gap, equilibrate, guard, screen, root_tile, keep_h2,
                trace] = o;
-  return {eps, eta, double(nleaf), id_factor, sample, double(check), gap, double(equilibrate), guard, screen,
+  return {eps, eta, double(nleaf), id_factor, sample, double(test_columns), gap, double(equilibrate), guard, screen,
           double(root_tile), double(keep_h2), double(trace), double(n)};
 }
 // True if x and y differ by rounding only: at most 1e-9 of the size of the body x.  3 x n coordinates.

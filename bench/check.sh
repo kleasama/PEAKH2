@@ -19,8 +19,8 @@ every_option)  # changes the bits of x; alpha: ctest entry ph2_run.alpha
   [ "$(hash case first)" != "$(hash case ellipsoid)" ] || fault "first is ellipsoid"
   default=$(hash)
   [ ${#default} = 16 ] || fault "no hash"
-  for a in "distance 0.2" "nrhs 2" "eps 1e-3" "eta 1" "nleaf 30" "gap 0.01" "sample 2" "check 0" "equilibrate 0" \
-    "id_factor 5" "guard 0.5" "screen 1" "root_tile 20"; do
+  for a in "distance 0.2" "nrhs 2" "eps 1e-3" "eta 1" "nleaf 30" "gap 0.01" "sample 2" "test_columns 0" \
+    "equilibrate 0" "id_factor 5" "guard 0.5" "screen 1" "root_tile 20"; do
     x=$(hash $a)
     [ ${#x} = 16 ] && [ "$x" != "$default" ] || fault "no effect: $a"
   done ;;

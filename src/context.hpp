@@ -19,7 +19,7 @@ struct Options {
   int nleaf = 50;          // largest leaf size with gap 0; each cut at a gap can make a leaf up to 5/4 larger
   double id_factor = 20;   // ID tolerance = eps / id_factor
   double sample = 1;       // scale of the first far-field sample
-  int check = 16;          // near and random test columns (each) of the ID, and 1 in each far box; 0: no test
+  int test_columns = 16;   // near and random test columns (each) of the ID, and 1 in each far box; 0: no test
   double gap = 0.3;        // cut at a gap above gap x side; 0: at the median, better for cells of very different widths
   bool equilibrate = true; // scale A to D A D: the tolerance holds on small and large mesh elements
   double guard = 2e-5;     // smallest pivot ratio of A_RR, 1e-8 or more; weaker directions go to the skeleton
