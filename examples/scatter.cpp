@@ -47,7 +47,6 @@ void run(int argc, char** argv) {
   double k = 0;
   ph2::Options o;
   std::unique_ptr<ph2::RwgKernel> a;
-  ph2::Mat wave;
   int rank;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
   ph2::together(MPI_COMM_WORLD, [&] {
@@ -57,24 +56,25 @@ void run(int argc, char** argv) {
     if (argc > 4) o.eps = args::number("eps", argv[4]);
     const ph2::Mesh m = read_off(argv[1]);
     a = std::make_unique<ph2::RwgKernel>(m, k, argc > 3 ? args::number("weight", argv[3]) : 0.5);
-    wave = a->plane_wave({1, 0, 0}, {0, 0, 1});  // E = x exp(i k z), 1 V/m
     const double edge = longest_edge(m) * k / (2 * std::numbers::pi);
     if (rank == 0) std::printf("longest edge %.3f wavelengths; for a good result at most 0.1\n", edge);
     std::fflush(stdout);  // before a long run
   });
   ph2::Solver s(*a, o);
+  const std::vector<int> rows = s.dofs();  // of this process: no process has a full vector
+  ph2::Local b;
+  ph2::together(MPI_COMM_WORLD, [&] { b.m = a->plane_wave({1, 0, 0}, {0, 0, 1}, rows); });  // x exp(i k z), 1 V/m
   s.build();
   s.factor();
-  const ph2::Local b = s.scatter(wave);
   const ph2::Local x = s.solve(b);
-  const ph2::Mat full = s.gather(x);
   const double residual = s.sampled_residual(x, b, 200);
-  if (rank) return;
-  std::printf("N %d, eps %g, residual %.1e\n\ntheta (deg)  RCS (dBsm), phi = 0\n", a->size(), o.eps, residual);
+  if (rank == 0)
+    std::printf("N %d, eps %g, residual %.1e\n\ntheta (deg)  RCS (dBsm), phi = 0\n", a->size(), o.eps, residual);
   for (int degree = 0; degree <= 180; degree += 15) {
     const double t = degree * std::numbers::pi / 180, ct = std::cos(t), st = std::sin(t);
-    const ph2::cplx f = a->far_field(full, {ct, 0, -st}, {st, 0, ct});  // E_theta in the direction (st, 0, ct)
-    std::printf("%11d  %10.2f\n", degree, 10 * std::log10(4 * std::numbers::pi * std::norm(f)));
+    ph2::cplx f = a->far_field(x.m, {ct, 0, -st}, {st, 0, ct}, rows);  // E_theta in the direction (st, 0, ct)
+    MPI_Allreduce(MPI_IN_PLACE, &f, 1, MPI_C_DOUBLE_COMPLEX, MPI_SUM, MPI_COMM_WORLD);
+    if (rank == 0) std::printf("%11d  %10.2f\n", degree, 10 * std::log10(4 * std::numbers::pi * std::norm(f)));
   }
 }
 }  // namespace

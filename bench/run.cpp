@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <variant>
@@ -153,19 +154,19 @@ void print_line(std::vector<Output> out, int rank) {
   if (rank == 0) std::printf("%s}\n", line.c_str());
 }
 
-// Entries exp(0.7 i (j + 1) sqrt(-1)): no smooth function on the surface.
-Mat right_hand_sides(int n, int count) {
-  Mat b(n, count);
+// Entries exp(0.7 i (j + 1) sqrt(-1)) of the DoFs i: no smooth function on the surface.
+Mat right_hand_sides(const std::vector<int>& dofs, int count) {
+  Mat b(int(dofs.size()), count);
   for (int j = 0; j < count; j++)
-    for (int i = 0; i < n; i++) b(i, j) = std::polar(1.0, 0.7 * i * (j + 1));
+    for (int i = 0; i < b.rows(); i++) b(i, j) = std::polar(1.0, 0.7 * dofs[i] * (j + 1));
   return b;
 }
 
 // Relative error of x (process 0) against dense LU with all threads.
-double dense_error(const Kernel& a, Mat b, Mat x) {
+double dense_error(const Kernel& a, Mat x) {
   std::vector<int> all(a.size()), piv;
-  for (int i = 0; i < a.size(); i++) all[i] = i;
-  Mat f(a.size(), a.size());
+  std::iota(all.begin(), all.end(), 0);
+  Mat f(a.size(), a.size()), b = right_hand_sides(all, x.cols());
   a.block(all, all, f);
   set_blas_threads(omp_get_max_threads());
   lu(f, piv);
@@ -210,24 +211,23 @@ Run measure(Solver& s, const Input& in, double t0, int rank) {
   const double t2 = common_time();
   r.t_build = t1 - t0, r.t_factor = t2 - t1;
   r.rss_after_lu = process_memory("VmRSS");
-  const Mat b = right_hand_sides(r.n, in.nrhs);
-  const Local bl = s.scatter(b);
+  const Local b{right_hand_sides(s.dofs(), in.nrhs)};
   const double t3 = common_time();
-  const Local xl = s.solve(bl);
+  const Local xl = s.solve(b);
   r.t_solve = common_time() - t3;
-  r.residual = s.sampled_residual(xl, bl, 200);
+  r.residual = s.sampled_residual(xl, b, 200);
   r.rss = process_memory("VmHWM");
   r.st = s.context().st;
   r.kmax = *std::max_element(s.rss().kept().begin(), s.rss().kept().end());
-  // The checks below are not in the times, the memory and the counters.
+  // The checks below are not in the times, the memory and the counters.  gather() gives the full vector.
   r.condition = s.condition_estimate();
   const Mat x = s.gather(xl);
   r.x_hash = hash(x);
-  if (in.dense && rank == 0) r.error = dense_error(*in.kernel, b, x);
+  if (in.dense && rank == 0) r.error = dense_error(*in.kernel, x);
 #ifdef PEAKH2_WITH_PEAKMOM
   if (in.problem.name == "rwg" && in.problem.k > 0) {
     const auto& a = dynamic_cast<const RwgKernel&>(*in.kernel);
-    const Mat w = s.gather(s.solve(s.scatter(a.plane_wave({1, 0, 0}, {0, 0, 1}))));
+    const Mat w = s.gather(s.solve(Local{a.plane_wave({1, 0, 0}, {0, 0, 1}, s.dofs())}));
     if (rank == 0) r.mie = bench::mie_error(a, w, in.problem.k);
   }
 #endif
