@@ -22,6 +22,16 @@ void H2::share_ranks(MPI_Comm comm) {
     share_max(comm, *rank);
   }
 }
+void add_to_owners(const Context& c, int level, Exchange& ex, std::uint64_t (*key)(int x, Side side)) {
+  const Owner& o = c.owner;
+  for (int x : c.groups(level))
+    for (int y : c.lists.far[x]) {
+      // x is a row here and, by list symmetry, a column of (y, x).
+      ex.add(key(x, kRow), o.home(x), o.own(x, y));
+      ex.add(key(x, kCol), o.home(x), o.own(y, x));
+      if (o.own(x, y) == c.rank) ex.add(key(y, kCol), o.home(y), c.rank);
+    }
+}
 
 namespace {
 // Tree positions of the DoFs of box x.
