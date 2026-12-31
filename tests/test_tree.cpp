@@ -440,34 +440,45 @@ TEST(columns_that_test_the_id) {
   CHECK((v == std::vector<int>{5, 1, 7, 2}));
 }
 
-// Each box in the far lists of a node and of its ancestors has a test column, or gives its first new point in the order
-// of the sample.
+// Each box in the far lists of a node and of its ancestors gives 1 point that is not one of the columns; a box without
+// such a point gives none.
 TEST(each_far_box_has_a_test_column) {
   const auto pts = ellipsoid(900, {1, 0.6, 0.35}).x;
   const Tree t = tree(pts, 16);
   const Lists l = build_lists(t, 2);
-  const std::vector<double> x = tree_order(t, pts);
-  const Spread spread = spread_points(t, x);
-  int tested = 0, full = 0, own = 0, upper = 0;
+  const Spread spread = spread_points(t, tree_order(t, pts));
+  int full = 0, own = 0, upper = 0;
   for (int count : {40, 300})
     for (int s = 1; s < t.nodes(); s++) {
-      const auto sample = far_sample(t, l, spread, s, count), near = far_nearest(t, l, x, s, 6, sample);
-      std::vector<int> want;
+      const auto columns = far_sample(t, l, spread, s, count), out = far_each(t, l, s, columns);
+      std::size_t k = 0;
       for (int a = s; a >= 1; a >>= 1)
         for (int y : l.far[a]) {
-          if (std::any_of(near.begin(), near.end(), [&](int i) { return t.beg[y] <= i && i < t.end[y]; })) {
-            tested++;
+          const auto in = [&](int i) { return t.beg[y] <= i && i < t.end[y]; };
+          if (std::count_if(columns.begin(), columns.end(), in) == t.size(y)) {
+            full++;
             continue;
           }
-          std::vector<int> order = spread[y];
-          for (int i : bit_reversed(t.size(y), t.size(y))) order.push_back(t.beg[y] + i);
-          const auto first = std::find_if(order.begin(), order.end(), [&](int i) {
-            return std::find(sample.begin(), sample.end(), i) == sample.end();
-          });
-          if (first == order.end()) full++;
-          else (a == s ? own : upper)++, want.push_back(*first);
+          (a == s ? own : upper)++;
+          const int j = k < out.size() ? out[k++] : -1;
+          CHECK(in(j) && std::find(columns.begin(), columns.end(), j) == columns.end());
         }
-      CHECK(far_each(t, l, spread, s, sample, near) == want);
+      CHECK(k == out.size());
     }
-  CHECK(tested > 0 && full > 0 && own > 0 && upper > 0);
+  CHECK(full > 0 && own > 0 && upper > 0);
+}
+
+// The place in the box is random: with other numbers of columns each new point of the far field has its turn.
+TEST(test_columns_of_the_far_boxes_leave_no_point_out) {
+  const auto pts = ellipsoid(900, {1, 0.6, 0.35}).x;
+  const Tree t = tree(pts, 16);
+  const Lists l = build_lists(t, 2);
+  const int s = t.nodes() - 1;
+  auto columns = far_sample(t, l, spread_points(t, tree_order(t, pts)), s, 40);
+  std::set<int> seen(columns.begin(), columns.end());
+  for (int i = 0; i < 2000; i++) {
+    for (int j : far_each(t, l, s, columns)) seen.insert(j);
+    columns.push_back(int(t.n) + i);  // not a point of the tree
+  }
+  CHECK(std::int64_t(seen.size()) == far_size(t, l, s));
 }

@@ -345,25 +345,28 @@ std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<do
   return out;
 }
 
-std::vector<int> far_each(const Tree& t, const Lists& l, const Spread& spread, int node, std::vector<int> sample,
-                          std::vector<int> test) {
-  std::sort(sample.begin(), sample.end());
-  std::sort(test.begin(), test.end());
-  const auto in_box = [&](const std::vector<int>& v, int y) {
-    return int(std::lower_bound(v.begin(), v.end(), t.end[y]) - std::lower_bound(v.begin(), v.end(), t.beg[y]));
-  };
+namespace {
+// splitmix64: number i of the sequence of a node.
+std::uint64_t pseudo_random(int node, std::uint64_t seed, int i) {
+  std::uint64_t r = seed + std::uint64_t(node) * 0xd1342543de82ef95u + std::uint64_t(i) * 0x9e3779b97f4a7c15u;
+  r = (r ^ (r >> 30)) * 0xbf58476d1ce4e5b9u;
+  r = (r ^ (r >> 27)) * 0x94d049bb133111ebu;
+  return r ^ (r >> 31);
+}
+}  // namespace
+
+std::vector<int> far_each(const Tree& t, const Lists& l, int node, std::vector<int> columns) {
+  std::sort(columns.begin(), columns.end());
   std::vector<int> out;
-  const auto add_first_new = [&](const std::vector<int>& v) {
-    const auto p = std::find_if(v.begin(), v.end(), [&](int j) {
-      return !std::binary_search(sample.begin(), sample.end(), j);
-    });
-    if (p != v.end()) out.push_back(*p);
-    return p != v.end();
-  };
   for (int a = node; a >= 1; a >>= 1)
-    for (int y : l.far[a])
-      if (in_box(test, y) == 0 && !add_first_new(spread[y]))
-        add_first_new(first_points(t, spread, y, in_box(sample, y) + 1));
+    for (int y : l.far[a]) {
+      auto used = std::lower_bound(columns.begin(), columns.end(), t.beg[y]);
+      const int left = t.size(y) - int(std::lower_bound(used, columns.end(), t.end[y]) - used);
+      if (left == 0) continue;
+      int j = t.beg[y] + int(pseudo_random(node, columns.size(), y) % std::uint64_t(left));
+      for (; used != columns.end() && *used <= j; ++used) j++;  // skips the columns that exist
+      out.push_back(j);
+    }
   return out;
 }
 
@@ -373,13 +376,8 @@ std::vector<int> far_random(const Tree& t, const Lists& l, int node, int count, 
   std::int64_t total = 0;
   for (int a = node; a >= 1; a >>= 1)
     for (int y : l.far[a]) box.push_back(y), end.push_back(total += t.size(y));
-  std::uint64_t z = seed + std::uint64_t(node) * 0xd1342543de82ef95u;
-  for (int i = 0; i < count && total > 0; i++) {
-    // splitmix64: a pure function of node and seed.
-    std::uint64_t r = z += 0x9e3779b97f4a7c15u;
-    r = (r ^ (r >> 30)) * 0xbf58476d1ce4e5b9u;
-    r = (r ^ (r >> 27)) * 0x94d049bb133111ebu;
-    const std::int64_t q = std::int64_t((r ^ (r >> 31)) % std::uint64_t(total));
+  for (int i = 1; i <= count && total > 0; i++) {
+    const std::int64_t q = std::int64_t(pseudo_random(node, seed, i) % std::uint64_t(total));
     const std::size_t b = std::upper_bound(end.begin(), end.end(), q) - end.begin();
     out.push_back(t.end[box[b]] - int(end[b] - q));
   }

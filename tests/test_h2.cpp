@@ -128,25 +128,35 @@ TEST(product_of_2_spheres_of_different_size) {
   check_product("cfie", *cfie_2_spheres(4, 3), options(1e-4, 32), 3);
 }
 namespace {
-// EFIE on the plate [0, 1] x [0, h] with nx x ny squares, x -> x^3, y -> h y^p: long thin triangles.
-RwgKernel thin_triangles(int nx, int ny, double h, double p) {
+// EFIE on a plate with nx x ny squares, x -> f(x), y -> g(y): long thin triangles.
+template <class F, class G>
+RwgKernel thin_triangles(int nx, int ny, const F& f, const G& g) {
   Mesh m = plate(nx, ny, 1, 1);
-  for (std::size_t i = 0; i < m.v.size(); i += 3)
-    m.v[i] = std::pow(m.v[i], 3), m.v[i + 1] = h * std::pow(m.v[i + 1], p);
+  for (std::size_t i = 0; i < m.v.size(); i += 3) m.v[i] = f(m.v[i]), m.v[i + 1] = g(m.v[i + 1]);
   return RwgKernel(m, 3, 1);
 }
+double cube(double x) { return x * x * x; }
 }  // namespace
 // If the spread points take the columns nearest to a box into its sample, the test does not see the fault: 166 eps.
 // Only with 3 processes: 20 s on 1 core, and the bits do not depend on P.
 TEST(product_on_a_plate_with_thin_triangles) {
   if (check::procs() != 3) return;
-  within("efie", whole_error(thin_triangles(16, 19, 0.8, 2.5), options(1e-5, 50, 3)), 1e-5);
+  const auto a = thin_triangles(16, 19, cube, [](double y) { return 0.8 * std::pow(y, 2.5); });
+  within("efie", whole_error(a, options(1e-5, 50, 3)), 1e-5);
 }
 // The boxes nearest to a leaf can be in the far list of an ancestor.  Test columns from the own list only: 70 eps.
 // Only with 3 processes, as above.
 TEST(test_columns_from_the_lists_of_the_ancestors) {
   if (check::procs() != 3) return;
-  within("efie", whole_error(thin_triangles(15, 15, 1, 3), options(1e-3, 20)), 1e-3);
+  within("efie", whole_error(thin_triangles(15, 15, cube, cube), options(1e-3, 20)), 1e-3);
+}
+// If a test column of a far box is the next one in the order of the sample, both leave out the same points: 26 eps.
+// Only with 3 processes, as above.
+TEST(test_columns_at_a_random_place) {
+  if (check::procs() != 3) return;
+  const auto both_ends = [](double x) { return (x < 0.5 ? std::pow(2 * x, 4) : 2 - std::pow(2 - 2 * x, 4)) / 2; };
+  const auto a = thin_triangles(19, 19, both_ends, [](double y) { return 0.6 * y; });
+  within("efie", whole_error(a, options(1e-4, 20, 3)), 1e-4);
 }
 #endif
 
@@ -381,8 +391,8 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
   CHECK_LE(error(c, h, d).far / c.opt.eps, 3);
 }
 
-// x = 1: the errors of all far entries add.  With the floor 0.02 eps s / id_factor alone: 0.79 eps, with growth like N;
-// with the factor 1.5 in the floor of find_basis: 0.64 eps.
+// x = 1: the errors of all far entries add: 0.46 eps.  With the floor 0.02 eps s / id_factor alone: 0.74 eps, with
+// growth like N; with the factor 1.5 in the floor of find_basis: 0.57 eps.
 // Only with threads: 7 s on 1 core.
 TEST(error_for_a_smooth_vector_grows_slowly) {
   if (check::procs() > 1 || omp_get_max_threads() == 1) return;
@@ -390,7 +400,7 @@ TEST(error_for_a_smooth_vector_grows_slowly) {
   const auto a = body(n);
   Context c(*a, options(1e-4, 50), MPI_COMM_WORLD);
   const H2 h = build_blocks(c);
-  CHECK_LE(total(h.ru), 98300);  // 97335; with the factor 0.5 in the floor: 99214
+  CHECK_LE(total(h.ru), 99400);  // 98501; with the factor 0.5 in the floor: 100203
   Mat x(n, 1);
   for (int i = 0; i < n; i++) x(i, 0) = 1.0;
   const Mat y = h2_apply(c, h, x);
@@ -400,7 +410,7 @@ TEST(error_for_a_smooth_vector_grows_slowly) {
     const Mat r = c.entries({row}, range(0, n));
     e[i] = std::norm(std::accumulate(r.data(), r.data() + n, -y(row, 0)));
   });
-  CHECK_LE(std::sqrt(std::accumulate(e.begin(), e.end(), 0.0) / rows) / c.opt.eps, 0.6);
+  CHECK_LE(std::sqrt(std::accumulate(e.begin(), e.end(), 0.0) / rows) / c.opt.eps, 0.5);
 }
 
 // A far field below the absolute floor has rank 0, although its relative rank is 20.
