@@ -1,5 +1,6 @@
-# Environment of all entries, with OMP_NUM_THREADS: 1 BLAS thread; Open MPI as root, on few cores, without binding.
-set(env OPENBLAS_NUM_THREADS=1 OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
+# Environment of all entries, with OMP_NUM_THREADS: 1 BLAS thread; idle threads leave their core to the others;
+# Open MPI as root, on few cores, without binding.
+set(env OPENBLAS_NUM_THREADS=1 OMP_WAIT_POLICY=passive OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
         OMPI_MCA_rmaps_base_oversubscribe=1 OMPI_MCA_hwloc_base_binding_policy=none)
 
 # ph2_test(<file> [PROCS 1 3 ...] [THREADS n] [ARG a]): 1 program, 1 ctest entry per process count.
