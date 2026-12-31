@@ -118,11 +118,11 @@ class Elimination {
 Elimination::Elimination(Context& c, H2& h)
     : c_(c), h_(h), tau_(c.opt.eps * c.scale), screen_(c.opt.screen > 0 ? tau_ / c.opt.screen : -1) {
   const Tree& t = c.tree;
-  f_.n.assign(t.nodes(), 0);
-  f_.k.assign(t.nodes(), 0);
+  f_.active.assign(t.nodes(), 0);
+  f_.kept.assign(t.nodes(), 0);
   f_.pivot.resize(t.nodes());
   for (auto& v : basis_) v.resize(t.nodes());
-  for (int x = t.first(t.depth); x < t.nodes(); x++) f_.n[x] = t.size(x);
+  for (int x = t.first(t.depth); x < t.nodes(); x++) f_.active[x] = t.size(x);
   near_ = c.opt.keep_h2 ? BlockMap(h.near) : std::move(h.near);
 }
 
@@ -133,12 +133,12 @@ Factors Elimination::run() {
     open_level(l);
     take_bases(l);
     for (const auto& colour : colour_level(t, c_.lists, l)) eliminate(open_round(colour));
-    share_max(c_.comm, f_.k);
+    share_max(c_.comm, f_.kept);
     if (l > top) assemble_parents(l - 1);
   }
   f_.root_level = std::min(top, t.depth);
   if (top > t.depth)  // no far block: the root is the whole matrix
-    for (int x = t.first(t.depth); x < t.nodes(); x++) f_.k[x] = f_.n[x];
+    for (int x = t.first(t.depth); x < t.nodes(); x++) f_.kept[x] = f_.active[x];
   const Timer timer{c_.st.t_root};
   assemble_root();
   f_.root->factor(c_.st.c_factor);
@@ -174,9 +174,9 @@ void Elimination::take_bases(int l) {
       return;
     }
     const int rows = h_.rank[side][2 * x];
-    to = Mat(f_.n[x], from.cols());
+    to = Mat(f_.active[x], from.cols());
     to.set(0, 0, from.block(0, 0, rows, from.cols()));
-    to.set(f_.k[2 * x], 0, from.block(rows, 0, from.rows() - rows, from.cols()));
+    to.set(f_.kept[2 * x], 0, from.block(rows, 0, from.rows() - rows, from.cols()));
     if (!keep) from = Mat();
   });
 }
@@ -256,7 +256,7 @@ void Elimination::extend_and_pivot(const Round& r, std::vector<Mat> gram) {
   pfor(2 * std::int64_t(boxes.size()), [&](std::int64_t i) {
     const Round::Box& box = *boxes[i / 2];
     const Side side = Side(i % 2);
-    const Mat g = take_sum(f_.n[box.b], gram, box.ring[side]);
+    const Mat g = take_sum(f_.active[box.b], gram, box.ring[side]);
     split[i / 2][side] = extend(std::move(basis_[side][box.b]), g, tau_);
   });
   pfor(std::int64_t(boxes.size()), [&](std::int64_t i) {
@@ -265,7 +265,7 @@ void Elimination::extend_and_pivot(const Round& r, std::vector<Mat> gram) {
     if (!std::isfinite(a.norm()))
       throw std::runtime_error("RS-S: entries of box " + std::to_string(b) + " are not finite");
     f_.pivot[b] = eliminate_box(a, std::move(split[i][kRow]), std::move(split[i][kCol]), c_.scale, c_.opt.guard);
-    f_.k[b] = f_.pivot[b].us.cols();
+    f_.kept[b] = f_.pivot[b].us.cols();
   });
 }
 
@@ -390,13 +390,13 @@ void Elimination::update_row(const Round& r, const std::vector<Panel>& panel, Up
       gemm('N', 'N', -1.0, *g.m, *h.m, 1.0, a);
     });
   }
-  pdo(f_.n[b], products);
+  pdo(f_.active[b], products);
 }
 
 // Level change: the near and fill blocks of a level replace those of the child level.  (sec:level)
 void Elimination::assemble_parents(int l) {
   const Timer timer{c_.st.t_level};
-  for (int x = c_.tree.first(l); x < 2 * c_.tree.first(l); x++) f_.n[x] = f_.k[2 * x] + f_.k[2 * x + 1];
+  for (int x = c_.tree.first(l); x < 2 * c_.tree.first(l); x++) f_.active[x] = f_.kept[2 * x] + f_.kept[2 * x + 1];
   BlockMap received = send_child_blocks(l), near, fill;
   std::vector<BlockTask> tasks;
   for (int x : c_.groups(l)) {
@@ -434,7 +434,7 @@ BlockMap Elimination::send_child_blocks(int l) {
 
 // Block (x, y) from its 4 child blocks.  A fill block is empty if they are.  (eq:parentnear, eq:parentfill)
 Mat Elimination::assemble_block(int x, int y, BlockMap& received) {
-  const std::vector<int>&n = f_.n, &k = f_.k;
+  const std::vector<int>&n = f_.active, &k = f_.kept;
   Mat m;
   if (c_.lists.is_near(x, y)) m = Mat(n[x], n[y]);
   for (const auto [a, b] : child_pairs(x, y)) {
@@ -456,7 +456,7 @@ Mat Elimination::take_block(int x, int y) {
   if (!c_.lists.is_far(x, y)) return m;  // the coupling is in the block of an ancestor pair
   Mat& coupling = at(h_.coup, key(Kind::Coup, x, y));
   if (coupling.empty()) return m;
-  if (m.empty()) m = Mat(f_.k[x], f_.k[y]);
+  if (m.empty()) m = Mat(f_.kept[x], f_.kept[y]);
   m.add(0, 0, coupling);
   if (!c_.opt.keep_h2) coupling = Mat();
   return m;
@@ -467,7 +467,7 @@ void Elimination::assemble_root() {
   const int first = c_.tree.first(f_.root_level), boxes = c_.tree.count(f_.root_level);
   std::vector<int>& begin = f_.root_begin;
   begin.assign(boxes + 1, 0);
-  for (int i = 0; i < boxes; i++) begin[i + 1] = begin[i] + f_.k[first + i];
+  for (int i = 0; i < boxes; i++) begin[i + 1] = begin[i] + f_.kept[first + i];
   f_.root = std::make_unique<RootLu>(c_.comm, begin[boxes], c_.opt.root_tile);
   RootLu& root = *f_.root;
   Exchange ex(c_.comm);
@@ -475,12 +475,12 @@ void Elimination::assemble_root() {
   std::vector<BlockTask> tasks;
   std::vector<std::vector<int>> use(boxes);  // [column box]: row boxes of the blocks for the tiles of this process
   for (int y = first; y < first + boxes; y++) {
-    const std::vector<int> to = root.processes_of(begin[y - first], f_.k[y]);
+    const std::vector<int> to = root.processes_of(begin[y - first], f_.kept[y]);
     const bool here = std::count(to.begin(), to.end(), c_.rank) > 0;
     for (int x = first; x < first + boxes; x++) {
       const auto k = key(Kind::Aux, x, y);
       if (owns(x, y)) tasks.push_back({x, y, &block[k]});
-      if (f_.k[x] == 0) continue;
+      if (f_.kept[x] == 0) continue;
       for (int p : to) ex.add(k, c_.owner.own(x, y), p);
       if (here) use[y - first].push_back(x);
     }

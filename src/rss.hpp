@@ -10,20 +10,20 @@
 
 namespace ph2 {
 
-// Result of the elimination: the factors for the solve.  Only the scaling model reads n and trace.
+// Result of the elimination: the part on this process of the factors of D A D, in tree order.  (sec:solve)
 struct Factors {
   struct Level {
     int level;
-    std::vector<std::vector<int>> colours;  // boxes that touch this process, per colour
-    BlockMap g, h;                          // panels G(X, B), H(B, Y) at the block owner
+    std::vector<std::vector<int>> colours;  // [colour]: pivot boxes that touch this process
+    BlockMap g, h;                          // at the block owner: G(X, B) and H(B, Y), key(Kind::G, X, B) and (H, B, Y)
   };
-  std::vector<int> n, k;        // active size, skeleton size of each box; k is shared at the level end
-  std::vector<Pivot> pivot;     // of each box, at home
-  std::vector<Level> levels;    // in the order of the elimination: leaf level first
-  int root_level = 0;
-  std::vector<int> root_begin;  // first root row of each box of the root level, then the size
-  std::unique_ptr<RootLu> root;
-  std::vector<std::array<int, 3>> trace;  // Schur updates {pivot box, row box, column box} (Options::trace)
+  std::vector<int> active, kept;            // [box], on all processes: unknowns before, skeleton after its elimination
+  std::vector<Pivot> pivot;                 // [box], at home
+  std::vector<Level> levels;                // in the order of the elimination: leaf level first
+  int root_level = 0;                       // the skeletons of its boxes are the unknowns of the root
+  std::vector<int> root_begin;              // first root row of each box of this level, then the size
+  std::unique_ptr<RootLu> root;             // dense LU
+  std::vector<std::array<int, 3>> trace;    // Schur updates {pivot box, row box, column box} (Options::trace)
   std::int64_t bytes() const;
 };
 // Consumes the near blocks, the bases and the couplings of h (a copy is made if keep_h2).  (alg:rss)
@@ -34,10 +34,7 @@ class Rss {
   Rss(Context& c, H2& h) : c_(c), f_(factorise(c, h)) {}
   // Local rows (Context::local_range) of the right-hand sides in, of the solution out.
   void solve(Mat& b) const;
-  // Active size and skeleton size per node: input of the scaling model.
-  const std::vector<int>& active() const { return f_.n; }
-  const std::vector<int>& kept() const { return f_.k; }
-  const std::vector<std::array<int, 3>>& trace() const { return f_.trace; }
+  const Factors& factors() const { return f_; }
 
  private:
   // Segments of a vector, 1 for each box, at home.  x: active part, y: redundant part.

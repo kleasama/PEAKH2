@@ -218,7 +218,7 @@ Run measure(Solver& s, const Input& in, double t0, int rank) {
   r.residual = s.sampled_residual(xl, b, 200);
   r.rss = process_memory("VmHWM");
   r.st = s.context().st;
-  r.kmax = *std::max_element(s.rss().kept().begin(), s.rss().kept().end());
+  r.kmax = *std::max_element(s.rss().factors().kept.begin(), s.rss().factors().kept.end());
   // The checks below are not in the times, the memory and the counters.  gather() gives the full vector.
   r.condition = s.condition_estimate();
   const Mat x = s.gather(xl);

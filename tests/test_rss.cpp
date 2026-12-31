@@ -342,7 +342,7 @@ TEST(trace_lists_each_update_once) {
   double all = 0;
   for (int l = ls.top; l <= t.depth; l++)
     for (int x = t.first(l); x < 2 * t.first(l); x++) all += std::pow(double(ls.near[x].size()) - 1, 2);
-  const auto& tr = s.rss().trace();
+  const auto& tr = s.rss().factors().trace;
   CHECK(sum(double(tr.size())) == all);
   CHECK(std::int64_t(tr.size()) == s.context().st.updates);
   // Order: level (leaf first), colour, box.  In 1 colour round each target has 1 writer.
@@ -458,7 +458,7 @@ TEST(same_bits_for_any_thread_count) {
       y[t] = s.gather(s.apply(s.scatter(b)));
       s.factor();
       x[t] = s.gather(s.solve(s.scatter(b)));
-      const auto& act = s.rss().active();
+      const auto& act = s.rss().factors().active;
       if (large) CHECK(*std::max_element(act.begin(), act.end()) > 100);  // these boxes split into tasks
     }
     CHECK(rel_diff(x[1], x[0]) == 0 && rel_diff(y[1], y[0]) == 0);

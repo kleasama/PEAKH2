@@ -74,10 +74,10 @@ Record record(const Problem& problem, Options o) {
   r.t_build = MPI_Wtime() - t0;
   r.solver->factor();
   r.t_solve = solve_time(*r.solver, r.kernel->size());
-  const Rss& f = r.solver->rss();
+  const Factors& f = r.solver->rss().factors();
   const H2& h = r.solver->h2();
   const Context& c = r.context();
-  r.n = f.active(), r.k = f.kept();
+  r.n = f.active, r.k = f.kept;
   for (Side s : {kRow, kCol})
     for (const auto& v : h.skeleton[s]) r.id[s].push_back(int(v.size()));
   r.rank = h.rank;
@@ -89,7 +89,7 @@ Record record(const Problem& problem, Options o) {
       for (int b : r.rounds[l][q]) r.colour[b] = int(q);
   }
   r.updates.resize(c.tree.nodes());
-  for (const auto& u : f.trace()) r.updates[u[0]].push_back(u);
+  for (const auto& u : f.trace) r.updates[u[0]].push_back(u);
   return r;
 }
 

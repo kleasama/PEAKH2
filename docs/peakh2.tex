@@ -176,7 +176,7 @@ MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &level);
 }  // the solver ends before MPI
 MPI_Finalize();
 \end{lstlisting}
-All functions of \code{Solver} are collective, also \code{scatter}; only \code{dofs}, \code{context}, \code{h2} and \code{rss} are local. All processes call the collective functions in the same order, from 1 thread. The options, the points and the entries must be equal on all processes (Section~\ref{sec:errors}). \code{solve} and \code{apply} are \code{const}. \code{build} sets the counters of \code{Stats} to 0, except \code{t_symbolic}, the time of the constructor. The kernel must live as long as the solver. The radar cross section is $4\pi|f|^2$ (Section~\ref{sec:scattered}).
+All functions of \code{Solver} are collective, also \code{scatter}; only \code{dofs}, \code{context}, \code{h2} and \code{rss} are local. \code{rss().factors()} gives the factors to read (Section~\ref{sec:solve}). All processes call the collective functions in the same order, from 1 thread. The options, the points and the entries must be equal on all processes (Section~\ref{sec:errors}). \code{solve} and \code{apply} are \code{const}. \code{build} sets the counters of \code{Stats} to 0, except \code{t_symbolic}, the time of the constructor. The kernel must live as long as the solver. The radar cross section is $4\pi|f|^2$ (Section~\ref{sec:scattered}).
 
 \paragraph{Vectors.}
 \code{solve} and \code{apply} take and give the type \code{Local}: the rows of 1 process in tree order, 1 column for each right-hand side. Row $i$ of \code{Local::m} is DoF \code{dofs()[i]}. A full vector, in DoF order, does not compile there. \code{scatter} and \code{gather} hold the full vector on each process: use them for small $N$. For large $N$ fill the local rows:
@@ -310,7 +310,7 @@ $\bar\varepsilon_X$, $\varphi_X$ & cut of the ID \eqref{eq:rank}, factor of its 
 $\tau_B$ & limit of the dropped fill \eqref{eq:dropped} & scalar\\
 $\mathcal W(B)$ & blocks that the elimination of $B$ reads or writes \eqref{eq:writeset} & set of pairs\\
 $\chi_B$, $\varrho_B$ & size of the pivot block, pivot ratio \eqref{eq:guard} & scalars\\
-$n_X$, $k_X$, $r_X$ & active size, skeleton size, redundant size $n_X-k_X$; $k_{\max}$: largest $k_X$ & integers\\
+$n_X$, $k_X$, $r_X$ & active size (\code{active}), skeleton size (\code{kept}), redundant size $n_X-k_X$; $k_{\max}$: largest $k_X$ & integers\\
 $n'_X$ & size of $X$ at the time of a step: $n_X$ before the elimination of $X$, $k_X$ after it & integer\\
 $A_{XY}$, $\Phi_{XY}$ & near block, fill block in active coordinates & $n'_X\times n'_Y$\\
 $\tilde U_B$, $\tilde V_B$ & bases in active coordinates (\code{basis_}) & $n_B\times k^U_B$, $n_B\times k^V_B$\\
@@ -1353,7 +1353,7 @@ H_{BY}&=T^\rr_BA_{BY}, & G_{XB}&=A_{XB}T^\cc_B, && X,Y\in\Near(B)\setminus\{B\}.
 \end{aligned}
 \label{eq:panels}
 \end{equation}
-$(T^\rr_B,\hat U_B,G_{SB})$ is the \emph{row record} of $B$, $(T^\cc_B,\hat V_B,H_{BS})$ its \emph{column record}. The records and the panels $G_{XB}$, $H_{BY}$ are the factors; $L_R$, $U_R$, $\Pi_B$ and the unitary matrices are not stored.
+$(T^\rr_B,\hat U_B,G_{SB})$ is the \emph{row record} of $B$, $(T^\cc_B,\hat V_B,H_{BS})$ its \emph{column record}. The records and the panels $G_{XB}$, $H_{BY}$ are the factors.
 \paragraph{Two-sided product.}
 All 4 blocks of $A_{BB}$ in the new coordinates come from a single product for each side:
 \begin{equation}
@@ -1548,6 +1548,14 @@ z_B=b_R-H_{BS}x_S-\sum_{Y\in\Near(B)\setminus\{B\}}H_{BY}x_Y,\qquad x_B=\hat V_B
 \end{algorithmic}
 \end{algorithm}
 Each stored factor entry is used once: 8 flops for each entry and right-hand side. Products and sums are \code{pfor} loops; a single task adds all products of a target.
+
+\paragraph{Read the factors.}
+\code{s.rss().factors()} gives the factors of $A_D$ on this process, in tree order (Table~\ref{tab:data}).
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \code{pivot[B]}, $\home(B)$: $T^\rr_B$, $\hat U_B$, $G_{SB}$ (\code{tr}, \code{us}, \code{gs}) and $T^\cc_B$, $\hat V_B$, $H_{BS}$ (\code{tc}, \code{vs}, \code{hs}). $L_R$, $U_R$ and the pivot order $\Pi_B$ are inside $T^\rr_B$ and $T^\cc_B$ \eqref{eq:records}, not separate.
+\item \code{levels}, in the order of the elimination: the panels $G_{XB}$, key \code{key(Kind::G, X, B)}, and $H_{BY}$, key \code{key(Kind::H, B, Y)}.
+\item \code{root}: the dense LU of the skeletons on level \code{root_level}. Its tiles are not public: \code{RootLu::solve} uses them.
+\end{itemize}
 
 \section{Error of the LU}
 \label{sec:error}
@@ -1999,7 +2007,7 @@ name & size & owner & lifetime\\
 \code{Elimination::basis_} & $n_B\times k^U_B$, $n_B\times k^V_B$ & $\home(B)$ & level start to pivot\\
 \code{Elimination::near_} & $n_X\times n_Y$, later $k_X\times k_Y$ & $\own(X,Y)$ & 1 level\\
 \code{Elimination::fill_} & the same; empty if it is 0 & $\own(X,Y)$ & 1 level\\
-\code{Factors::n,k} & $2^{L+1}$ integers & all & LU to end\\
+\code{Factors::active,kept} & $2^{L+1}$ integers & all & LU to end\\
 \code{Factors::pivot} & 6 matrices: $2(n_B^2+k_Br_B)$ & $\home(B)$ & LU to end\\
 \code{Level::colours} & boxes that touch the process & local & LU to end\\
 \code{Level::g} & $G_{XB}$: $n'_X\times r_B$ & $\own(X,B)$ & LU to end\\

@@ -251,7 +251,7 @@ inline Result run(const Kernel& a, const Options& o, const Mat& b) {
   s.factor();
   r.x = s.gather(s.solve(s.scatter(b)));
   r.st = s.context().st;
-  r.kept = s.rss().kept();
+  r.kept = s.rss().factors().kept;
   return r;
 }
 // 1 on the DoFs of the lower half of the tree, 0 on the others.

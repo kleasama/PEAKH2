@@ -13,14 +13,15 @@ struct Split {  // orthonormal basis of a box: skeleton part s = U, redundant pa
 // gram: fill Gram of the box, empty without fill.  (sec:extension)
 Split extend(Mat u, const Mat& gram, double tau);
 
-// Factors of 1 box; P A_RR = L_R U_R with A_RR = U_perp^* A_BB V_perp.  (eq:records, eq:panels)
+// Factors of box B: n active, k skeleton, r = n - k redundant unknowns; P A_RR = L_R U_R, A_RR = U_perp^* A_BB V_perp.
+// L_R, U_R and P have no copy of their own: they are in T^r and T^c.  (eq:records, eq:panels)
 struct Pivot {
-  Mat tr;                // T^r = L_R^-1 P U_perp^*
-  Mat us;                // U: skeleton basis of the rows
-  Mat gs;                // G_SB = U^* A_BB T^c
-  Mat tc;                // T^c = V_perp U_R^-1
-  Mat vs;                // V: skeleton basis of the columns
-  Mat hs;                // H_BS = T^r A_BB V
+  Mat tr;                // r x n: T^r = L_R^-1 P U_perp^*
+  Mat us;                // n x k: U, skeleton basis of the rows
+  Mat gs;                // k x r: G_SB = U^* A_BB T^c
+  Mat tc;                // n x r: T^c = V_perp U_R^-1
+  Mat vs;                // n x k: V, skeleton basis of the columns
+  Mat hs;                // r x k: H_BS = T^r A_BB V
   int added = 0;         // directions added for the fill, both sides
   bool guarded = false;  // weak directions of A_RR are in the skeleton
   double ratio = 1;      // smallest pivot of A_RR, relative; 1 without a redundant part  (eq:guard)

@@ -91,7 +91,7 @@ TEST(solution_has_the_same_bits_as_on_one_process) {
       s.factor();
       r.x = s.gather(s.solve(bl));
       r.factors = s.context().st.b_factor;
-      const auto& active = s.rss().active();
+      const auto& active = s.rss().factors().active;
       CHECK((*std::max_element(active.begin(), active.end()) > 64) == split);
       return r;
     };
