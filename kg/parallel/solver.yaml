@@ -19,7 +19,7 @@
   uses: [solver.vector, tree.sample, h2.entries]
   tests: [test.solver]
 - id: solver.condition
-  is: "estimate of s |(D A D)^-1|_2 from 3 solves; the error of x is up to about eps x this value"
+  is: "estimate of s |(D A D)^-1|_2 from 3 solves; error of D^-1 x: up to about eps x this value"
   doc: [eq:conditionestimate, eq:normD, eq:scale]
   src: [src/solver.cpp#Solver::condition_estimate]
   uses: [rss.solve, h2.scale, limit.conditioning]

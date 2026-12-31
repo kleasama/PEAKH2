@@ -43,8 +43,8 @@ N = 18 n^2) and `rwg_plate` (EFIE, n x n cells). Output: 1 JSON line for each ru
 | key | value |
 |---|---|
 | `t_build`, `t_factor`, `t_solve` | times (s) |
-| `residual` | relative residual on 200 rows, largest value of the columns: about `eps` for the CFIE, the MFIE and the second kind, larger for the EFIE on a fine mesh; above 100 `eps`: do not use the solution |
-| `condition` | estimate of s \|(D A D)^-1\| (handbook, "Use"); `eps` x `condition` of 1 or more: no digit of x is safe |
+| `residual` | relative residual on 200 rows, largest value of the columns. CFIE, MFIE, second kind, elements of equal size: about `eps`; EFIE on a fine mesh: larger. Above 100 `eps`: do not use the solution |
+| `condition` | estimate of s \|(D A D)^-1\| (handbook, "Use"); limit of the error of x for elements of equal size: `eps` x `condition`; at 1 or more no digit is safe |
 | `MB_factor`, `MB_rss_max` | factors of all processes; memory of the largest process |
 
 `python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table of these lines.
@@ -103,7 +103,7 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 | mesh of `RwgKernel` | vertices in m, numbers from 0, each point once; edges at most 1 wavelength, with at most 2 triangles; alpha < 1: closed, normals outwards. A fault, also 2 vertices nearer than 1e-6 of the shortest edge, is an exception with the numbers of the triangle or the vertices. Alpha 1: no message for a gap in a closed body; check N = 1.5 x triangles |
 | radar cross section | 4 pi abs(F)^2 in m^2, F = `a.far_field(x, pol, dir)`, incident wave of 1 V/m |
 | current | `x[n]`: A/m across the edge `a.edge(n)`, from triangle plus to triangle minus |
-| edges | at most 0.1 wavelengths. `eps` does not contain the error of the mesh. On a fine mesh the error of the solution is above `eps`: EFIE with more than 10 edges for each wavelength, CFIE with more than about 20, where it is smaller (handbook, "Accuracy"). Then use the CFIE on closed bodies, or a smaller `eps` |
+| edges | at most 0.1 wavelengths; the error of the mesh comes on top of `eps`. More than 10 (EFIE) or about 20 (CFIE) edges for each wavelength, or small elements near large ones (`residual` and `condition` do not show it): the error of x is above `eps`. Use the CFIE on closed bodies, or a smaller `eps` (handbook, "Accuracy") |
 | thin body, 2 close sheets | parallel to an axis: `gap` 0.3 cuts between the sides; a leaf can then be larger than `nleaf`. Not parallel: turn the coordinates, else the number of rounds of the LU grows with N |
 | RWG cells of very different widths, body not thin | `gap` 0 (always at the median) is more accurate |
 | leaf size | RWG: `nleaf` 90 can make the build 10 to 20 % faster |

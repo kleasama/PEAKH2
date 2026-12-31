@@ -146,7 +146,7 @@ A tree divides the unknowns into boxes. The block of 2 far boxes has a low rank:
 \toprule
 property & condition & derivation\\
 \midrule
-backward error of about $\varepsilon\norm{A_D}_2$, $A_D=DAD$ & measured: at most $1.8\,\varepsilon\norm{A_D}_2$ (Section~\ref{sec:unscaled}) & \eqref{eq:h2error}, \eqref{eq:h2-total}, \eqref{eq:backward}\\
+backward error of about $\varepsilon\norm{A_D}_2$, $A_D=DAD$ & measured: at most $1.8\,\varepsilon\norm{A_D}_2$ (Section~\ref{sec:error}) & \eqref{eq:h2error}, \eqref{eq:h2-total}, \eqref{eq:backward}\\
 error of an entry relative to the scales of its row and column & \code{equilibrate} & \eqref{eq:entryerror}\\
 equal bits for each $P$ and $t$ & 1 CPU type, 1 BLAS thread & Section~\ref{sec:bits}\\
 1 owner and 1 writer for each block & none & Proposition~\ref{prop:writer}\\
@@ -200,7 +200,7 @@ and gives the largest value. $A$, $b$, $\hat x$ are not scaled. $\norm b_2$ is o
 v_{i+1}=A_D^{-1}\frac{v_i}{\norm{v_i}_2},\qquad \text{estimate}=s\max_{i=1,2,3}\norm{v_i}_2 .
 \label{eq:conditionestimate}
 \end{equation}
-By \eqref{eq:normD} the error can be up to about $\varepsilon$ times this value. If the product is 1 or more, no digit of $\hat x$ is safe (Table~\ref{tab:conditionestimate}). The value is not $\cond_2(A_D)$: $s$ is the norm of a leaf block, not of $A_D$. With exact factors it is a lower limit; the factors are not exact, so it can also be too high.
+By \eqref{eq:normD} the error in the norm $\norm\cdot_D$ can be up to about $\varepsilon$ times this value. If the product is 1 or more, no digit of $\hat x$ is safe (Table~\ref{tab:conditionestimate}). The value is not $\cond_2(A_D)$: $s$ is the norm of a leaf block, not of $A_D$. With exact factors it is a lower limit; the factors are not exact, so it can also be too high.
 
 \paragraph{New kernel.}
 Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contract of \code{block}: reentrant; the value of an entry has the same bits in each block that contains it; no state; all entries finite. The noise of the entries has the limit \eqref{eq:noise}. A kernel with costly integrals can also give \code{with_memory}: a second kernel with the same bits that can keep data. \code{build} takes all entries from it.
@@ -1565,14 +1565,14 @@ For a box they form a $\nu_B\times\nu_B$ block matrix with blocks of norm $\le\t
 \norm E_2\le\Big[2\sqrt{n_\text{elim}(1+\delta/400)}+\frac{\nu\,n_\text{col}}{\theta}\Big]\tau .
 \label{eq:backward}
 \end{equation}
-Measured values are 22 to 27 times smaller (Table~\ref{tab:backward}).
+Measured values are 14 to 27 times smaller (Table~\ref{tab:backward}).
 \paragraph{Solution.}
 $(A+E_t)\hat x=b$ with $E_t=A_{\mathcal H^2}-A+E$. Subtract $Ax=b$: $\hat x-x=-A^{-1}E_t\hat x$. With $\tau=\varepsilon s\le\varepsilon\norm A_2$:
 \begin{equation}
 \frac{\norm{\hat x-x}_2}{\norm{\hat x}_2}\le\cond_2(A)\,\frac{\norm{A_{\mathcal H^2}-A}_2+\norm E_2}{\norm A_2}.
 \label{eq:solution-error}
 \end{equation}
-Let $\varepsilon_t=\norm{E_t}_2/\norm A_2$ be the backward error. The runs of Table~\ref{tab:backward} give at most $\varepsilon_t=0.52\,\varepsilon$ to $0.65\,\varepsilon$. Not in \eqref{eq:backward}: rounding errors; \eqref{eq:guardbound} limits their growth after the remedy.
+Let $\varepsilon_t=\norm{E_t}_2/\norm A_2$ be the backward error. Table~\ref{tab:backward}: 0.3 to $0.5\,\varepsilon$ for the point kernels, 0.7 to $1.2\,\varepsilon$ for RWG functions, where $s$ is near $\norm A_2$. The largest value of 24 RWG runs with the default options is $1.8\,\varepsilon$ (CFIE, 2 spheres). Not in \eqref{eq:backward}: rounding errors; \eqref{eq:guardbound} limits their growth after the remedy.
 
 \section{Error in the unscaled system}
 \label{sec:unscaled}
@@ -1598,7 +1598,12 @@ Subtract $A_Dy=Db$ from $(A_D+E_t)\hat y=Db$: $\hat y-y=-A_D^{-1}E_t\hat y$. Wit
 \norm v_D^2=\norm{D^{-1}v}_2^2=\sum_i\frac{|v_i|^2}{d_i^2} .
 \label{eq:normD}
 \end{equation}
-The residual is $A\hat x-b=-D^{-1}E_t\hat y$, so $\norm{D(A\hat x-b)}_2\le\norm{E_t}_2\norm{\hat x}_D$. For the MFIE $d_i^{-2}\approx|A_{ii}|\approx\frac12\int_{\mathcal S}|\vc f_i|^2\dd S$. Then $\norm x_D^2\approx\frac12\sum_i\int_{\mathcal S}|x_i\vc f_i|^2\dd S$ measures the current in $L^2(\mathcal S)$, independent of the element size. The norms $\norm{\hat x-x}_2$ and $\norm{A\hat x-b}_2$ are not controlled directly. Section~\ref{sec:accuracy} gives a test.
+The residual is $A\hat x-b=-D^{-1}E_t\hat y$, so $\norm{D(A\hat x-b)}_2\le\norm{E_t}_2\norm{\hat x}_D$. For the MFIE $d_i^{-2}\approx|A_{ii}|\approx\frac12\int_{\mathcal S}|\vc f_i|^2\dd S$. Then $\norm x_D^2\approx\frac12\sum_i\int_{\mathcal S}|x_i\vc f_i|^2\dd S$ measures the current in $L^2(\mathcal S)$, independent of the element size. With $\min_id_i\,\norm v_D\le\norm v_2\le\max_id_i\,\norm v_D$:
+\begin{equation}
+\frac{\norm{\hat x-x}_2}{\norm{\hat x}_2}\le\frac{\max_id_i}{\min_id_i}\,\cond_2(A_D)\,\frac{\norm{E_t}_2}{\norm{A_D}_2} .
+\label{eq:norm2}
+\end{equation}
+By \eqref{eq:elementsize} the first factor is about the ratio of the largest to the least edge (MFIE) or its square root (EFIE).
 
 %======================================================================================
 \chapter{Parallel execution}
@@ -2271,8 +2276,11 @@ suite & checks\\
 \section{Accuracy}
 \label{sec:accuracy}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item \emph{Second-kind point kernel, MFIE}: the error is below $\varepsilon$ (Table~\ref{tab:accuracy}). Set \code{eps} to the accuracy that you need.
-\item \emph{CFIE}: the error is below $\varepsilon$ with at most about 20 edges for each wavelength. On a finer mesh it grows, because the CFIE contains the EFIE: 0.6, 1.7, 5.0\,$\varepsilon$ with 17, 52, 174 edges for each wavelength (sphere of Table~\ref{tab:accuracy}, $\kappa=3$, 1, 0.3). Then use a smaller \code{eps}.
+% MEASURE: 335 runs against dense LU: point kernels, EFIE, MFIE, CFIE on 15 bodies, eps 1e-9 to 1e-2, 4 right-hand sides (no program of the repository)
+\item \emph{Elements of equal size}: the error is below $\varepsilon$ times \code{condition_estimate}. If the estimate is below 3 (MFIE, point kernel \eqref{eq:second}), the error is about $\varepsilon$: at most $1.7\,\varepsilon$ in 81 runs. Set \code{eps} to the accuracy that you need.
+% MEASURE: |x - x_dense| of each sphere, icosphere(5), gap 0.5 between the surfaces, k 3, eps 1e-4, plane wave, sampled_residual on 200 rows; |.|_D with Context::d (no program of the repository)
+\item \emph{Small elements near large ones}: the error on the small ones has the first factor of \eqref{eq:norm2}. MFIE, $\kappa=3$, 2 spheres with 500 triangles each, radius 1\,m and $r$: the current of the small one has the error 0.7, 7, 12, $250\,\varepsilon$ for $r=1$, 0.1, 0.01, 0.001\,m. The error in the norm $\norm\cdot_D$ is below $\varepsilon$, and the estimate (1.8) and the residual (0.2 to $0.3\,\varepsilon$) do not show the loss. Use a smaller \code{eps}.
+\item \emph{CFIE}: the error is about $\varepsilon$ with at most about 20 edges for each wavelength. On a finer mesh it grows, because the CFIE contains the EFIE: 0.6, 1.7, 5.0\,$\varepsilon$ with 17, 52, 174 edges for each wavelength (sphere of Table~\ref{tab:accuracy}, $\kappa=3$, 1, 0.3). Then use a smaller \code{eps}.
 \item \emph{First kind, EFIE}: the error is above $\varepsilon$, because \eqref{eq:solution-error} contains $\cond_2(A)$. For the EFIE $\cond_2(A)\propto1/(\kappa l)^2$ on a fine mesh ($l$: edge length) \cite{adrian2021}, and the runs of Figure~\ref{fig:efie} give
 \begin{equation}
 \frac{\norm{\hat x-x}_2}{\norm x_2}\approx\frac{\varepsilon}{2(\kappa l)^2},\qquad\kappa l<0.5 .
@@ -2343,7 +2351,7 @@ RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.0\cdot10^{-5}$ 
 \end{itemize}
 
 \paragraph{Condition estimate.}
-In all cases of Table~\ref{tab:conditionestimate} the error is below $\varepsilon$ times the value of \code{condition_estimate}.
+In all cases of Table~\ref{tab:conditionestimate} the error is below $\varepsilon$ times the estimate.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item A product of 1 or more is a warning, not a proof: the last row but one has a small error.
 \item Plate with $\kappa=0.1$, $\varepsilon=10^{-4}$: the estimate is 15 times too high; the solution has no correct digit.
@@ -2473,19 +2481,19 @@ The Mie series is the exact solution for a sphere, so it checks the entries, the
 \begin{itemize}\setlength{\itemsep}{0pt}
 % MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 20 k 10   (keys mie, residual); right panel of fig:mie: case rwg n 5 k 3, n 7, 10, 14, 20 (key mie); left panel: Kernel::far_field, no program prints it
 \item $N=12\,000$, $\kappa=10$: far-field error 0.61\,\% for the angles of the figure, 0.56\,\% for 13 angles on each plane (\code{ph2_run case rwg n 20 k 10}, key \code{mie}); residual $6.0\cdot10^{-5}$.
-\item The residual is the backward error times $\norm y_2/\norm{Db}_2$, $y=D^{-1}x$ \eqref{eq:equilibrate}. For the EFIE part $d_m\sim(\kappa/l)^{1/2}$ and $b_m\sim l^2$, so
+\item The residual is about the backward error times $\norm y_2/\norm{Db}_2$, $y=D^{-1}x$ \eqref{eq:equilibrate}. For the EFIE part $d_m\sim(\kappa/l)^{1/2}$ and $b_m\sim l^2$, so
 \begin{equation}
 \frac{\norm y_2}{\norm{Db}_2}\sim\frac{(l/\kappa)^{1/2}}{l^2(\kappa/l)^{1/2}}=\frac1{\kappa l}.
 \label{eq:dense-mesh}
 \end{equation}
-Table~\ref{tab:densemesh} agrees: the ratio is proportional to $1/\kappa$, and the backward error stays below $\varepsilon$. On a mesh much finer than the wavelength use a smaller $\varepsilon$.
+Table~\ref{tab:densemesh} agrees: the ratio is proportional to $1/\kappa$, and the quotient of residual$/\varepsilon$ and ratio is 0.3 to 0.7. On a mesh much finer than the wavelength use a smaller $\varepsilon$.
 \end{itemize}
 \begin{table}[htbp]
 \centering
-\caption{Residual and backward error on the sphere, plane wave, $\varepsilon=10^{-4}$.}\label{tab:densemesh}
+\caption{Residual on the sphere, plane wave, $\varepsilon=10^{-4}$.}\label{tab:densemesh}
 \begin{tabular}{@{}rrrrrr@{}}
 \toprule
-$\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm y_2/\norm{Db}_2$ & backward error$/\varepsilon$, upper limit\\
+$\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm y_2/\norm{Db}_2$ & quotient\\
 \midrule
 % MEASURE: sampled_residual on 200 rows and |y| / |D b| from Context::d for b = RwgKernel::plane_wave, icosphere(5), (10), (20) (no program prints it: the residual of ph2_run is for another b)
 0.5 & 750 & 3 & 0.42 & 1.16 & 0.36\\
@@ -2503,22 +2511,26 @@ $\alpha$ & $N$ & $\kappa$ & residual$/\varepsilon$ & $\norm y_2/\norm{Db}_2$ & b
 
 \section{Backward error of the LU}
 \label{sec:backward-check}
-Table~\ref{tab:backward} checks the bound \eqref{eq:backward}. $\hat F$ is the exact product of the factors: the inverse of the solution operator, applied to the identity. $E=\hat F-A_{\mathcal H^2}$ with $A_{\mathcal H^2}$ from \code{Solver::apply}. The diagonals are constant here, so $D$ is a multiple of $I$ and changes no ratio of the table.
+Table~\ref{tab:backward} checks the bound \eqref{eq:backward}. $\hat F$ is the exact product of the factors: the inverse of the solution operator, applied to the identity. $E=\hat F-A_{\mathcal H^2}$ with $A_{\mathcal H^2}$ from \code{Solver::apply}. $A$ is the scaled matrix.
 \begin{table}[htbp]
 \centering
-\caption{Backward error. Ellipsoid, $N=1000$, $n_\text{leaf}=16$, $\kappa=5$, $\theta=200$.}\label{tab:backward}
-\begin{tabular}{@{}lllllll@{}}
+\caption{Backward error, $\theta=200$. Point kernels: ellipsoid, $N=1000$, $\kappa=5$, $n_\text{leaf}=16$. RWG: $n_\text{leaf}=50$; plate, $N=1825$, $\kappa=6$; sphere, $N=1470$, $\kappa=3$.}\label{tab:backward}
+\begin{tabular}{@{}llllllll@{}}
 \toprule
-kind & $\eta$ & $\varepsilon$ & $\norm{A-A_{\mathcal H^2}}_2/\norm A_2$ & $\norm E_2/\tau$ & bound \eqref{eq:backward} & $s/\norm A_2$\\
+matrix & $\eta$ & $\varepsilon$ & $\norm{A-A_{\mathcal H^2}}_2/\norm A_2$ & $\norm E_2/\tau$ & bound \eqref{eq:backward} & $s/\norm A_2$ & $\varepsilon_t/\varepsilon$\\
 \midrule
-second & 1 & $10^{-3}$ & $1.4\cdot10^{-4}$ & 1.58 & 38.7 & 0.304\\
-second & 1 & $10^{-5}$ & $1.2\cdot10^{-6}$ & 1.49 & 38.7 & 0.304\\
-second & 2 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.17 & 26.5 & 0.304\\
-second & 2 & $10^{-5}$ & $1.6\cdot10^{-6}$ & 1.18 & 26.5 & 0.304\\
-first & 1 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.61 & 38.7 & 0.245\\
-first & 1 & $10^{-5}$ & $2.4\cdot10^{-6}$ & 1.41 & 38.7 & 0.245\\
-first & 2 & $10^{-3}$ & $3.6\cdot10^{-4}$ & 1.20 & 26.5 & 0.245\\
-first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.16 & 26.5 & 0.245\\
+% MEASURE: dense A_D, Solver::apply and Solver::solve of the identity, power iteration (no program of the repository)
+second & 1 & $10^{-3}$ & $1.4\cdot10^{-4}$ & 1.58 & 38.7 & 0.304 & 0.49\\
+second & 1 & $10^{-5}$ & $1.2\cdot10^{-6}$ & 1.49 & 38.7 & 0.304 & 0.46\\
+second & 2 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.17 & 26.5 & 0.304 & 0.38\\
+second & 2 & $10^{-5}$ & $1.6\cdot10^{-6}$ & 1.18 & 26.5 & 0.304 & 0.37\\
+first & 1 & $10^{-3}$ & $2.3\cdot10^{-4}$ & 1.61 & 38.7 & 0.245 & 0.45\\
+first & 1 & $10^{-5}$ & $2.4\cdot10^{-6}$ & 1.41 & 38.7 & 0.245 & 0.37\\
+first & 2 & $10^{-3}$ & $3.6\cdot10^{-4}$ & 1.20 & 26.5 & 0.245 & 0.40\\
+first & 2 & $10^{-5}$ & $2.7\cdot10^{-6}$ & 1.16 & 26.5 & 0.245 & 0.32\\
+EFIE, plate & 2 & $10^{-4}$ & $1.2\cdot10^{-5}$ & 1.29 & 25.2 & 0.950 & 1.22\\
+CFIE, sphere & 2 & $10^{-4}$ & $4.9\cdot10^{-6}$ & 0.98 & 16.8 & 0.964 & 0.95\\
+MFIE, sphere & 2 & $10^{-4}$ & $2.9\cdot10^{-5}$ & 1.16 & 16.8 & 0.554 & 0.66\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2778,6 +2790,7 @@ EFIE with more than about 300 edges for each wavelength & the guard keeps the lo
 thin body that is not parallel to an axis & no gap in a coordinate: the near lists and the colours grow with $N$ (Table~\ref{tab:gap}) & turn the coordinates\\
 long thin triangles & far boxes hold points, not the supports of the RWG functions: with triangles of about 20:1 and more (small leaves: also with good triangles) the supports of 2 far boxes can touch, and the sample and its test can miss these 1 or 2 functions. A cut at a gap can also divide the 2 sides of 1 wide cell. Examples: graded plates, thin wedges, needles, a closed flat cylinder. Largest error 279\,$\varepsilon$ (Table~\ref{tab:thintriangles}) & \code{gap} 0 if the cells have very different widths and the body is not thin (Table~\ref{tab:gap}): 34 to 20 of 620 settings above $\varepsilon$, no more entries; \code{sample} 4: at most $1.3\,\varepsilon$, 1.5 to 2 times the entries; better triangles; \emph{a box that holds the supports, not the points}\\
 small elements near large ones & the condition \eqref{eq:adm} takes the larger diameter: the near list of a box of large elements has all boxes of small elements around it, so the lists and colours grow with $N$ & element sizes that change slowly\\
+the same, current & the error on the small elements grows with the ratio of the sizes, \eqref{eq:norm2}; \code{condition_estimate} and the residual do not show it & smaller \code{eps}\\
 edge with 3 triangles (junction of sheets) & exception of \code{RwgKernel} (Table~\ref{tab:mesh}) & \emph{RWG functions on junctions}\\
 gap in a closed body above $10^{-6}$ of the shortest edge, $\alpha=1$ & no message, wrong current (Section~\ref{sec:rwg}) & 1 number for each point; $N=\frac32$ of the number of triangles for a closed body\\
 closed cavity in a body, $\alpha<1$ & its surface has a negative volume: \code{plane_wave} throws & leave out this surface: for a source outside its current is 0\\
