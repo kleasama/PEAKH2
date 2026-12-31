@@ -1,6 +1,6 @@
 # Contributing to PEAKH2
 
-This file holds all rules of the project. Handbook: `docs/peakh2.pdf`, source `docs/peakh2.tex`. Commands: top of the `Makefile`.
+This file holds all rules of the project. Handbook: `docs/peakh2.tex`; `make docs` builds the PDF. Commands: top of the `Makefile`.
 
 Ask the owner first for a change of the mathematics, a default, the elimination order or the public API.
 
@@ -39,7 +39,7 @@ Ask the owner first for a change of the mathematics, a default, the elimination 
 | text | ASD-STE100, British spelling, few words, tables before prose; define each symbol; no history ("now", "new", "today"); cut what the code or a table states |
 | facts | each fact has a source in the code; each measured number has a run: N, k, `eps`, P, t, machine |
 | labels | chapters, sections, equations, algorithms, tables, figures and propositions have `ch: sec: eq: alg: tab: fig: prop:`. Cite with `\ref` and `\eqref`, in code comments with the label (`eq:schur`), never with a number. A new name of a label changes `kg/` in the same commit |
-| PDF | build and commit `docs/peakh2.pdf` 1 time, at the end of a series of commits |
+| PDF | not in the repository: `make docs` builds it |
 | graph | 1 concept for each node, facts from code and handbook only; `uses` points down. Schema: top of `kg/check.py` |
 
 ## Measurements
@@ -49,7 +49,7 @@ P x t at most the number of cores, no other load. 3 runs or more: give the least
 ## Commits and push
 
 1. Work on a local branch from `main`. 1 commit for each step.
-2. Message: `<area>: <summary>`; the area is 1 short word, lower case. Body: mechanism and measured effect, at most 5 lines. No co-author lines.
+2. Message: `<area>: <summary>`; the area is 1 short word, lower case. Body: mechanism and measured effect, at most 5 lines. No co-author lines, no session links.
 3. No loss of accuracy: the results have equal bits (`x_hash` of `ph2_run`, old and new program on 1 machine), or the body gives the change of the error.
 4. Before each push:
 

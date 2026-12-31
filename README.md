@@ -135,4 +135,4 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 Plan 50 to 65 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
 with N = 12 000 agrees with the Mie series to 0.6 %. No run on more than 1 node or 4 cores exists: handbook, "All limits".
 
-Handbook: `docs/peakh2.pdf`. Contributors: `CONTRIBUTING.md`. AI sessions: `CLAUDE.md`.
+Handbook: `make docs` builds `docs/peakh2.pdf`. Contributors: `CONTRIBUTING.md`. AI sessions: `CLAUDE.md`.

@@ -94,7 +94,7 @@ lint:
 gates: graph lint build test coverage
 
 clean:
-	rm -rf $(D) docs/build reports
+	rm -rf $(D) docs/build docs/peakh2.pdf reports .ruff_cache
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
 
 reports:

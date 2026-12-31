@@ -14,7 +14,7 @@ def cell(lines, key):
     values = [d[key] for d in lines if key in d]
     if not values:
         return "-"
-    shown = [v if isinstance(v, str) else f"{v:.4g}" for v in (min(values), max(values))]
+    shown = [f"{v:.4g}" if isinstance(v, float) else str(v) for v in (min(values), max(values))]
     return "..".join(dict.fromkeys(shown))
 
 

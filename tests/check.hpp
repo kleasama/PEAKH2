@@ -83,6 +83,7 @@ int main(int argc, char** argv) {
     MPI_Allreduce(MPI_IN_PLACE, &d, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
     if (check::rank() == 0) std::printf("%s %s\n", d ? "FAIL" : "ok  ", c.name);
   }
+  if (run == 0 && check::rank() == 0) std::printf("no case %s\n", only.c_str());
   int bad = check::failures();
   MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
   MPI_Finalize();
