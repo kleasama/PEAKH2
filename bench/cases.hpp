@@ -9,13 +9,10 @@
 
 namespace bench {
 
-struct Problem {
+struct Problem {  // name: option `case` of ph2_run; the others: its options with the same names
   std::string name;
-  int n;                 // points; rwg: edge divisions of the icosahedron (N = 30 n^2); rwg_plate: divisions of a side;
-                         // rwg_cube: divisions of an edge (N = 18 n^2)
-  double k;              // wave number (1/m)
-  double alpha = 0.5;    // rwg, rwg_cube: weight of the EFIE in the CFIE
-  double distance = 0.1; // plates: distance of the 2 plates (m)
+  int n;
+  double k, alpha = 0.5, distance = 0.1;
 };
 
 inline std::unique_ptr<ph2::Kernel> make_kernel(const Problem& p) {
