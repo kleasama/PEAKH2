@@ -122,16 +122,15 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 ## Results
 
 <!-- MEASURE again: make bench N=128000 K=10 RUNS="1x4 4x1"; N=512000 K=10 RUNS="4x1"; CASE=rwg N=20 K=10 RUNS="1x4"; CASE=rwg N=40 K=10 RUNS="1x4" -->
-4 cores of a virtual machine, `eps` 1e-4: point kernel at 2.6 GHz, RWG on another machine at 2.1 GHz. P processes,
-t threads. The largest process has the given memory.
+4 cores of a virtual machine at 2.1 GHz, `eps` 1e-4. P processes, t threads. The largest process has the given memory.
 
 | kernel | N | k (1/m) | P x t | build (s) | LU (s) | solve (s) | residual | memory (MB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| point kernel | 128 000 | 10 | 1 x 4 | 6.7 | 5.0 | 0.20 | 9e-5 | 1686 |
-| point kernel | 128 000 | 10 | 4 x 1 | 8.0 | 4.4 | 0.17 | 9e-5 | 436 |
-| point kernel | 512 000 | 10 | 4 x 1 | 28.2 | 15.7 | 0.90 | 6e-5 | 1524 |
-| RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 8.9 | 2.1 | 0.03 | 6e-5 | 765 |
-| RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 30.8 | 8.2 | 0.11 | 1e-4 | 2447 |
+| point kernel | 128 000 | 10 | 1 x 4 | 7.9 | 4.5 | 0.20 | 8e-5 | 1719 |
+| point kernel | 128 000 | 10 | 4 x 1 | 6.5 | 2.7 | 0.13 | 8e-5 | 461 |
+| point kernel | 512 000 | 10 | 4 x 1 | 26.8 | 9.9 | 0.54 | 6e-5 | 1601 |
+| RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 9.1 | 2.0 | 0.04 | 6e-5 | 757 |
+| RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 36.6 | 8.7 | 0.11 | 1e-4 | 2429 |
 
 Plan 50 to 65 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
 with N = 12 000 agrees with the Mie series to 0.6 %. No run on more than 1 node or 4 cores exists: handbook, "All limits".

@@ -1810,7 +1810,7 @@ All MPI messages have the same tag. MPI matches those from 1 process in the orde
 On the coarse levels a panel goes to most of the processes. So a block of 4096 entries (64\,KB) or more travels without a copy.
 % MEASURE: ph2_run case rwg n 9 k 5 with P 8 and 16 (key MB_peak_max); with copies: the same with commit 8886e7e
 For the RWG sphere with $N=2430$ the largest peak of 1 process is 15.4\,MB for $P=8$ and 9.2\,MB for $P=16$; with a copy for each destination it is 23.5 and 37.6\,MB. The packing of the smaller blocks keeps the number of messages small. Between processes of 1 computer limits of 512 to 8192 entries need about the same time.
-% MEASURE: t_factor of ph2_run case rwg n 9 k 5 and case ellipsoid n 16000 k 5 next to 2 endless loops, 4x1 and 8x1, medians of 12 runs in turn, second machine of tab:scaling (derived datatype: no program of the repository)
+% MEASURE: t_factor of ph2_run case rwg n 9 k 5 and case ellipsoid n 16000 k 5 next to 2 endless loops, 4x1 and 8x1, medians of 12 runs in turn, machine of tab:scaling (derived datatype: no program of the repository)
 1 message with a derived datatype would also need no copy, but Open MPI moves it in small parts: on 4 cores, with 2 other busy programs, the LU for $4\times1$ and $8\times1$ is 2 to 3 times slower.
 % MEASURE: count of MPI_Waitall by a PMPI library, ph2_run case rwg n 9 k 5 with P 16; case ellipsoid n 32000 k 10 with P 4 to 16 (no program of the repository)
 An exchange has few open messages: at most 225 sends and receives of 1 process for the RWG sphere with $N=2430$ and $P=16$, 28 for the ellipsoid with $N=32\,000$ and $P=4$ to 16.
@@ -2577,17 +2577,17 @@ $\eta$ & flops ($10^9$) & factors (MB) & $n_0$ & $k_{\max}$ & colours, all level
 The tree cuts each box into halves, so the mean leaf has $N/2^L$ DoFs: 25 to 50 for $n_\text{leaf}=50$. RWG functions prefer larger leaves (Table~\ref{tab:leaf}): with \code{nleaf} 90 the build is 10 to 20\,\% faster at equal memory if the mean leaf has less than 40 DoFs. The point kernel then needs 45\,\% more memory, so the default stays at 50.
 \begin{table}[htbp]
 \centering
-\caption{Two leaf sizes, $\varepsilon=10^{-4}$, $1\times4$, second machine of Table~\ref{tab:scaling}. RWG: CFIE on the sphere, $\alpha=0.5$.}\label{tab:leaf}
+\caption{Two leaf sizes, $\varepsilon=10^{-4}$, $1\times4$, machine of Table~\ref{tab:scaling}. RWG: CFIE on the sphere, $\alpha=0.5$.}\label{tab:leaf}
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 entries & $N$ & $\kappa$ & $n_\text{leaf}$ & $N/2^L$ & build (s) & LU (s) & factors (MB)\\
 \midrule
 % MEASURE: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 12 k 6 nleaf 50; the same with nleaf 90   (3 runs each, in turn)
-RWG & 4320 & 6 & 50 & 34 & 2.6 & 0.45 & 127\\
- & & & 90 & 68 & 2.3 & 0.39 & 126\\
+RWG & 4320 & 6 & 50 & 34 & 2.7 & 0.47 & 127\\
+ & & & 90 & 68 & 2.4 & 0.39 & 126\\
 % MEASURE: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 32000 k 10 nleaf 50; the same with nleaf 90   (3 runs each, in turn)
-point \eqref{eq:second} & 32\,000 & 10 & 50 & 31 & 1.8 & 1.3 & 338\\
- & & & 90 & 63 & 1.2 & 1.3 & 490\\
+point \eqref{eq:second} & 32\,000 & 10 & 50 & 31 & 2.1 & 1.2 & 339\\
+ & & & 90 & 63 & 1.4 & 1.2 & 492\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2616,10 +2616,10 @@ $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \section{Scaling}
 \label{sec:scalingruns}
 \paragraph{Processes or threads?}
-Both work: on 4 cores build + LU are 2.4 to 3.7 times faster than on 1 core, and the pairs $1\times4$, $2\times2$, $4\times1$ differ by at most 24\,\% (Table~\ref{tab:scaling}). Which pair is the fastest depends on the machine and the problem: on the second machine the point kernel with $N=128\,000$ needs 9.5\,s with $1\times4$ and 6.3\,s with $4\times1$, so try the pairs with \code{make bench}. On many cores use 1 process for each socket and threads on its cores: the largest process has about $1/P$ of the factors, but each process repeats $80N$ bytes \eqref{eq:replicated} and the serial work on the tree, and in the model the LU is up to 2.2 times faster with threads (Table~\ref{tab:replaypairs}).
+Both work: on 4 cores build + LU are 2.8 to 3.9 times faster than on 1 core (Table~\ref{tab:scaling}). Which pair is the fastest depends on the problem: $1\times4$ needs up to 40\,\% more time than $4\times1$ for the point kernel, but 7\,\% less for the RWG sphere. So try the pairs with \code{make bench}. On many cores use 1 process for each socket and threads on its cores: the largest process has about $1/P$ of the factors, but each process repeats $80N$ bytes \eqref{eq:replicated} and the serial work on the tree, and in the model the LU is up to 2.2 times faster with threads (Table~\ref{tab:replaypairs}).
 \begin{table}[htbp]
 \centering
-\caption{\textbf{Measured} runs on 4 cores, $\varepsilon=10^{-4}$. Time (s): best of 2 to 11 runs. RSS: memory of the largest process as the system reports it. Res.: residual$/\varepsilon$ on 200 rows. Factors, residual and all bits of the solution are equal for all pairs. Point kernel: \eqref{eq:second} on the ellipsoid, first machine (virtual Xeon, 2.6\,GHz). RWG: CFIE on the sphere, $\alpha=0.5$, second machine (virtual Xeon, 2.1\,GHz).}\label{tab:scaling}
+\caption{\textbf{Measured} runs on 4 cores, $\varepsilon=10^{-4}$. Time (s): the run with the least build + LU of 3 to 6; solve: the least. RSS: memory of the largest process as the system reports it. Res.: residual$/\varepsilon$ on 200 rows. Factors, residual and all bits of the solution are equal for all pairs. Point kernel: \eqref{eq:second} on the ellipsoid. RWG: CFIE on the sphere, $\alpha=0.5$. Machine: virtual Xeon, 2.1\,GHz.}\label{tab:scaling}
 \begin{tabular}{@{}lrrcrrrrrrr@{}}
 \toprule
  & & & & \multicolumn{4}{c}{time (s)} & \multicolumn{2}{c}{memory (MB)} & \\
@@ -2627,52 +2627,52 @@ Both work: on 4 cores build + LU are 2.4 to 3.7 times faster than on 1 core, and
 entries & $N$ & $\kappa$ & $P\times t$ & build & LU & both & solve & factors & RSS & res.\\
 \midrule
 % MEASURE: make bench N=32000 K=10 RUNS="1x1 1x4 2x2 4x1"
-point & 32\,000 & 10 & $1\times1$ & 5.38 & 2.88 & 8.26 & 0.092 & 338 & 475 & 0.8\\
- & & & $1\times4$ & 1.60 & 1.17 & 2.77 & 0.040 & & 483 & \\
- & & & $2\times2$ & 1.92 & 1.31 & 3.23 & 0.042 & & 264 & \\
- & & & $4\times1$ & 2.32 & 1.10 & 3.42 & 0.034 & & 142 & \\
+point & 32\,000 & 10 & $1\times1$ & 6.53 & 2.73 & 9.26 & 0.092 & 339 & 509 & 0.9\\
+ & & & $1\times4$ & 2.12 & 1.18 & 3.30 & 0.048 & & 512 & \\
+ & & & $2\times2$ & 1.81 & 1.03 & 2.83 & 0.041 & & 271 & \\
+ & & & $4\times1$ & 1.76 & 0.844 & 2.60 & 0.029 & & 151 & \\
 \addlinespace
 % MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 2x2 4x1"
- & 128\,000 & 10 & $1\times1$ & 18.9 & 10.6 & 29.5 & 0.46 & 1\,240 & 1\,624 & 0.9\\
- & & & $1\times4$ & 6.67 & 5.05 & 11.7 & 0.20 & & 1\,686 & \\
- & & & $2\times2$ & 7.66 & 4.79 & 12.5 & 0.25 & & 887 & \\
- & & & $4\times1$ & 8.04 & 4.35 & 12.4 & 0.17 & & 436 & \\
+ & 128\,000 & 10 & $1\times1$ & 25.6 & 10.2 & 35.8 & 0.44 & 1\,236 & 1\,710 & 0.8\\
+ & & & $1\times4$ & 7.88 & 4.51 & 12.4 & 0.20 & & 1\,719 & \\
+ & & & $2\times2$ & 7.30 & 3.75 & 11.0 & 0.16 & & 882 & \\
+ & & & $4\times1$ & 6.50 & 2.72 & 9.22 & 0.13 & & 461 & \\
 \addlinespace
 % MEASURE: make bench N=512000 K=10 RUNS="1x4 4x1"
- & 512\,000 & 10 & $1\times4$ & 27.9 & 21.1 & 49.0 & 1.04 & 4\,600 & 5\,872 & 0.6\\
- & & & $4\times1$ & 28.2 & 15.7 & 43.9 & 0.90 & & 1\,524 & \\
+ & 512\,000 & 10 & $1\times4$ & 33.8 & 17.7 & 51.4 & 0.81 & 4\,597 & 6\,162 & 0.6\\
+ & & & $4\times1$ & 26.8 & 9.92 & 36.7 & 0.54 & & 1\,601 & \\
 \addlinespace
 % MEASURE: make bench N=32000 K=22 RUNS="1x4 4x1"
- & 32\,000 & 22 & $1\times4$ & 2.51 & 2.18 & 4.69 & 0.058 & 435 & 633 & 0.8\\
- & & & $4\times1$ & 3.11 & 2.45 & 5.56 & 0.060 & & 179 & \\
+ & 32\,000 & 22 & $1\times4$ & 2.37 & 1.60 & 3.97 & 0.053 & 434 & 642 & 0.8\\
+ & & & $4\times1$ & 2.09 & 1.34 & 3.44 & 0.034 & & 184 & \\
 \addlinespace
 % MEASURE: make bench N=128000 K=44 RUNS="1x4 4x1"
- & 128\,000 & 44 & $1\times4$ & 11.9 & 11.2 & 23.1 & 0.26 & 1\,946 & 2\,703 & 1.1\\
- & & & $4\times1$ & 13.6 & 12.0 & 25.6 & 0.24 & & 722 & \\
+ & 128\,000 & 44 & $1\times4$ & 10.9 & 8.55 & 19.5 & 0.23 & 1\,950 & 2\,714 & 0.9\\
+ & & & $4\times1$ & 9.75 & 7.83 & 17.6 & 0.16 & & 721 & \\
 \midrule
 % MEASURE: make bench CASE=rwg N=14 K=6 RUNS="1x1 1x4 2x2 4x1"
-RWG & 5\,880 & 6 & $1\times1$ & 12.8 & 2.06 & 14.9 & 0.027 & 177 & 307 & 0.6\\
- & & & $1\times4$ & 3.41 & 0.63 & 4.04 & 0.015 & & 326 & \\
- & & & $2\times2$ & 4.21 & 0.80 & 5.02 & 0.016 & & 175 & \\
- & & & $4\times1$ & 3.51 & 0.92 & 4.43 & 0.015 & & 104 & \\
+RWG & 5\,880 & 6 & $1\times1$ & 14.5 & 2.07 & 16.5 & 0.026 & 177 & 308 & 0.6\\
+ & & & $1\times4$ & 3.76 & 0.639 & 4.40 & 0.014 & & 315 & \\
+ & & & $2\times2$ & 3.89 & 0.829 & 4.72 & 0.017 & & 170 & \\
+ & & & $4\times1$ & 3.85 & 0.863 & 4.71 & 0.016 & & 97 & \\
 \addlinespace
 % MEASURE: make bench CASE=rwg N=20 K=10 RUNS="1x4"
- & 12\,000 & 10 & $1\times4$ & 8.86 & 2.07 & 10.9 & 0.032 & 451 & 765 & 0.6\\
+ & 12\,000 & 10 & $1\times4$ & 9.12 & 2.04 & 11.2 & 0.036 & 451 & 757 & 0.6\\
 % MEASURE: make bench CASE=rwg N=40 K=10 RUNS="1x4"
- & 48\,000 & 10 & $1\times4$ & 30.8 & 8.20 & 39.0 & 0.11 & 1\,704 & 2\,447 & 1.1\\
+ & 48\,000 & 10 & $1\times4$ & 36.6 & 8.75 & 45.3 & 0.11 & 1\,695 & 2\,429 & 1.1\\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
 % MEASURE: 4 copies at the same time of: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 32000 k 10   (t_build against that of a single copy)
-\item The memory bandwidth of the node limits processes and threads: 4 independent copies of a run need 1.3 times the build time of a single copy, a speedup of 3.1 at most.
+\item 4 independent copies of a run at the same time need 1.03 times the build time of a single copy: in this case the memory bandwidth of the node does not limit 4 processes.
 % MEASURE: make bench N=32000 K=44 RUNS="1x1 1x2 1x4"
-\item Large boxes keep the threads busy through the split of Section~\ref{sec:boxthreads}: for $N=32\,000$, $\kappa=44$ the LU needs 9.9, 5.6, 3.1\,s with 1, 2, 4 threads.
-\item The machines are virtual: times of equal runs differ by up to 45\,\%, those of the solve by up to 70\,\%.
+\item Large boxes keep the threads busy through the split of Section~\ref{sec:boxthreads}: for $N=32\,000$, $\kappa=44$ the LU needs 11.1, 5.9, 3.2\,s with 1, 2, 4 threads.
+\item The machine is virtual: times of equal runs differ by up to 36\,\%, those of the solve by up to 71\,\% (in 1 case by a factor of 4).
 \end{itemize}
 
 \paragraph{Growth with $N$.}
-Time and memory grow like $N$ for a fixed $\kappa$ (Figure~\ref{fig:cost}). From $N=4000$ to $512\,000$, 128 times more unknowns, the build time grows by 113, the LU time by 133, the factors by 91.
+Time and memory grow like $N$ for a fixed $\kappa$ (Figure~\ref{fig:cost}). From $N=4000$ to $512\,000$, 128 times more unknowns, the build time grows by a factor of 129, the LU time by 94, the factors by 91.
 % MEASURE (both panels): for n in 4000 8000 16000 32000 64000 128000 256000 512000: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n $n k 10 eps 1e-4
 % MEASURE (dense LU), n 4000 8000 12000: time of the same command with dense 1, less its time with dense 0
 \begin{figure}[htbp]
@@ -2680,37 +2680,37 @@ Time and memory grow like $N$ for a fixed $\kappa$ (Figure~\ref{fig:cost}). From
 \begin{tikzpicture}
 \begin{loglogaxis}[name=a,width=82mm,height=62mm,xlabel={$N$},title={time (s), $1\times4$},grid=major,grid style={gray!25},ymin=0.004,ymax=100,
  legend style={at={(0.5,-0.24)},anchor=north,legend columns=3,font=\scriptsize,draw=none,/tikz/every even column/.append style={column sep=6pt}},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4000,0.246)(8000,0.512)(16000,1.062)(32000,1.602)(64000,2.975)(128000,6.667)(256000,13.38)(512000,27.92)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,0.159)(8000,0.363)(16000,0.631)(32000,1.168)(64000,2.221)(128000,5.049)(256000,9.734)(512000,21.1)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(4000,0.0063)(8000,0.0117)(16000,0.0225)(32000,0.0395)(64000,0.088)(128000,0.2006)(256000,0.437)(512000,1.036)};
-\addplot[black,mark=diamond*,thick] coordinates {(4000,1.462)(8000,11.12)(12000,38.15)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4000,0.262)(8000,0.507)(16000,1.04)(32000,2.12)(64000,3.99)(128000,7.88)(256000,16.0)(512000,33.8)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,0.187)(8000,0.339)(16000,0.638)(32000,1.18)(64000,2.35)(128000,4.51)(256000,8.84)(512000,17.7)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4000,0.00710)(8000,0.0134)(16000,0.0244)(32000,0.0479)(64000,0.100)(128000,0.198)(256000,0.395)(512000,0.813)};
+\addplot[black,mark=diamond*,thick] coordinates {(4000,1.29)(8000,11.1)(12000,42.4)};
 \addplot[black,dashed,domain=4000:512000] {1e-4*x};
 \legend{build,LU,solve,dense LU,slope 1}
 \end{loglogaxis}
 \begin{loglogaxis}[at={(a.outer south east)},anchor=outer south west,width=82mm,height=62mm,xlabel={$N$},title={memory (MB), $P=1$},grid=major,grid style={gray!25},ymax=1e6,
  legend style={at={(0.5,-0.24)},anchor=north,legend columns=2,font=\scriptsize,draw=none,/tikz/every even column/.append style={column sep=6pt}},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4000,50.7)(8000,96.8)(16000,180)(32000,337.8)(64000,649.4)(128000,1240)(256000,2361)(512000,4600)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,95.7)(8000,175)(16000,274.1)(32000,482.7)(64000,910.6)(128000,1686)(256000,3116)(512000,5872)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4000,50.80)(8000,97.10)(16000,180.3)(32000,338.6)(64000,652.2)(128000,1236)(256000,2361)(512000,4597)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4000,96.90)(8000,161.5)(16000,285.6)(32000,511.7)(64000,933.9)(128000,1719)(256000,3189)(512000,6162)};
 \addplot[black,dashed,domain=4000:250000] {16e-6*x*x};
 \legend{factors,RSS,{dense matrix, $16N^2$ bytes}}
 \end{loglogaxis}
 \end{tikzpicture}
-\caption{\textbf{Measured} time and memory against $N$. Point kernel, $\kappa=10$, $\varepsilon=10^{-4}$, first machine of Table~\ref{tab:scaling}.}
+\caption{\textbf{Measured} time and memory against $N$. Point kernel, $\kappa=10$, $\varepsilon=10^{-4}$, machine of Table~\ref{tab:scaling}.}
 \label{fig:cost}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item An RWG unknown needs 30 to 38\,kB of factors, an unknown of the point kernel at $\kappa=10$ only 9 to 11\,kB. The skeletons are larger: $k_{\max}=143$ for RWG with $N=48\,000$, 49 for the point kernel with $N=128\,000$.
+\item An RWG unknown needs 30 to 38\,kB of factors, an unknown of the point kernel at $\kappa=10$ only 9 to 11\,kB. The skeletons are larger: $k_{\max}=144$ for RWG with $N=48\,000$, 49 for the point kernel with $N=128\,000$.
 % MEASURE: make bench CASE=rwg N=14 K=6 RUNS="1x1"   (t_build / entries)
-\item With RWG entries the build needs 79 to 86\,\% of the time, 0.69\,$\mu$s for each entry on 1 core. From $N=12\,000$ to $48\,000$ the build time grows by 3.5, the LU time by 4.0, the factors by 3.8.
-\item The largest process needs 1.3 to 1.7 times its part $1/P$ of the factors ($N\ge12\,000$): work blocks of the build, heap (Section~\ref{sec:cost}), libraries and replicated data.
-\item At a constant number of points per wavelength ($N=32\,000$, $\kappa=22$; $N=128\,000$, $\kappa=44$) the root grows from $n_0=175$ to 378 and the factors from 13.6 to 15.2\,kB for each unknown (Section~\ref{sec:highfreq}).
+\item With RWG entries the build needs 81 to 87\,\% of the time, 0.65\,$\mu$s for each entry on 1 core. From $N=12\,000$ to $48\,000$ the build time grows by a factor of 4.0, the LU time by 4.3, the factors by 3.8.
+\item The largest process needs 1.3 to 1.8 times its part $1/P$ of the factors ($N\ge12\,000$): work blocks of the build, heap (Section~\ref{sec:cost}), libraries and replicated data.
+\item At a constant number of points per wavelength ($N=32\,000$, $\kappa=22$; $N=128\,000$, $\kappa=44$) the root grows from $n_0=175$ to 374 and the factors from 13.5 to 15.2\,kB for each unknown (Section~\ref{sec:highfreq}).
 \end{itemize}
 
 \paragraph{Many cores.}
 The values for more than 4 cores are \textbf{model values} (Section~\ref{sec:replay}): no run on more than 4 cores or on more than 1 node exists. Table~\ref{tab:replaypairs} compares the pairs $P\times t$ of a fixed number of cores, Figure~\ref{fig:replay} the problem sizes for $t=1$.
 \begin{table}[htbp]
 \centering
-\caption{\textbf{Model}: speedup against $1\times1$ on $P\,t$ cores with $t$ threads for each process. Point kernel, $N=128\,000$, $\kappa=10$: \code{ph2_replay n 128000 k 10 pmax 1024 threads 64}, rates of the second machine of Table~\ref{tab:scaling}.}\label{tab:replaypairs}
+\caption{\textbf{Model}: speedup against $1\times1$ on $P\,t$ cores with $t$ threads for each process. Point kernel, $N=128\,000$, $\kappa=10$: \code{ph2_replay n 128000 k 10 pmax 1024 threads 64}, rates of the machine of Table~\ref{tab:scaling}.}\label{tab:replaypairs}
 \setlength{\tabcolsep}{4.2pt}
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay n 128000 k 10 pmax 1024 threads 64
 \begin{tabular}{@{}rrrrrrrrrrrrrrrr@{}}
@@ -2719,10 +2719,10 @@ The values for more than 4 cores are \textbf{model values} (Section~\ref{sec:rep
 \cmidrule(lr){2-6}\cmidrule(lr){7-11}\cmidrule(l){12-16}
 $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024\\
 \midrule
-1 & 3.9 & 14.3 & 44.2 & 102 & 167 & 3.4 & 9.0 & 17.7 & 29.3 & 37.0 & 3.5 & 9.3 & 19.5 & 27.2 & 32.5\\
-4 & 4.0 & 15.0 & 49.3 & 118 & 189 & 3.9 & 12.6 & 27.7 & 42.3 & 52.4 & 3.8 & 11.8 & 23.4 & 34.3 & 34.4\\
-16 & & 15.2 & 51.2 & 126 & 200 & & 14.2 & 35.3 & 52.8 & 58.3 & & 12.9 & 27.5 & 36.1 & 40.7\\
-64 & & & 52.5 & 129 & 204 & & & 39.8 & 61.4 & 64.8 & & & 29.8 & 38.7 & 39.8\\
+1 & 3.9 & 14.5 & 45.9 & 113 & 203 & 3.5 & 9.0 & 17.8 & 29.6 & 37.4 & 3.5 & 9.3 & 19.6 & 27.6 & 33.0\\
+4 & 4.0 & 15.3 & 52.1 & 135 & 239 & 3.9 & 12.6 & 27.9 & 42.8 & 53.1 & 3.8 & 11.8 & 23.6 & 34.6 & 35.0\\
+16 & & 15.4 & 54.5 & 147 & 258 & & 14.2 & 35.5 & 53.4 & 59.2 & & 12.9 & 27.6 & 36.5 & 41.2\\
+64 & & & 55.5 & 151 & 266 & & & 39.8 & 61.8 & 65.7 & & & 29.9 & 39.1 & 40.3\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2731,31 +2731,31 @@ $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 
 \centering
 \begin{tikzpicture}
 \begin{axis}[name=a,title={build},width=80mm,height=60mm,xlabel={$P$},xmode=log,ymode=log,log basis x=4,xtick={4,16,64,256,1024},xticklabels={4,16,64,256,1024},xmin=3.4,xmax=1200,ymin=0.008,ymax=1.3,ytick={0.01,0.1,0.5,1},yticklabels={0.01,0.1,0.5,1},grid=major,grid style={gray!25},tick label style={font=\footnotesize},title style={font=\small},legend pos=south west,legend style={font=\footnotesize,draw=none,fill=none},legend cell align=left]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.974)(16,0.887)(64,0.682)(256,0.339)(1024,0.141)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.977)(16,0.894)(64,0.691)(256,0.399)(1024,0.164)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.978)(16,0.89)(64,0.665)(256,0.37)(1024,0.154)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.973)(16,0.867)(64,0.667)(256,0.36)(1024,0.151)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.985)(16,0.907)(64,0.717)(256,0.44)(1024,0.198)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.988)(16,0.909)(64,0.729)(256,0.445)(1024,0.219)};
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$}
 \end{axis}
 \begin{axis}[at={(a.outer south east)},anchor=outer south west,title={LU},width=80mm,height=60mm,xlabel={$P$},xmode=log,ymode=log,log basis x=4,xtick={4,16,64,256,1024},xticklabels={4,16,64,256,1024},xmin=3.4,xmax=1200,ymin=0.008,ymax=1.3,ytick={0.01,0.1,0.5,1},yticklabels={0.01,0.1,0.5,1},grid=major,grid style={gray!25},tick label style={font=\footnotesize},title style={font=\small},legend pos=south west,legend style={font=\footnotesize,draw=none,fill=none},legend cell align=left]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.78)(16,0.423)(64,0.172)(256,0.0615)(1024,0.0175)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.861)(16,0.561)(64,0.277)(256,0.115)(1024,0.0362)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.918)(16,0.696)(64,0.418)(256,0.211)(1024,0.0813)};
-\addplot[black,dashed,mark=o,mark options={solid},thick] coordinates {(4,0.702)(16,0.32)(64,0.118)(256,0.0426)(1024,0.0123)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.78)(16,0.422)(64,0.172)(256,0.0614)(1024,0.0174)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.863)(16,0.563)(64,0.278)(256,0.116)(1024,0.0365)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.92)(16,0.701)(64,0.423)(256,0.217)(1024,0.0839)};
+\addplot[black,dashed,mark=o,mark options={solid},thick] coordinates {(4,0.703)(16,0.32)(64,0.117)(256,0.0425)(1024,0.0123)};
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$,{$N=128\,000$, $\kappa=44$}}
 \end{axis}
 \end{tikzpicture}
-\caption{\textbf{Model}: parallel efficiency $T_1/(P\,T_P)$ with $t=1$. Point kernel, $\varepsilon=10^{-4}$, $\kappa=10$ if not given, rates of the second machine of Table~\ref{tab:scaling}, $t_\text{lat}=2$\,$\mu$s, 10\,GB/s.}
+\caption{\textbf{Model}: parallel efficiency $T_1/(P\,T_P)$ with $t=1$. Point kernel, $\varepsilon=10^{-4}$, $\kappa=10$ if not given, rates of the machine of Table~\ref{tab:scaling}, $t_\text{lat}=2$\,$\mu$s, 10\,GB/s.}
 \label{fig:replay}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
-% MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 4x1"   (runs and model of 1 session; model time / measured time)
-\item Model against measurement, $N=128\,000$, both on the second machine, model time divided by the least of 3 measured times: 0.96 (build), 1.09 (LU), 0.87 (solve) for $4\times1$, but 0.71, 0.54, 0.53 for $1\times4$. The model does not contain the memory bandwidth, so it is too good for threads. A run on a large node must confirm the rows with $t>1$.
-% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 512000 k 10; the same with OMP_NUM_THREADS=4   (key symbolic / N)
-% MEASURE (last sentence): ph2_replay case rwg n 14 k 6 for the time of 1 entry, then the model of n 32000 with this time
-\item \emph{Build.} Tree, lists and owner map are the same work on each process: with $N$ in the millions about $0.33\,\mu$s$\,\times N$ with 1 thread, $0.13\,\mu$s$\,\times N$ with 4. For $P=256$ this is a third of the build time of the point kernel. RWG entries cost more: with 1.0\,$\mu$s for each entry the efficiency for $N=32\,000$ is 0.94, 0.85, 0.64 for $P=16$, 64, 256.
-\item \emph{LU.} A coarse level has fewer boxes than $P\,n_\text{col}$, so the speedup for $N=128\,000$ stays below 65. Threads help because they share the work in a box; the QR and the eigenvalue solver of K1 stay serial.
+% MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 4x1"   (build and LU 6 runs, solve 3 runs; model time / least measured time)
+\item Model against measurement, $N=128\,000$, model time divided by the least measured time: 1.08 (build), 1.08 (LU), 0.99 (solve) for $4\times1$, but 0.88, 0.57, 0.58 for $1\times4$. So the model is too good for threads; it does not contain the memory bandwidth. A run on a large node must confirm the rows with $t>1$.
+% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 128000 k 10; the same with OMP_NUM_THREADS=4   (key symbolic / N)
+% MEASURE (last sentence): ph2_replay n 32000 k 10 pmax 256 entry 1e-6   (speedup_build / P)
+\item \emph{Build.} Tree, lists and owner map are the same work on each process: for $N=128\,000$ about $0.44\,\mu$s$\,\times N$ with 1 thread, $0.21\,\mu$s$\,\times N$ with 4. For $P=256$ this is 23\,\% of the build time of the point kernel. RWG entries cost more: with 1.0\,$\mu$s for each entry the efficiency for $N=32\,000$ is 0.91, 0.78, 0.60 for $P=16$, 64, 256.
+\item \emph{LU.} A coarse level has fewer boxes than $P\,n_\text{col}$, so the speedup for $N=128\,000$ stays below 66. Threads help because they share the work in a box; the QR and the eigenvalue solver of K1 stay serial.
 \item \emph{Solve.} It runs the same rounds as the LU in both sweeps, so its speedup stops at about 40. Give many right-hand sides in 1 call: the number of messages does not change.
-\item \emph{Weak scaling of the LU}, 32\,000 unknowns for each process: $P\,T_1(32\,000)/T_1(32\,000\,P)\cdot E_P=1.02$ and 0.91 for $P=4$, 16 (above 1, because $T_1$ grows only by 3.4 from $N=32\,000$ to $128\,000$), with the efficiency $E_P$ of Figure~\ref{fig:replay} and $T_1=2.8$, 9.4, 34.0\,s for $N=32\,000$, $128\,000$, $512\,000$ on the same machine.
+\item \emph{Weak scaling of the LU}, 32\,000 unknowns for each process: $P\,T_1(32\,000)/T_1(32\,000\,P)\cdot E_P=0.93$ and 0.71 for $P=4$, 16, with the efficiency $E_P$ of Figure~\ref{fig:replay} and $T_1=2.7$, 10.1, 42.7\,s for $N=32\,000$, $128\,000$, $512\,000$ on the same machine.
 \end{itemize}
 
 %======================================================================================
