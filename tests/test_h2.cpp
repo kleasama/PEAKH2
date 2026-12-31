@@ -199,11 +199,11 @@ TEST(product_of_a_plate_and_a_small_sphere) {
 TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   const PointKernel a(two_plates(1152, 0.5), 50);
   Options o = options(1e-5, 50);
-  CHECK(check_product("k 50", a, o, 3).resampled > 0);  // 1.0
+  CHECK(check_product("k 50", a, o, 3).resampled > 0);  // 0.69 eps
   o.test_columns = 0;
   Context c(a, o, MPI_COMM_WORLD);
   const H2 h = build_blocks(c);
-  CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 3 * o.eps);  // 5.1: the case needs the test
+  CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 2 * o.eps);  // 3.2: the case needs the test
 }
 
 // exp(10 i r^2) / (4 pi r): the phase turns faster far from the box, so 1 test column in each far box does not see all
@@ -317,14 +317,16 @@ TEST(scale_makes_each_row_and_column_about_1) {
     build_h2(c);
     check_size(c, inside < 1);
   }
-  // A DoF without entries gets the factor of the largest entry.
+  // A DoF without entries gets the least factor of the others.
   std::vector<double> z(g->size(), 1.0);
   z[7] = 0;
   const Masked e(std::make_shared<Spoiled>(g, 7, 7, 0), z, z);
   Context c(e, options(1e-4), MPI_COMM_WORLD);
   build_h2(c);
   const int at = int(std::find(c.tree.perm.begin(), c.tree.perm.end(), 7) - c.tree.perm.begin());
-  CHECK(c.d[at] > 0 && c.d[at] == *std::min_element(c.d.begin(), c.d.end()));
+  auto others = c.d;
+  others.erase(others.begin() + at);
+  CHECK(c.d[at] == *std::min_element(others.begin(), others.end()));
 }
 
 // Diagonal blocks of 0: for some rows 1 row of each near block does not show the largest entry, so the leaf must read

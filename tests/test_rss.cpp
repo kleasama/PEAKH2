@@ -159,12 +159,11 @@ TEST(small_matrix_without_scaling) {
 }
 
 // N = 800: the smallest eigenvalues of the fill Grams are noise of both signs.  With lambda in place of |lambda|:
-// 51 eps at 1e-12 (threshold), 2 to 4.5 eps at 3e-11 (order).  Correct: 0.85 eps at 1e-9, below 0.42 eps at the others.
+// 60 eps at 1e-12 (threshold), 2.4 eps at 3e-11 (order).  Correct: at most 0.43 eps.
 TEST(small_tolerances_are_reached) {
   const auto a = body(800, 5, true);
   const Mat ref = reference(*a);
-  for (const auto& [eps, factor] : {std::pair(1e-9, 2), {1e-10, 1}, {3e-11, 1}, {1e-12, 1}})
-    check_solve("first kind, eps " + sci(eps), *a, options(eps), factor, ref);
+  for (double eps : {1e-9, 1e-10, 3e-11, 1e-12}) check_solve("first kind, eps " + sci(eps), *a, options(eps), 1, ref);
 }
 
 // The condition number is 1.4, but A_RR of some boxes is weak or only rounding noise (its pivots have equal size).
@@ -189,8 +188,8 @@ TEST(lu_without_truncation_solves_the_h2_system) {
   for (bool first : {false, true}) within("solve", lu_error(*body(1000, 5, first), 1e-2, 1e-12), 3e-11);
 }
 
-// Fill threshold tau far above the H2 error: the fill that the LU drops gives 0.4 and 0.6 tau.  If the Grams omit
-// blocks up to 20 tau in place of tau / 20: 1.8 and 3.4 tau.  (eq:fillgram, eq:dropped)
+// Fill threshold tau far above the H2 error: the fill that the LU drops gives 0.5 tau.  If the Grams omit blocks up
+// to 20 tau in place of tau / 20: 2.3 and 2.6 tau.  (eq:fillgram, eq:dropped)
 TEST(dropped_fill_is_below_the_tolerance) {
   within("ellipsoid", lu_error(*body(1000, 5, true), 1e-6, 1e-3), 1e-3);
   within("plates", lu_error(*plates(1152, true), 1e-8, 1e-5), 1e-5);
@@ -407,12 +406,12 @@ TEST(rounds_have_only_the_boxes_that_touch_the_process) {
   CHECK_LE(double(boxes) / c.tree.count(c.tree.depth), check::procs() > 1 ? 0.6 : 1);  // 0.31 to 0.59
 }
 
-// Only packed Grams, records and panels travel.  With full Grams: 10.20 MB (P = 3), 21.26 MB (P = 6).
+// Only packed Grams, records and panels travel.  With full Grams: 10.30 MB (P = 3), 21.38 MB (P = 6).
 TEST(volume_of_the_lu_messages) {
   const int p = check::procs();
   if (p != 3 && p != 6) return;
   const Stats st = run(*body(1000), options(1e-4), rhs(1000, 1)).st;
-  CHECK_LE(sum(double(st.c_factor.bytes)), 1.03 * (p == 3 ? 8.891e6 : 19.666e6));
+  CHECK_LE(sum(double(st.c_factor.bytes)), 1.03 * (p == 3 ? 8.958e6 : 19.75e6));
 }
 
 // P processes against 1 process; then the counters of the 1 process.

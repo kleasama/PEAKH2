@@ -2450,7 +2450,7 @@ flat cylinder, 25:1 & 20 & 11 & 19.2 & 1.63 & 0 & 0.89 & 2.82\\
 62 other meshes with 10 settings each (plates with random, graded or moved cells, bodies of revolution, boxes, ellipsoids): $E>1$ for 34 settings with \code{gap} 0.3, 20 with \code{gap} 0; $E>10$ for 9 and 2; largest $E$ 187 and 21.5; entries$/N^2$ 1.62 and 1.61. The difference comes from 4 meshes with cells of very different widths: 15 settings and 1. In 1 of these \code{gap} 0 is worse: 21.5 in place of 0.97.
 
 \paragraph{Small tolerances.}
-The error follows $\varepsilon$ down to $10^{-12}$ (Table~\ref{tab:smalleps}). \code{test_rss} checks the first kind with $N=800$: error at most $2\,\varepsilon$ for $10^{-9}$, at most $\varepsilon$ for $10^{-10}$, $3\cdot10^{-11}$ and $10^{-12}$.
+The error follows $\varepsilon$ down to $10^{-12}$ (Table~\ref{tab:smalleps}). \code{test_rss} checks the first kind with $N=800$: error at most $\varepsilon$ for $10^{-9}$ to $10^{-12}$.
 \begin{table}[htbp]
 \centering
 \caption{Small tolerances. Ellipsoid, $N=2000$, $\kappa=5$, $P=1$, $t=1$. Below $10^{-8}$ the recompression does not truncate.}\label{tab:smalleps}
