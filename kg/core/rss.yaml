@@ -16,7 +16,7 @@
   src: [src/rss_factor.cpp#Elimination::open_level]
   uses: [rss.fill, par.owner]
 - id: rss.slots
-  is: "slot = (pivot box, partner, side): 1 array per colour round, 1 parallel loop per step"
+  is: "slot = (pivot box, partner, side): 1 array for the boxes of a round, 1 parallel loop per step"
   doc: [sec:round]
   src: [src/rss_factor.cpp#Slot, src/rss_factor.cpp#Range, src/rss_factor.cpp#Elimination::open_round]
   uses: [rss.open_level, dense.pfor]
@@ -107,11 +107,11 @@
   tests: [test.accuracy, test.rss, test.bits]
 - id: rss.solve
   is: forward sweep in elimination order, root solve, backward sweep in reverse order
-  doc: [alg:solve, eq:forward, eq:backward-sweep]
-  src: [src/rss.cpp#Rss::solve, src/rss.cpp#Rss::forward, src/rss.cpp#Rss::backward,
-        src/rss.cpp#subtract_products]
-  uses: [rss.factor, par.exchange]
-  tests: [test.accuracy, test.rss]
+  doc: [alg:solve, eq:forward, eq:backward-sweep, sec:solvetasks]
+  src: [src/rss.cpp#Rss::solve, src/rss.cpp#Rss::sweep, src/rss.cpp#Rss::sweep_level, src/rss.cpp#Rss::advance,
+        src/rss.cpp#Rss::send_products, src/context.cpp#send_children]
+  uses: [rss.factor, par.exchange, dense.in_order]
+  tests: [test.accuracy, test.rss, test.bits, test.loops]
 - id: rss.unitary
   is: change of B to redundant and skeleton unknowns with unitary matrices per side
   doc: [sec:unitary, eq:split]

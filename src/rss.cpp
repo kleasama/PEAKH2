@@ -1,134 +1,197 @@
 // Solve with the factors of the RS-S LU.  (alg:solve)
 #include "rss.hpp"
 
-#include "threads.hpp"
+#include <algorithm>
+#include <utility>
 
 namespace ph2 {
 
-namespace {
-// The boxes with home on this process.
-std::vector<int> mine(const Context& c, const std::vector<int>& boxes) {
-  std::vector<int> v;
-  for (int p : boxes)
-    if (c.mine(p)) v.push_back(p);
-  return v;
-}
+// The state of 1 solve.
+struct Rss::Sweep {
+  const int cols;  // right-hand sides
+  // [box], at home, s also at the home of the parent.  s: right-hand side of the active part, after the unknowns of the
+  // box only the skeleton part; backward: solution of the skeleton part.  y: redundant part.  x: solution, active part.
+  std::vector<Mat> s, y, x;
+  // Of 1 sweep:
+  bool back = false;
+  std::vector<std::size_t> next;  // [box]: its first step that is not complete
+  std::vector<int> solved;        // [box]: the task of its unknowns if there is 1 process, else -1
+  BlockMap received, products;    // from other processes, for 1 colour: vectors, key (Vec, q); key (Aux, p, q)
 
-using Pairs = std::vector<std::array<int, 2>>;  // {target d, source s}
-struct Product {                                // B(d, s) from(s), B: panel G or H
-  int d, s;
-  bool here;  // this process owns B(d, s)
-  Mat m;
+  // The vector of box q of a colour, and the boxes of a colour.
+  const Mat& vector(int colour, int q) const {
+    const auto it = received.find(key(Kind::Vec, q));
+    return it != received.end() ? it->second : (!back ? y : colour < 0 ? s : x)[q];
+  }
+  const std::vector<int>& boxes(const Factors::Level& lv, int colour) const {
+    return lv.colours[back ? lv.colours.size() - 1 - colour : colour];
+  }
 };
-// The products of the pairs for the targets with home here, in the order of the pairs.  The owner of B(d, s) forms
-// the product: the segment from(s) goes there, the product goes to home(d).
-std::vector<Product> form_products(Context& c, Kind kind, const BlockMap& panel, const Pairs& pairs,
-                                   const std::vector<Mat>& from) {
-  const Owner& o = c.owner;
-  std::vector<Product> v;
-  Exchange segments(c.comm), products(c.comm);
-  for (const auto& [d, s] : pairs) {
-    const int own = o.own(d, s);
-    segments.add(key(Kind::Vec, s), o.home(s), own);
-    products.add(key(Kind::Aux, d, s), own, o.home(d));
-    if (own == c.rank || c.mine(d)) v.push_back({d, s, own == c.rank, {}});
-  }
-  BlockMap remote, sent, received;
-  segments.run([&](std::uint64_t k) -> const Mat& { return from[x_of(k)]; }, remote, c.st.c_solve);
-  pfor_each(v, [&](Product& p) {
-    if (p.here) p.m = mul(at(panel, key(kind, p.d, p.s)), c.mine(p.s) ? from[p.s] : at(remote, key(Kind::Vec, p.s)));
-  });
-  if (c.procs == 1) return v;
-  for (Product& p : v)
-    if (p.here && !c.mine(p.d)) sent[key(Kind::Aux, p.d, p.s)] = std::move(p.m);
-  products.run(std::move(sent), received, c.st.c_solve);
-  std::erase_if(v, [&](const Product& p) { return !c.mine(p.d); });
-  for (Product& p : v)
-    if (!p.here) p.m = std::move(at(received, key(Kind::Aux, p.d, p.s)));
-  return v;
-}
 
-// to(d) -= B(d, s) from(s) for the pairs of 1 colour: 1 task for each target.  Pairs with the same d are neighbours.
-void subtract_products(Context& c, Kind kind, const BlockMap& panel, const Pairs& pairs, const std::vector<Mat>& from,
-                       std::vector<Mat>& to) {
-  const std::vector<Product> v = form_products(c, kind, panel, pairs, from);
-  std::vector<std::array<std::size_t, 2>> targets;  // first product and end
-  for (std::size_t i = 0; i < v.size(); i++) {
-    if (i == 0 || v[i].d != v[i - 1].d) targets.push_back({i, i});
-    targets.back()[1]++;
+Rss::Rss(Context& c, H2& h) : c_(c), f_(factorise(c, h)), colour_(c.tree.nodes()) {
+  steps_.fill(std::vector<std::vector<Step>>(c.tree.nodes()));
+  for (const Factors::Level& lv : f_.levels) {
+    const int colours = int(lv.colours.size());
+    for (int i = 0; i < colours; i++)
+      for (int p : lv.colours[i]) colour_[p] = i;
+    for (int p : c.homes(lv.level))
+      for (bool back : {false, true}) {
+        std::vector<Step>& steps = steps_[back][p];
+        for (int q : c.lists.near[p]) {
+          const int colour = !back ? colour_[q] : colour_[q] < colour_[p] ? -1 : colours - 1 - colour_[q];
+          const BlockMap& blocks = back ? lv.h : lv.g;
+          const auto it = blocks.find(key(back ? Kind::H : Kind::G, p, q));
+          steps.push_back({q, colour, it == blocks.end() ? nullptr : &it->second});
+        }
+        std::stable_sort(steps.begin(), steps.end(), [](const Step& a, const Step& b) { return a.colour < b.colour; });
+      }
   }
-  pfor_each(targets, [&](const std::array<std::size_t, 2>& range) {
-    Mat& t = to[v[range[0]].d];
-    for (std::size_t i = range[0]; i < range[1]; i++)
-      for (std::int64_t e = 0; e < t.size(); e++) t.data()[e] -= v[i].m.data()[e];
-  });
 }
-}  // namespace
 
 void Rss::solve(Mat& b) const {
   const Tree& t = c_.tree;
   const int off = c_.local_range().first;
   const auto leaves = c_.homes(t.depth);
-  std::vector<Mat> x(t.nodes()), y(t.nodes());
-  for (int p : leaves) x[p] = b.block(t.beg[p] - off, 0, t.size(p), b.cols());
-  forward(x, y);
-  solve_root(x, b.cols());
-  backward(x, y);
-  for (int p : leaves) b.set(t.beg[p] - off, 0, x[p]);
+  const std::vector<Mat> none(t.nodes());
+  Sweep w{b.cols(), none, none, none, false, {}, {}, {}, {}};
+  pfor_each(leaves, [&](int p) { w.s[p] = b.block(t.beg[p] - off, 0, t.size(p), b.cols()); });
+  sweep(w);
+  solve_root(w);
+  w.back = true;
+  sweep(w);
+  const std::vector<Mat>& x = f_.levels.empty() ? w.s : w.x;  // without levels the root is the whole matrix
+  pfor_each(leaves, [&](int p) { b.set(t.beg[p] - off, 0, x[p]); });
 }
 
-// Leaf level to root: y = T^r x, x <- U^* x - G_S y, then x(q) -= G(q, p) y(p).  (eq:forward)
-void Rss::forward(std::vector<Mat>& x, std::vector<Mat>& y) const {
-  for (const Factors::Level& lv : f_.levels) {
-    if (lv.level < c_.tree.depth) stack_children(c_, lv.level, x);
-    for (const auto& boxes : lv.colours) {
-      pfor_each(mine(c_, boxes), [&](int p) {
-        const Pivot& f = f_.pivot[p];
-        y[p] = mul(f.tr, x[p]);
-        Mat s = mul(f.us, x[p], 'C');
-        gemm('N', 'N', -1.0, f.gs, y[p], 1.0, s);
-        x[p] = std::move(s);
-      });
-      Pairs pairs;
-      for (int p : boxes)
-        for (int q : c_.lists.near[p])
-          if (q != p) pairs.push_back({q, p});
-      subtract_products(c_, Kind::G, lv.g, pairs, y, x);
+// Forward: from the leaf level to the root, colours in ascending order.  Backward: the reverse order.
+// 1 process: a task for each box up to its unknowns; forward a second one for the other products.  (sec:solvetasks)
+void Rss::sweep(Sweep& w) const {
+  struct Task {
+    int box, colour;
+    std::array<int, 2> before;  // these tasks end before it starts
+  };
+  std::vector<Task> tasks;
+  const auto add = [&](const Task& t) {
+    tasks.push_back(t);
+    return int(tasks.size()) - 1;
+  };
+  std::vector<int> last(2 * c_.tree.nodes(), -1);  // [box]: forward: its second task
+  w.next.assign(c_.tree.nodes(), 0);
+  w.solved.assign(c_.tree.nodes(), -1);
+  const int levels = int(f_.levels.size());
+  for (int l = 0; l < levels; l++) {
+    const Factors::Level& lv = f_.levels[w.back ? levels - 1 - l : l];
+    const int colours = int(lv.colours.size());
+    if (c_.procs > 1) {
+      sweep_level(w, lv);
+      continue;
     }
+    for (int i = 0; i < colours; i++)
+      for (int p : w.boxes(lv, i))
+        w.solved[p] = w.back ? add({p, i - 1, {w.solved[p / 2], -1}}) : add({p, i - 1, {last[2 * p], last[2 * p + 1]}});
+    if (w.back) continue;
+    for (int p : c_.homes(lv.level)) last[p] = add({p, colours, {w.solved[p], -1}});
   }
+  pfor_in_order(int(tasks.size()), [&](int i, const Wait& wait) {
+    for (int j : tasks[i].before) wait(j);
+    advance(w, tasks[i].box, tasks[i].colour, wait);
+  });
+}
+
+// Several processes: after each colour all boxes subtract its products, because the other processes wait for them.
+void Rss::sweep_level(Sweep& w, const Factors::Level& lv) const {
+  const auto boxes = c_.homes(lv.level);
+  const bool leaves = lv.level == c_.tree.depth;
+  if (!w.back && !leaves) send_children(c_, lv.level, true, w.s);
+  for (int i = -1; i < int(lv.colours.size()); i++) {
+    send_products(w, lv, i);
+    pfor_each(boxes, [&](int p) { advance(w, p, i, [](int) {}); });
+  }
+  if (w.back && !leaves) send_children(c_, lv.level, false, w.s);
+}
+
+// The next steps of box p: the products with the vectors up to this colour, and its unknowns if its colour is the next
+// one.  Forward: s(p) -= G(p, q) y(q).  Backward: y(p) -= H(p, q) v(q), v: s or x.
+void Rss::advance(Sweep& w, int p, int colour, const Wait& wait) const {
+  const std::vector<Step>& steps = steps_[w.back][p];
+  std::size_t& i = w.next[p];
+  if (!w.back && i == 0 && w.s[p].empty() && 2 * p < c_.tree.nodes()) w.s[p] = vcat(w.s[2 * p], w.s[2 * p + 1]);
+  Mat product;
+  for (; i < steps.size() && steps[i].colour <= colour + (steps[i].q == p); i++) {
+    const auto& [q, of, block] = steps[i];
+    if (q == p) {
+      solve_box(w, p);
+      continue;
+    }
+    Mat& target = (w.back ? w.y : w.s)[p];
+    if (block) {
+      wait(w.solved[of < 0 ? q / 2 : q]);
+      if (product.empty() || product.rows() != target.rows()) product = Mat(target.rows(), w.cols);
+      gemm('N', 'N', 1.0, *block, w.vector(of, q), 0.0, product);
+    } else {
+      product = std::move(at(w.products, key(Kind::Aux, p, q)));
+    }
+    for (std::int64_t e = 0; e < target.size(); e++) target.data()[e] -= product.data()[e];
+  }
+}
+
+// Forward: y = T^r s, s <- U^* s - G_S y.  Backward: y <- y - H_S s, x = V s + T^c y.  (eq:forward, eq:backward-sweep)
+void Rss::solve_box(Sweep& w, int p) const {
+  const Pivot& f = f_.pivot[p];
+  Mat &s = w.s[p], &y = w.y[p], &x = w.x[p];
+  if (!w.back) {
+    y = mul(f.tr, s);
+    s = mul(f.us, s, 'C');
+    gemm('N', 'N', -1.0, f.gs, y, 1.0, s);
+    return;
+  }
+  gemm('N', 'N', -1.0, f.hs, s, 1.0, y);
+  x = mul(f.vs, s);
+  gemm('N', 'N', 1.0, f.tc, y, 1.0, x);
+  y = Mat();
+  if (2 * p >= c_.tree.nodes()) return;
+  const int k = f_.kept[2 * p];
+  w.s[2 * p] = x.block(0, 0, k, w.cols);
+  w.s[2 * p + 1] = x.block(k, 0, x.rows() - k, w.cols);
+}
+
+// Messages for the products B(q, p) v(p) of a colour, B: G or H: v(p) goes to the owner of B, and the product to
+// home(q) if this is another process.
+void Rss::send_products(Sweep& w, const Factors::Level& lv, int colour) const {
+  const Owner& o = c_.owner;
+  Exchange segments(c_.comm), products(c_.comm);
+  BlockMap sent;
+  std::vector<BlockTask> tasks;
+  const auto add = [&](const std::vector<int>& boxes) {
+    for (int p : boxes)
+      for (int q : c_.lists.near[p]) {
+        if (q == p || (w.back && (colour_[p] < colour_[q]) != (colour < 0))) continue;
+        const int own = o.own(q, p);
+        const auto k = key(Kind::Aux, q, p);
+        segments.add(key(Kind::Vec, p), o.home(p), own);
+        products.add(k, own, o.home(q));
+        if (own == c_.rank && !c_.mine(q)) tasks.push_back({q, p, &sent[k]});
+      }
+  };
+  if (colour >= 0) add(w.boxes(lv, colour));
+  else if (w.back) for (const auto& boxes : lv.colours) add(boxes);
+  w.received.clear(), w.products.clear();
+  segments.run([&](std::uint64_t k) -> const Mat& { return w.vector(colour, x_of(k)); }, w.received, c_.st.c_solve);
+  pfor_each(tasks, [&](const BlockTask& t) {
+    *t.out = mul(at(w.back ? lv.h : lv.g, key(w.back ? Kind::H : Kind::G, t.x, t.y)), w.vector(colour, t.y));
+  });
+  products.run(std::move(sent), w.products, c_.st.c_solve);
 }
 
 // Every process holds the full root vector.
-void Rss::solve_root(std::vector<Mat>& x, int cols) const {
+void Rss::solve_root(Sweep& w) const {
   const int first = c_.tree.first(f_.root_level);
   const auto boxes = c_.homes(f_.root_level);
-  Mat z(f_.root->size(), cols);
-  for (int p : boxes) z.set(f_.root_begin[p - first], 0, x[p]);
+  Mat z(f_.root->size(), w.cols);
+  for (int p : boxes) z.set(f_.root_begin[p - first], 0, w.s[p]);
   share_sum(c_.comm, z);
   f_.root->solve(z, c_.st.c_solve);
-  for (int p : boxes) x[p] = z.block(f_.root_begin[p - first], 0, f_.kept[p], cols);
-}
-
-// Reverse order, root to leaf level: y <- y - H_S x, y(p) -= H(p, q) x(q), then x <- V x + T^c y.  (eq:backward-sweep)
-void Rss::backward(std::vector<Mat>& x, std::vector<Mat>& y) const {
-  for (auto lv = f_.levels.rbegin(); lv != f_.levels.rend(); ++lv) {
-    for (auto boxes = lv->colours.rbegin(); boxes != lv->colours.rend(); ++boxes) {
-      const auto here = mine(c_, *boxes);
-      pfor_each(here, [&](int p) { gemm('N', 'N', -1.0, f_.pivot[p].hs, x[p], 1.0, y[p]); });
-      Pairs pairs;
-      for (int p : *boxes)
-        for (int q : c_.lists.near[p])
-          if (q != p) pairs.push_back({p, q});
-      subtract_products(c_, Kind::H, lv->h, pairs, x, y);
-      pfor_each(here, [&](int p) {
-        const Pivot& f = f_.pivot[p];
-        Mat s = mul(f.vs, x[p]);
-        gemm('N', 'N', 1.0, f.tc, y[p], 1.0, s);
-        x[p] = std::move(s);
-      });
-    }
-    if (lv->level < c_.tree.depth) split_to_children(c_, lv->level, f_.kept, x);
-  }
+  for (int p : boxes) w.s[p] = z.block(f_.root_begin[p - first], 0, f_.kept[p], w.cols);
 }
 
 }  // namespace ph2

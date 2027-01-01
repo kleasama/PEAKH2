@@ -123,17 +123,17 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 ## Results
 
 <!-- MEASURE again: make bench N=128000 K=10 RUNS="1x4 4x1" EPS="1e-4 nleaf 50"; N=512000 K=10 RUNS="4x1" EPS="1e-4 nleaf 50"; CASE=rwg N=20 K=10 RUNS="1x4" EPS="1e-4 nleaf 50"; CASE=rwg N=40 K=10 RUNS="1x4" EPS="1e-4 nleaf 50" -->
-4 cores of a virtual machine at 2.1 GHz, `eps` 1e-4, `nleaf` 50, commit 7cc4bd4 with the LU tolerance `eps`. The default
-`eps` / 10 needs 19 % more memory for the factors and 30 to 35 % more LU time (point kernel, N = 32 000). P processes,
-t threads. The largest process has the given memory.
+4 cores of a virtual machine at 2.1 GHz, `eps` 1e-4, `nleaf` 50, commit 7cc4bd4 with the LU tolerance `eps`, but the
+solve of this version. The default `eps` / 10 needs 19 % more memory for the factors and 30 to 35 % more LU time (point
+kernel, N = 32 000). P processes, t threads. The largest process has the given memory.
 
 | kernel | N | k (1/m) | P x t | build (s) | LU (s) | solve (s) | residual | memory (MB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| point kernel | 128 000 | 10 | 1 x 4 | 7.9 | 4.5 | 0.20 | 8e-5 | 1719 |
-| point kernel | 128 000 | 10 | 4 x 1 | 6.5 | 2.7 | 0.13 | 8e-5 | 461 |
-| point kernel | 512 000 | 10 | 4 x 1 | 26.8 | 9.9 | 0.54 | 6e-5 | 1601 |
-| RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 9.1 | 2.0 | 0.04 | 6e-5 | 757 |
-| RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 36.6 | 8.7 | 0.11 | 1e-4 | 2429 |
+| point kernel | 128 000 | 10 | 1 x 4 | 7.9 | 4.5 | 0.09 | 8e-5 | 1719 |
+| point kernel | 128 000 | 10 | 4 x 1 | 6.5 | 2.7 | 0.10 | 8e-5 | 461 |
+| point kernel | 512 000 | 10 | 4 x 1 | 26.8 | 9.9 | 0.44 | 6e-5 | 1601 |
+| RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 9.1 | 2.0 | 0.02 | 6e-5 | 757 |
+| RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 36.6 | 8.7 | 0.09 | 1e-4 | 2429 |
 
 <!-- MEASURE again: OMP_NUM_THREADS=1 mpirun -n P build/release/ph2_run case ellipsoid n N k 10; case rwg n 14 k 5; n 20 k 10; n 40 k 10 (keys saved_build, saved_factor) -->
 Memory saved against the dense matrix (16 N^2 bytes): peak memory of all processes until the end of the build and of the

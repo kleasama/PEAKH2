@@ -14,6 +14,11 @@ template <class V, class F>
 void pfor_each(V&& v, const F& f) {
   pfor(std::int64_t(v.size()), [&](std::int64_t i) { f(v[std::size_t(i)]); });
 }
+// Tasks of microseconds that need results of earlier ones.  After an exception no other task starts.
+// f(i, wait) starts in ascending order of i.  In it, wait(j) returns after the end of f(j), j < i; for j < 0 at once.
+// A thread that waits does no other work.
+using Wait = std::function<void(int)>;
+void pfor_in_order(int n, const std::function<void(int, const Wait&)>& f);
 // Independent statements on a box: in parallel if it has more than 64 rows, else in order.
 void pdo(int rows, const std::vector<std::function<void()>>& f);
 

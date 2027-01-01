@@ -38,17 +38,18 @@ double sigma1(const Mat& a) {
   herm_eig(mul(a, a, 'C'), l, w);
   return std::sqrt(l.back());
 }
-// f() with t threads, and as 2 tasks of a loop with t threads: all results have equal bits.
+// f() as 1 and as 2 tasks of a loop with t threads: all results have equal bits.
 void same_for_any_threads(const std::function<Mat()>& f) {
   const int before = omp_get_max_threads();
   omp_set_num_threads(1);
   const Mat ref = f();
   for (int t : {2, 3, 4}) {
     omp_set_num_threads(t);
-    CHECK(abs_diff(f(), ref) == 0);
-    Mat in[2];
-    pfor(2, [&](std::int64_t i) { in[i] = f(); });
-    CHECK(abs_diff(in[0], ref) == 0 && abs_diff(in[1], ref) == 0);
+    for (int tasks : {1, 2}) {
+      std::vector<Mat> in(tasks);
+      pfor_each(in, [&](Mat& m) { m = f(); });
+      for (const Mat& m : in) CHECK(abs_diff(m, ref) == 0);
+    }
   }
   omp_set_num_threads(before);
 }
@@ -472,6 +473,42 @@ TEST(inner_loops_run_each_task_one_time_and_throw) {
   CHECK(std::count(n.begin(), n.end(), 1) == 400);
   CHECK_THROWS(loop(true), std::range_error);
   CHECK(std::count(n.begin(), n.end(), 2) == 400);
+}
+
+// v[i] = v[i - 1] + v[i / 2] needs the earlier tasks; the times of the tasks differ.
+TEST(pfor_in_order_gives_each_task_the_results_it_waits_for) {
+  const int n = 3000;
+  std::vector<std::int64_t> v(n, 0), want(n, 1);
+  for (int i = 1; i < n; i++) want[i] = (want[i - 1] + want[i / 2]) % 1000003;
+  pfor_in_order(n, [&](int i, const Wait& wait) {
+    wait(i - 1);
+    wait(i == 0 ? -1 : i / 2);
+    const double t0 = omp_get_wtime();
+    while (omp_get_wtime() - t0 < (i % 7) * 1e-7) {}
+    v[i] += i == 0 ? 1 : (v[i - 1] + v[i / 2]) % 1000003;
+  });
+  CHECK(v == want);
+  pfor_in_order(0, [&](int, const Wait&) { v[0] = 0; });
+  CHECK(v == want);
+}
+
+TEST(tasks_of_pfor_in_order_run_at_the_same_time) {
+  const int before = omp_get_max_threads();
+  omp_set_num_threads(2);
+  Meeting m;
+  pfor_in_order(2, [&](int, const Wait&) { m.wait(); });
+  omp_set_num_threads(before);
+}
+
+// The tasks that wait for task 1 end, the later ones do not start.
+TEST(pfor_in_order_stops_after_an_exception) {
+  std::vector<int> n(1000, 0);
+  CHECK_THROWS(pfor_in_order(1000, [&](int i, const Wait& wait) {
+    if (i == 1) throw std::range_error("task");
+    if (i > 1) wait(1);
+    n[i]++;
+  }), std::range_error);
+  CHECK(std::count(n.begin(), n.end(), 0) == 999);
 }
 
 TEST(statements_of_pdo) {

@@ -112,14 +112,14 @@ if(PEAKH2_BENCH)
   ph2_bench_test(ph2_replay.tree "\"P\":2,\"t\":1,\"t_build\":[0-9.]*[1-9][0-9]*,.*\"speedup_build\":1[.]00"
     $<TARGET_FILE:ph2_replay> n 2000 eta 0.01 pmax 2 entry 1e-15 alpha 0 beta 0)
   # The pairs P x t, first the least P t.  1 s for each entry and free messages: the speedups of build and solve are
-  # those of the work, equal on each machine (3.95, 2.64); LU: 3.0.
+  # those of the work, equal on each machine (3.95, 2.68); LU: 3.0.
   set(speedups "\"speedup_build\":3[.]9[0-9],\"speedup_factor\":[23][.][0-9]+,\"speedup_solve\":2[.]6")
   ph2_bench_test(ph2_replay.pairs
     "\"P\":1,\"t\":1,.*\"P\":1,\"t\":2,.*\"P\":2,\"t\":1,.*\"P\":2,\"t\":2,.*${speedups}"
     $<TARGET_FILE:ph2_replay> n 2000 k 5 nleaf 50 pmax 2 threads 2 entry 1 alpha 0 beta 0)
-  # 1 s for each message and each entry: with 4 processes the messages need 428 s in the LU, 205 s in the solve.
+  # 1 s for each message and each entry: with 4 processes the messages need 428 s in the LU, 195 s in the solve.
   ph2_bench_test(ph2_replay.machine
-    "\"P\":4,\"t\":1,\"t_build\":${large}[.][0-9]+,\"t_factor\":42[89][.][0-9]+,\"t_solve\":205[.]"
+    "\"P\":4,\"t\":1,\"t_build\":${large}[.][0-9]+,\"t_factor\":42[89][.][0-9]+,\"t_solve\":195[.]"
     $<TARGET_FILE:ph2_replay> n 2000 k 5 nleaf 50 pmax 4 entry 1 alpha 1)
   ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9],.*\"condition\":1[.][0-9]e[+]00"
                  $<TARGET_FILE:ph2_run> n 600 dense 1)

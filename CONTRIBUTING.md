@@ -11,10 +11,10 @@ Ask the owner first for a change of the mathematics, a default, the elimination 
 | item | rule | node |
 |---|---|---|
 | blocks | each block has 1 owner and 1 writer | `par.owner`, `par.writer` |
-| bits | equal bits for any process count P and thread count t: sums in ascending node order, no reduction of rounded sums across processes, no order that depends on P or t. Exception: the values of `sampled_residual` and `condition_estimate` | `par.bits` |
+| bits | equal bits for any process count P and thread count t: sums in ascending node order (solve: by colour, then by node), no reduction of rounded sums across processes, no order that depends on P or t. Exception: the values of `sampled_residual` and `condition_estimate` | `par.bits` |
 | order | the elimination order (level, colour, node) is global and fixed | `rss.order` |
 | messages | blocks travel through `Exchange` or `share_*`; both sides of an exchange add the same items. In a colour round only Grams, records and panels travel, never a product G H; between levels and to the root: skeleton blocks | `par.wires` |
-| threads | `pfor` over tasks; a large box runs as tiles whose sizes do not depend on t; BLAS has 1 thread; no lock over an inner `pfor`; MPI calls from the main thread only | `dense.tiles`, `dense.blas_threads` |
+| threads | `pfor` over tasks; short tasks that wait for others: `pfor_in_order`; a large box runs as tiles whose sizes do not depend on t; BLAS has 1 thread; no lock over an inner `pfor`; MPI calls from the main thread only | `dense.tiles`, `dense.blas_threads` |
 | errors | input checks run in `together` (exception on all). Code that reads entries or sends blocks runs in `guarded` (a fault on 1 process ends the MPI job); there, throw `CollectiveError` only if all processes throw it | `par.errors` |
 | entries | `build_h2` sets D from the near field; ID, couplings, near blocks and LU see D A D only: read entries through `Context::entries` | `h2.equilibrate` |
 | thresholds | an absolute threshold is relative to `h2.scale`; the size `\|lambda\|` selects eigenvectors of a Gram | `h2.scale` |

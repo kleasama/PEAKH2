@@ -7,6 +7,7 @@
 #include "h2.hpp"
 #include "pivot.hpp"
 #include "root.hpp"
+#include "threads.hpp"
 
 namespace ph2 {
 
@@ -31,19 +32,29 @@ Factors factorise(Context& c, H2& h);
 
 class Rss {
  public:
-  Rss(Context& c, H2& h) : c_(c), f_(factorise(c, h)) {}
+  Rss(Context& c, H2& h);
   // Local rows (Context::local_range) of the right-hand sides in, of the solution out.
   void solve(Mat& b) const;
   const Factors& factors() const { return f_; }
 
  private:
-  // Segments of a vector, 1 for each box, at home.  x: active part, y: redundant part.
-  void forward(std::vector<Mat>& x, std::vector<Mat>& y) const;
-  void solve_root(std::vector<Mat>& x, int cols) const;
-  void backward(std::vector<Mat>& x, std::vector<Mat>& y) const;
+  struct Sweep;
+  // A step of box p in a sweep.  q = p: its unknowns; else the product of G(p, q) or H(p, q) with the vector of q.
+  struct Step {
+    int q, colour;     // position of the colour of q in the sweep; -1: its vector is known from the parent level
+    const Mat* block;  // null if another process has it
+  };
+  void sweep(Sweep& w) const;
+  void sweep_level(Sweep& w, const Factors::Level& lv) const;
+  void advance(Sweep& w, int p, int colour, const Wait& wait) const;
+  void solve_box(Sweep& w, int p) const;
+  void send_products(Sweep& w, const Factors::Level& lv, int colour) const;
+  void solve_root(Sweep& w) const;
 
   Context& c_;
   const Factors f_;
+  std::vector<int> colour_;                              // [box]
+  std::array<std::vector<std::vector<Step>>, 2> steps_;  // [forward, backward][box], at home: in ascending colour
 };
 
 }  // namespace ph2

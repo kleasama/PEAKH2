@@ -1236,11 +1236,10 @@ In the LU the near blocks shrink from $n_X\times n_Y$ to $k_X\times k_Y$ while t
 \code{h2_apply} computes $b=A_{\mathcal H^2}x$ from \eqref{eq:h2} (\code{Solver::apply}). $x_X$, $b_X$: rows of box $X$; $\hat x_X=V_X^{*}x_X$; $\hat b_X$: the coordinates in the basis $U_X$.
 \begin{enumerate}\setlength{\itemsep}{0pt}
 \item \code{up_sweep}, $\ell=L,\dots,\ell_\text{top}$: $\hat x_X=V_X^{*}x_X$ on a leaf, $\hat x_X=F_{X_1}^{*}\hat x_{X_1}+F_{X_2}^{*}\hat x_{X_2}$ on a parent.
-\item \code{far_products}: $\hat b_X=\sum_{Y\in\Far(X)}C_{XY}\hat x_Y$.
-\item \code{down_sweep}, $\ell=\ell_\text{top},\dots,L$: add $E_{X_a}\hat b_X$ to $\hat b_{X_a}$; on a leaf $b_X=U_X\hat b_X$.
+\item \code{down_sweep}, $\ell=\ell_\text{top},\dots,L$: $\hat b_X=\sum_{Y\in\Far(X)}C_{XY}\hat x_Y$ $+$ part of the parent; $E_{X_a}\hat b_X$ is the part of the child $X_a$; on a leaf $b_X=U_X\hat b_X$.
 \item \code{add_near}: add $\sum_{Y\in\Near(X)}A_{XY}x_Y$ to $b_X$ on each leaf.
 \end{enumerate}
-The owner of a block computes its product. The home of the row box adds the products in ascending column order. The segments $\hat x_Y$, $x_Y$ go to the owners in a single exchange after step 1.
+The owner of a block computes its product. The home of the row box adds the products in ascending column order. The segments $\hat x_Y$, $x_Y$ go to the owners in a single exchange after step 1, the products for other processes to the home in a second one before step 2. Each level is 1 loop with a task for each box.
 
 %======================================================================================
 \chapter{RS-S LU}
@@ -1613,7 +1612,8 @@ z_B=b_R-H_{BS}x_S-\sum_{Y\in\Near(B)\setminus\{B\}}H_{BY}x_Y,\qquad x_B=\hat V_B
 \EndFor
 \end{algorithmic}
 \end{algorithm}
-Each stored factor entry is used once: 8 flops for each entry and right-hand side. Products and sums are \code{pfor} loops; a single task adds all products of a target.
+Each stored factor entry is used once: 8 flops for each entry and right-hand side.
+The order of the products and the tasks: Section~\ref{sec:solvetasks}.
 
 \paragraph{Read the factors.}
 \code{s.rss().factors()} gives the factors of $A_D$ on this process, in tree order (Table~\ref{tab:data}).
@@ -1841,7 +1841,7 @@ scale $s$, sizes $k_X$ & reduction with the maximum: exact\\
 root assembly & 1 contribution for each entry\\
 root LU & the calls are fixed by the tile width; swaps and updates of a tile use the tile only\\
 solve, forward & by \eqref{eq:disjoint} a segment gets at most 1 product for each colour\\
-solve, backward & $\home(B)$ subtracts $H_{BY}x_Y$ in ascending $Y$\\
+solve, backward & $\home(B)$ subtracts $H_{BY}x_Y$ in the order of the colours of $Y$, equal on all processes\\
 root vector & sum of 1 value and zeros: exact (only the sign of a zero can change)\\
 tiles in a box & the rule \eqref{eq:tiles} contains only the sizes of the matrices\\
 memory alignment & all matrices start at 64-byte addresses\\
@@ -1887,11 +1887,14 @@ An exchange has few open messages: at most 240 sends and receives of 1 process f
 
 \section{Threads}
 \label{sec:threads}
-The threads of a process share the block operations of a step. All parallel loops use 3 functions of \code{threads.hpp}:
+The threads of a process share the block operations of a step. All parallel work uses 4 functions of \code{threads.hpp}:
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \code{pfor(n, f)}: OpenMP loop over the tasks \code{f(0)} to \code{f(n-1)}, dynamic schedule, chunk 1. A task is 1 block operation. It writes only its own output.
 \item \code{pfor_each(v, f)}: the same with a task for each element of a vector. \code{pdo}: a few different statements, in parallel if a condition holds.
+\item \code{pfor_in_order(n, f)}, for tasks of microseconds: they start in ascending order, and \code{wait(j)} in task $i>j$ returns after the end of task $j$ (Section~\ref{sec:solvetasks}). Task $j$ has a thread already, so there is no deadlock. A thread that waits polls about 0.1\,ms, then it offers its core to other programs.
 \end{itemize}
+% MEASURE: 16 tasks of 0.1 us in a pfor, 4 threads, machine of tab:scaling (no program of the repository)
+A \code{pfor} costs 3\,\textmu s for 4 threads, but 55\,\textmu s with \code{OMP_WAIT_POLICY=passive}, because the threads sleep between 2 loops. A product of a panel and a vector needs less than 1\,\textmu s. So a sweep with a loop for each colour (hundreds of loops) is slower with threads than without.
 Rules:
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \code{pfor} inside \code{pfor}: the inner tasks go to the threads that have no work (Section~\ref{sec:boxthreads}).
@@ -1900,6 +1903,21 @@ Rules:
 \item No loop changes a map of blocks. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid. Tasks share only the atomic counters of bytes and the memory of touching pairs, which has 1 lock for each of its 1024 maps (Algorithm~\ref{alg:nearpairs}).
 \item The first exception of a loop is thrown again after the loop on the thread that started the loop.
 \end{itemize}
+
+\section{Tasks of the solve}
+\label{sec:solvetasks}
+\code{Rss::steps_} has the steps of each box $B$ in an order that is equal for each $P$ and $t$. $y_B=T^\rr_Bb_B$ is the redundant part, $x_B$ the solution.
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Forward \eqref{eq:forward}: subtract $G_{BY}y_Y$ from $b_B$ for the neighbours $Y$ with a colour before that of $B$; then $y_B$ and $b_S$; then subtract $G_{BY}y_Y$ from $b_S$ for the later colours.
+\item Backward \eqref{eq:backward-sweep}: subtract $H_{BY}x_Y$ from $y_B$, first for the neighbours with a colour before that of $B$ ($x_Y$: the skeleton part, known from the parent level), then for the later colours, the last one first; then $H_{BS}x_S$; then $x_B$.
+\end{itemize}
+\code{Rss::advance} does the next steps of $B$. It reads the vectors of the neighbours and writes those of $B$. Forward it reads $b_S$ of the children of $B$, backward it writes their $x_S$. So no vector has 2 writers.
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item $P=1$: \code{pfor_in_order} with 1 task for each box up to $y_B$ or $x_B$, and forward a second one for the other products. A task waits for each vector that it reads, not for a complete colour. So several threads work on boxes that depend on each other: thread 2 subtracts most products of the next box while thread 1 completes a box.
+\item $P>1$: the processes meet after each colour (\code{Rss::sweep_level}). \code{Rss::send_products} sends each vector of the colour 1 time to the owners of its blocks, and the products to the home of their box. Then each box subtracts its products of this colour, because the other processes wait for them.
+\end{itemize}
+% MEASURE: mem::peak in Solver::solve above mem::current before it, ellipsoid, k 5, eps 1e-4, P x t = 1x1, 2x2, 4x1 (no program of the repository)
+Memory of a solve: about 3.3 times that of the rows of $b$ on the process ($N=8\,000$, 64 right-hand sides, $P=1$, 2, 4). The vectors of the boxes of the process stay to the end, received ones only for their colour.
 
 \section{Threads in a box}
 \label{sec:boxthreads}
@@ -1999,14 +2017,14 @@ data & size & bytes\\
 $D$ & $N$ reals & $8N$\\
 half functions & $2N$ integers & $8N$\\
 mesh & vertices, triangles & $16N$\\
-boxes, $n_\text{leaf}=64$ & $0.0625N\times548$, \eqref{eq:leaves} & $34N$\\
+boxes, $n_\text{leaf}=64$ & $0.0625N\times568$, \eqref{eq:leaves} & $36N$\\
 \midrule
 during the constructor only & points; in \code{build_tree} also points with DoF numbers & $24N+32N$\\
 during the ID only & coordinates in tree order, spread points and gaps \eqref{eq:spread} & $24N+39N$\\
 \bottomrule
 \end{tabular}
 \end{table}
-A box has 548 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 240 of headers and sizes in \code{H2}, \code{Elimination} and \code{Factors}. The sum without the last 2 rows is
+A box has 568 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 260 of headers and sizes in \code{H2}, \code{Factors} and \code{Rss}. The sum without the last 2 rows is
 \begin{equation}
 \mathcal M_\text{rep}\approx70\,N\ \text{bytes for each process}.
 \label{eq:replicated}
@@ -2054,7 +2072,7 @@ Task $j$ has the time $T_j$. Its chain $S_j\le T_j$ is the longest sequence of i
 \max\Big(\max_jS_j,\ \frac1t\sum_jT_j+\frac12\Big(1-\frac1t\Big)\max_jS_j\Big).
 \label{eq:wave}
 \end{equation}
-Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$, a fit to measured chains ($N=64\,000$, $\kappa=44$) with both bases in parallel. Other tasks: $S_j=T_j$. The model does not contain the memory bandwidth, network load and noise of the system, or the latency of the large blocks (Section~\ref{sec:exchange}). Its values are no measurement.
+Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$, a fit to measured chains ($N=64\,000$, $\kappa=44$) with both bases in parallel. Other tasks: $S_j=T_j$. In the solve the threads of the model wait at the end of each colour; those of the solver do not if $P=1$ (Section~\ref{sec:solvetasks}). The model does not contain the memory bandwidth, network load and noise of the system, or the latency of the large blocks (Section~\ref{sec:exchange}). Its values are no measurement.
 
 \paragraph{Check of the model.}
 % MEASURE: ph2_replay n 32000 k 10 pmax 8 and ph2_run with P = 2 to 8 (keys MB_msg_*, msgs_*); case rwg n 5 k 3; k 1 with P 2
@@ -2099,6 +2117,8 @@ name & size & owner & lifetime\\
 \code{Level::h} & $H_{BY}$: $r_B\times n'_Y$ & $\own(B,Y)$ & LU to end\\
 \code{RootLu::a_} & tile $n_0\times w$ & tile $\bmod P$ & LU to end\\
 \code{RootLu::piv_} & $n_0$ integers & all & LU to end\\
+\code{Rss::colour_} & $2^{L+1}$ integers & all & LU to end\\
+\code{Rss::steps_} & $2\,|\Near(B)|$ steps of 16 bytes & $\home(B)$ & LU to end\\
 received blocks & Table~\ref{tab:messages} & receiver & 1 step\\
 right-hand side & local rows $\times$ $n_\text{rhs}$ & $\home$ of leaf & solve\\
 root vector & $n_0\times n_\text{rhs}$ & all & solve\\
@@ -2149,7 +2169,7 @@ file (\code{src/}) & content & chapter\\
 \endhead
 \bottomrule
 \endfoot
-\code{threads} & \code{pfor}, \code{pfor_each} (1 task for each element), \code{pdo}, number of BLAS threads & \ref{ch:parallel}\\
+\code{threads} & \code{pfor}, \code{pfor_each} (1 task for each element), \code{pdo}, \code{pfor_in_order}, number of BLAS threads & \ref{ch:parallel}\\
 \code{dense} & \code{Mat}, packed Hermitian form, BLAS and LAPACK calls & \ref{ch:data}, \ref{ch:notes}\\
 \code{tree} & tree, lists, colours & \ref{ch:tree}\\
 \code{sample} & far-field samples and test columns of the ID & \ref{ch:h2}\\
@@ -2371,7 +2391,7 @@ The integer types limit the size of a problem and of a message.
 \toprule
 suite & checks\\
 \midrule
-\code{test_dense} & ID error \eqref{eq:id-error}, complement, LU, tiles \eqref{eq:tiles}, loops\\
+\code{test_dense} & ID error \eqref{eq:id-error}, complement, LU, tiles \eqref{eq:tiles}, loops, order and errors of tasks that wait for others\\
 \code{test_tree} & sizes \eqref{eq:sizes}, split \eqref{eq:gap}, cover, colours \eqref{eq:disjoint}, spread points \eqref{eq:spread}, samples, test columns, also of all fields of a vector kernel\\
 \code{test_comm} & owner map \eqref{eq:own}, keys, exchange, also with 2 lists that differ\\
 \code{test_kernel} & \eqref{eq:second} against finite differences and potentials of a sphere; meshes\\
@@ -2382,7 +2402,7 @@ suite & checks\\
 \code{test_root} & root LU against LAPACK; singular matrix\\
 \code{test_solver} & error against dense LU; equal bits for each $P$ and $t$; residual; condition estimate; wrong input; process memory after the LU at most 1.07 times ($P>1$: 1.3 times) the factors $+$ 4\,MB\\
 \code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process; in the constructor: an exception on all\\
-\code{test_loops} & each parallel loop of \code{src/} gives several tasks\\
+\code{test_loops} & each parallel loop of \code{src/} gives several tasks; each task waits for its input: equal bits if the last task starts first; a task of the solve does not wait for all others\\
 \code{test_clock} & clocks of the replay model against times by hand\\
 \bottomrule
 \end{tabular}
@@ -2705,9 +2725,9 @@ $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \midrule
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n $P build/release/ph2_run n 4000 k 5   (P = 1, 2, 3, 4; keys MB_msg_*, msgs_factor, MB_factor, MB_peak_max)
 1 & 0 & 0 & 0 & 0 & 65.6 & 84.3\\
-2 & 6.1 & 21.4 & 0.13 & 205 & 65.6 & 43.8\\
-3 & 12.8 & 54.1 & 0.40 & 511 & 65.6 & 33.1\\
-4 & 14.0 & 59.3 & 0.37 & 756 & 65.6 & 22.4\\
+2 & 6.1 & 21.4 & 0.07 & 205 & 65.6 & 43.8\\
+3 & 12.8 & 54.1 & 0.20 & 511 & 65.6 & 33.1\\
+4 & 14.0 & 59.3 & 0.21 & 756 & 65.6 & 22.4\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2718,7 +2738,7 @@ $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 Both work: on 4 cores build + LU are 2.8 to 3.9 times faster than on 1 core (Table~\ref{tab:scaling}). Which pair is the fastest depends on the problem: $1\times4$ needs up to 40\,\% more time than $4\times1$ for the point kernel, but 7\,\% less for the RWG sphere. So try the pairs with \code{make bench}. On many cores use 1 process for each socket and threads on its cores: the largest process has about $1/P$ of the factors, but each process repeats $70N$ bytes \eqref{eq:replicated} and the serial work on the tree, and in the model the LU is up to 2.2 times faster with threads (Table~\ref{tab:replaypairs}).
 \begin{table}[htbp]
 \centering
-\caption{\textbf{Measured} runs on 4 cores, $\varepsilon=10^{-4}$. Time (s): the run with the least build + LU of 3 to 6; solve: the least. RSS: memory of the largest process as the system reports it. Res.: residual$/\varepsilon$ on 200 rows. Factors, residual and all bits of the solution are equal for all pairs. Point kernel: \eqref{eq:second} on the ellipsoid. RWG: CFIE on the sphere, $\alpha=0.5$. Machine: virtual Xeon, 2.1\,GHz. Program: commit 7cc4bd4, $n_\text{leaf}=50$, $\varepsilon_\text{LU}=\varepsilon$; with \eqref{eq:lutol} the first 2 rows have 402\,MB of factors (19\,\% more), and their LU needs 30 to 35\,\% more time.}\label{tab:scaling}
+\caption{\textbf{Measured} runs on 4 cores, $\varepsilon=10^{-4}$. Time (s): the run with the least build + LU of 3 to 6; solve: the least of 3 to 12 separate runs. RSS: memory of the largest process as the system reports it. Res.: residual$/\varepsilon$ on 200 rows. Factors, residual and all bits of the solution are equal for all pairs. Point kernel: \eqref{eq:second} on the ellipsoid. RWG: CFIE on the sphere, $\alpha=0.5$. Machine: virtual Xeon, 2.1\,GHz. Program: commit 7cc4bd4, but the solve of Section~\ref{sec:solvetasks}; $n_\text{leaf}=50$, $\varepsilon_\text{LU}=\varepsilon$; with \eqref{eq:lutol} the first 2 rows have 402\,MB of factors (19\,\% more), and their LU needs 30 to 35\,\% more time.}\label{tab:scaling}
 \begin{tabular}{@{}lrrcrrrrrrr@{}}
 \toprule
  & & & & \multicolumn{4}{c}{time (s)} & \multicolumn{2}{c}{memory (MB)} & \\
@@ -2726,39 +2746,39 @@ Both work: on 4 cores build + LU are 2.8 to 3.9 times faster than on 1 core (Tab
 entries & $N$ & $\kappa$ & $P\times t$ & build & LU & both & solve & factors & RSS & res.\\
 \midrule
 % MEASURE: make bench N=32000 K=10 RUNS="1x1 1x4 2x2 4x1" EPS="1e-4 nleaf 50"
-point & 32\,000 & 10 & $1\times1$ & 6.53 & 2.73 & 9.26 & 0.092 & 339 & 509 & 0.9\\
- & & & $1\times4$ & 2.12 & 1.18 & 3.30 & 0.048 & & 512 & \\
- & & & $2\times2$ & 1.81 & 1.03 & 2.83 & 0.041 & & 271 & \\
- & & & $4\times1$ & 1.76 & 0.844 & 2.60 & 0.029 & & 151 & \\
+point & 32\,000 & 10 & $1\times1$ & 6.53 & 2.73 & 9.26 & 0.073 & 339 & 509 & 0.9\\
+ & & & $1\times4$ & 2.12 & 1.18 & 3.30 & 0.022 & & 512 & \\
+ & & & $2\times2$ & 1.81 & 1.03 & 2.83 & 0.031 & & 271 & \\
+ & & & $4\times1$ & 1.76 & 0.844 & 2.60 & 0.024 & & 151 & \\
 \addlinespace
 % MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 2x2 4x1" EPS="1e-4 nleaf 50"
- & 128\,000 & 10 & $1\times1$ & 25.6 & 10.2 & 35.8 & 0.44 & 1\,236 & 1\,710 & 0.8\\
- & & & $1\times4$ & 7.88 & 4.51 & 12.4 & 0.20 & & 1\,719 & \\
- & & & $2\times2$ & 7.30 & 3.75 & 11.0 & 0.16 & & 882 & \\
- & & & $4\times1$ & 6.50 & 2.72 & 9.22 & 0.13 & & 461 & \\
+ & 128\,000 & 10 & $1\times1$ & 25.6 & 10.2 & 35.8 & 0.30 & 1\,236 & 1\,710 & 0.8\\
+ & & & $1\times4$ & 7.88 & 4.51 & 12.4 & 0.087 & & 1\,719 & \\
+ & & & $2\times2$ & 7.30 & 3.75 & 11.0 & 0.13 & & 882 & \\
+ & & & $4\times1$ & 6.50 & 2.72 & 9.22 & 0.099 & & 461 & \\
 \addlinespace
 % MEASURE: make bench N=512000 K=10 RUNS="1x4 4x1" EPS="1e-4 nleaf 50"
- & 512\,000 & 10 & $1\times4$ & 33.8 & 17.7 & 51.4 & 0.81 & 4\,597 & 6\,162 & 0.6\\
- & & & $4\times1$ & 26.8 & 9.92 & 36.7 & 0.54 & & 1\,601 & \\
+ & 512\,000 & 10 & $1\times4$ & 33.8 & 17.7 & 51.4 & 0.39 & 4\,597 & 6\,162 & 0.6\\
+ & & & $4\times1$ & 26.8 & 9.92 & 36.7 & 0.44 & & 1\,601 & \\
 \addlinespace
 % MEASURE: make bench N=32000 K=22 RUNS="1x4 4x1" EPS="1e-4 nleaf 50"
- & 32\,000 & 22 & $1\times4$ & 2.37 & 1.60 & 3.97 & 0.053 & 434 & 642 & 0.8\\
- & & & $4\times1$ & 2.09 & 1.34 & 3.44 & 0.034 & & 184 & \\
+ & 32\,000 & 22 & $1\times4$ & 2.37 & 1.60 & 3.97 & 0.027 & 434 & 642 & 0.8\\
+ & & & $4\times1$ & 2.09 & 1.34 & 3.44 & 0.030 & & 184 & \\
 \addlinespace
 % MEASURE: make bench N=128000 K=44 RUNS="1x4 4x1" EPS="1e-4 nleaf 50"
- & 128\,000 & 44 & $1\times4$ & 10.9 & 8.55 & 19.5 & 0.23 & 1\,950 & 2\,714 & 0.9\\
- & & & $4\times1$ & 9.75 & 7.83 & 17.6 & 0.16 & & 721 & \\
+ & 128\,000 & 44 & $1\times4$ & 10.9 & 8.55 & 19.5 & 0.13 & 1\,950 & 2\,714 & 0.9\\
+ & & & $4\times1$ & 9.75 & 7.83 & 17.6 & 0.14 & & 721 & \\
 \midrule
 % MEASURE: make bench CASE=rwg N=14 K=6 RUNS="1x1 1x4 2x2 4x1" EPS="1e-4 nleaf 50"
-RWG & 5\,880 & 6 & $1\times1$ & 14.5 & 2.07 & 16.5 & 0.026 & 177 & 308 & 0.6\\
- & & & $1\times4$ & 3.76 & 0.639 & 4.40 & 0.014 & & 315 & \\
- & & & $2\times2$ & 3.89 & 0.829 & 4.72 & 0.017 & & 170 & \\
- & & & $4\times1$ & 3.85 & 0.863 & 4.71 & 0.016 & & 97 & \\
+RWG & 5\,880 & 6 & $1\times1$ & 14.5 & 2.07 & 16.5 & 0.025 & 177 & 308 & 0.6\\
+ & & & $1\times4$ & 3.76 & 0.639 & 4.40 & 0.009 & & 315 & \\
+ & & & $2\times2$ & 3.89 & 0.829 & 4.72 & 0.013 & & 170 & \\
+ & & & $4\times1$ & 3.85 & 0.863 & 4.71 & 0.017 & & 97 & \\
 \addlinespace
 % MEASURE: make bench CASE=rwg N=20 K=10 RUNS="1x4" EPS="1e-4 nleaf 50"
- & 12\,000 & 10 & $1\times4$ & 9.12 & 2.04 & 11.2 & 0.036 & 451 & 757 & 0.6\\
+ & 12\,000 & 10 & $1\times4$ & 9.12 & 2.04 & 11.2 & 0.024 & 451 & 757 & 0.6\\
 % MEASURE: make bench CASE=rwg N=40 K=10 RUNS="1x4" EPS="1e-4 nleaf 50"
- & 48\,000 & 10 & $1\times4$ & 36.6 & 8.75 & 45.3 & 0.11 & 1\,695 & 2\,429 & 1.1\\
+ & 48\,000 & 10 & $1\times4$ & 36.6 & 8.75 & 45.3 & 0.093 & 1\,695 & 2\,429 & 1.1\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2767,7 +2787,7 @@ RWG & 5\,880 & 6 & $1\times1$ & 14.5 & 2.07 & 16.5 & 0.026 & 177 & 308 & 0.6\\
 \item 4 independent copies of a run at the same time need 1.03 times the build time of a single copy: in this case the memory bandwidth of the node does not limit 4 processes.
 % MEASURE: make bench N=32000 K=44 RUNS="1x1 1x2 1x4" EPS="1e-4 nleaf 50"
 \item Large boxes keep the threads busy through the split of Section~\ref{sec:boxthreads}: for $N=32\,000$, $\kappa=44$ the LU needs 11.1, 5.9, 3.2\,s with 1, 2, 4 threads.
-\item The machine is virtual: times of equal runs differ by up to 36\,\%, those of the solve by up to 71\,\% (in 1 case by a factor of 4).
+\item The machine is virtual: times of equal runs differ by up to 36\,\%, those of the solve by up to a factor of 4.
 \end{itemize}
 
 \paragraph{Growth with $N$.}
@@ -2777,11 +2797,11 @@ Time and memory grow like $N$ for a fixed $\kappa$ (Figure~\ref{fig:cost}). From
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
-\begin{loglogaxis}[name=a,width=82mm,height=62mm,xlabel={$N$},title={time (s), $1\times4$},grid=major,grid style={gray!25},ymin=0.004,ymax=100,
+\begin{loglogaxis}[name=a,width=82mm,height=62mm,xlabel={$N$},title={time (s), $1\times4$},grid=major,grid style={gray!25},ymin=0.002,ymax=100,
  legend style={at={(0.5,-0.24)},anchor=north,legend columns=3,font=\scriptsize,draw=none,/tikz/every even column/.append style={column sep=6pt}},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
 \addplot[blue!70!black,mark=*,thick] coordinates {(4000,0.262)(8000,0.507)(16000,1.04)(32000,2.12)(64000,3.99)(128000,7.88)(256000,16.0)(512000,33.8)};
 \addplot[orange!90!black,mark=square*,thick] coordinates {(4000,0.187)(8000,0.339)(16000,0.638)(32000,1.18)(64000,2.35)(128000,4.51)(256000,8.84)(512000,17.7)};
-\addplot[green!50!black,mark=triangle*,thick] coordinates {(4000,0.00710)(8000,0.0134)(16000,0.0244)(32000,0.0479)(64000,0.100)(128000,0.198)(256000,0.395)(512000,0.813)};
+\addplot[green!50!black,mark=triangle*,thick] coordinates {(4000,0.0031)(8000,0.0059)(16000,0.0115)(32000,0.022)(64000,0.048)(128000,0.087)(256000,0.187)(512000,0.389)};
 \addplot[black,mark=diamond*,thick] coordinates {(4000,1.29)(8000,11.1)(12000,42.4)};
 \addplot[black,dashed,domain=4000:512000] {1e-4*x};
 \legend{build,LU,solve,dense LU,slope 1}
@@ -2820,10 +2840,10 @@ The values for more than 4 cores are \textbf{model values} (Section~\ref{sec:rep
 \cmidrule(lr){2-6}\cmidrule(lr){7-11}\cmidrule(l){12-16}
 $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024\\
 \midrule
-1 & 3.9 & 14.5 & 45.9 & 113 & 203 & 3.5 & 9.0 & 17.8 & 29.6 & 37.4 & 3.5 & 9.3 & 19.6 & 27.6 & 33.0\\
-4 & 4.0 & 15.3 & 52.1 & 135 & 239 & 3.9 & 12.6 & 27.9 & 42.8 & 53.1 & 3.8 & 11.8 & 23.6 & 34.6 & 35.0\\
-16 & & 15.4 & 54.5 & 147 & 258 & & 14.2 & 35.5 & 53.4 & 59.2 & & 12.9 & 27.6 & 36.5 & 41.2\\
-64 & & & 55.5 & 151 & 266 & & & 39.8 & 61.8 & 65.7 & & & 29.9 & 39.1 & 40.3\\
+1 & 3.9 & 14.5 & 45.8 & 113 & 202 & 3.5 & 9.0 & 17.8 & 29.6 & 37.4 & 3.6 & 9.8 & 19.9 & 24.1 & 25.1\\
+4 & 4.0 & 15.3 & 52.0 & 134 & 237 & 3.9 & 12.6 & 27.9 & 42.8 & 53.1 & 3.8 & 11.9 & 22.5 & 29.3 & 26.4\\
+16 & & 15.4 & 54.5 & 147 & 256 & & 14.2 & 35.5 & 53.4 & 59.2 & & 12.9 & 26.6 & 31.8 & 32.4\\
+64 & & & 55.5 & 151 & 265 & & & 39.8 & 61.8 & 65.7 & & & 29.5 & 36.8 & 34.5\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2832,8 +2852,8 @@ $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 
 \centering
 \begin{tikzpicture}
 \begin{axis}[name=a,title={build},width=80mm,height=60mm,xlabel={$P$},xmode=log,ymode=log,log basis x=4,xtick={4,16,64,256,1024},xticklabels={4,16,64,256,1024},xmin=3.4,xmax=1200,ymin=0.008,ymax=1.3,ytick={0.01,0.1,0.5,1},yticklabels={0.01,0.1,0.5,1},grid=major,grid style={gray!25},tick label style={font=\footnotesize},title style={font=\small},legend pos=south west,legend style={font=\footnotesize,draw=none,fill=none},legend cell align=left]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.973)(16,0.867)(64,0.667)(256,0.36)(1024,0.151)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.985)(16,0.907)(64,0.717)(256,0.44)(1024,0.198)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.973)(16,0.869)(64,0.673)(256,0.367)(1024,0.156)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.985)(16,0.906)(64,0.715)(256,0.439)(1024,0.197)};
 \addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.988)(16,0.909)(64,0.729)(256,0.445)(1024,0.219)};
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$}
 \end{axis}
@@ -2849,13 +2869,13 @@ $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 
 \label{fig:replay}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
-% MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 4x1" EPS="1e-4 nleaf 50"   (build and LU 6 runs, solve 3 runs; model time / least measured time)
-\item Model against measurement, $N=128\,000$, model time divided by the least measured time: 1.08 (build), 1.08 (LU), 0.99 (solve) for $4\times1$, but 0.88, 0.57, 0.58 for $1\times4$. So the model is too good for threads; it does not contain the memory bandwidth. A run on a large node must confirm the rows with $t>1$.
+% MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 4x1" EPS="1e-4 nleaf 50"   (4x1: 9 runs, 1x4: 12 runs; model time / least measured time)
+\item Model against measurement, $N=128\,000$, model time divided by the least measured time: 1.08 (build), 1.08 (LU), 0.84 (solve) for $4\times1$, but 0.88, 0.57, 0.89 for $1\times4$. So the model is too good for threads; it does not contain the memory bandwidth. A run on a large node must confirm the rows with $t>1$.
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 128000 k 10 nleaf 50; the same with OMP_NUM_THREADS=4   (key symbolic / N)
 % MEASURE (last sentence): ph2_replay n 32000 k 10 nleaf 50 pmax 256 entry 1e-6   (speedup_build / P)
 \item \emph{Build.} Tree, lists and owner map are the same work on each process: for $N=128\,000$ about $0.44\,\mu$s$\,\times N$ with 1 thread, $0.21\,\mu$s$\,\times N$ with 4. For $P=256$ this is 23\,\% of the build time of the point kernel. RWG entries cost more: with 1.0\,$\mu$s for each entry the efficiency for $N=32\,000$ is 0.91, 0.78, 0.60 for $P=16$, 64, 256.
 \item \emph{LU.} A coarse level has fewer boxes than $P\,n_\text{col}$, so the speedup for $N=128\,000$ stays below 66. Threads help because they share the work in a box; the QR and the eigenvalue solver of K1 stay serial.
-\item \emph{Solve.} It runs the same rounds as the LU in both sweeps, so its speedup stops at about 40. Give many right-hand sides in 1 call: the number of messages does not change.
+\item \emph{Solve.} It runs the same rounds as the LU in both sweeps, so its speedup stops at about 37. Give many right-hand sides in 1 call: the number of messages does not change.
 \item \emph{Weak scaling of the LU}, 32\,000 unknowns for each process: $P\,T_1(32\,000)/T_1(32\,000\,P)\cdot E_P=0.93$ and 0.71 for $P=4$, 16, with the efficiency $E_P$ of Figure~\ref{fig:replay} and $T_1=2.7$, 10.1, 42.7\,s for $N=32\,000$, $128\,000$, $512\,000$ on the same machine.
 \end{itemize}
 

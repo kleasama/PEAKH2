@@ -132,32 +132,16 @@ std::array<Mat, 2> Context::raw_entries(const Where& there, const Where& back) c
   return z;
 }
 
-void stack_children(Context& c, int level, std::vector<Mat>& x) {
+void send_children(Context& c, int level, bool up, std::vector<Mat>& s) {
   Exchange ex(c.comm);
-  BlockMap got;
   for (int p : c.groups(level))
-    for (int ch : {2 * p, 2 * p + 1}) ex.add(key(Kind::Vec, ch), c.owner.home(ch), c.owner.home(p));
-  ex.run([&](std::uint64_t k) -> const Mat& { return x[x_of(k)]; }, got, c.st.c_solve);
-  const auto child = [&](int ch) -> const Mat& { return c.mine(ch) ? x[ch] : at(got, key(Kind::Vec, ch)); };
-  pfor_each(c.homes(level), [&](int p) { x[p] = vcat(child(2 * p), child(2 * p + 1)); });
-}
-void split_to_children(Context& c, int level, const std::vector<int>& rows, std::vector<Mat>& x) {
-  Exchange ex(c.comm);
-  BlockMap part;
-  std::vector<BlockTask> tasks;  // {parent, child}
-  for (int p : c.groups(level))
-    for (int ch : {2 * p, 2 * p + 1}) {
-      const auto k = key(Kind::Vec, ch);
-      ex.add(k, c.owner.home(p), c.owner.home(ch));
-      if (c.mine(p)) tasks.push_back({p, ch, &part[k]});
+    for (int child : {2 * p, 2 * p + 1}) {
+      const int a = c.owner.home(child), b = c.owner.home(p);
+      ex.add(key(Kind::Vec, child), up ? a : b, up ? b : a);
     }
-  pfor_each(tasks, [&](const BlockTask& task) {
-    const auto [p, ch, out] = task;
-    *out = x[p].block(ch % 2 ? rows[2 * p] : 0, 0, rows[ch], x[p].cols());
-  });
-  for (int p : c.homes(level)) x[p] = Mat();
-  ex.run(part, part, c.st.c_solve);
-  for (int ch : c.homes(level + 1)) x[ch] = std::move(at(part, key(Kind::Vec, ch)));
+  BlockMap received;
+  ex.run([&](std::uint64_t k) -> const Mat& { return s[x_of(k)]; }, received, c.st.c_solve);
+  for (auto& [k, m] : received) s[x_of(k)] = std::move(m);
 }
 
 }  // namespace ph2

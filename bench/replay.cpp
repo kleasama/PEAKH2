@@ -163,7 +163,8 @@ class Replay {
   void root();
 
   void segments(int l, bool forward);
-  void solve_round(Round q, bool forward);
+  void solve_pivots(Round q);
+  void solve_products(const std::vector<int>& from, bool back, bool known);
   void solve_root();
 
   const Record& r_;
@@ -437,11 +438,20 @@ void Replay::root() {
 Result Replay::solve() {
   for (int l = t_.depth; l >= ls_.top; l--) {
     if (l < t_.depth) segments(l, true);
-    for (int q = 0; q < int(r_.rounds[l].size()); q++) solve_round({l, q}, true);
+    for (Round q{l, 0}; q.colour < int(r_.rounds[l].size()); q.colour++) {
+      solve_pivots(q);
+      solve_products(pivots(q), false, false);
+    }
   }
   solve_root();
   for (int l = ls_.top; l <= t_.depth; l++) {
-    for (int q = int(r_.rounds[l].size()) - 1; q >= 0; q--) solve_round({l, q}, false);
+    std::vector<int> level;
+    for_boxes(l, [&](int b) { level.push_back(b); });
+    solve_products(level, true, true);
+    for (Round q{l, int(r_.rounds[l].size()) - 1}; q.colour >= 0; q.colour--) {
+      solve_pivots(q);
+      solve_products(pivots(q), true, false);
+    }
     if (l < t_.depth) segments(l, false);
   }
   return clock_.result();
@@ -456,32 +466,31 @@ void Replay::segments(int l, bool forward) {
   clock_.deliver();
 }
 
-// Pivot blocks at home; products x(y) -= G(y, b) x(b) (forward) or x(b) -= H(b, y) x(y) at the owners of the panels.
-void Replay::solve_round(Round q, bool forward) {
-  const auto pivot_blocks = [&] {
-    for (int b : pivots(q))
-      clock_.work(o_.home(b), kSolve, 8.0 * (r_.active[b] * double(r_.active[b]) + r_.kept[b] * redundant(b)));
-    clock_.run();
+void Replay::solve_pivots(Round q) {
+  for (int b : pivots(q))
+    clock_.work(o_.home(b), kSolve, 8.0 * (r_.active[b] * double(r_.active[b]) + r_.kept[b] * redundant(b)));
+  clock_.run();
+}
+
+// At the owners of the panels, for the neighbours y of the boxes b: G(y, b) x(b) forward, H(y, b) x(b) backward.
+// Backward, known: b has a lower colour than y, its skeleton part is known from the parent level.
+void Replay::solve_products(const std::vector<int>& from, bool back, bool known) {
+  const auto panels = [&](const auto& f) {  // f(b, y, owner, rows, columns)
+    for (int b : from)
+      for (int y : ls_.near[b]) {
+        if (y == b || (back && (r_.colour[b] < r_.colour[y]) != known)) continue;
+        const double rows = back ? redundant(y) : r_.colour[y] < r_.colour[b] ? r_.kept[y] : r_.active[y];
+        f(b, y, o_.own(y, b), rows, !back ? redundant(b) : known ? r_.kept[b] : r_.active[b]);
+      }
   };
-  const auto panels = [&](const auto& f) {  // f(b, y, owner)
-    for (int b : pivots(q))
-      for_slots(ls_.near[b], b, [&](int y, Side side, int own) {
-        if (side == (forward ? kCol : kRow)) f(b, y, own);
-      });
-  };
-  if (forward) pivot_blocks();
-  panels([&](int b, int y, int own) {
-    const int x = forward ? b : y;
-    clock_.send(key(Kind::Vec, x), o_.home(x), own, forward ? redundant(b) : size(y, q));
-  });
+  panels([&](int b, int, int own, double, double cols) { clock_.send(key(Kind::Vec, b), o_.home(b), own, cols); });
   clock_.deliver();
-  panels([&](int b, int y, int own) {
-    clock_.work(own, kSolve, 8 * redundant(b) * size(y, q));
-    clock_.send(key(Kind::Aux, y, b), own, o_.home(forward ? y : b), forward ? size(y, q) : redundant(b));
+  panels([&](int b, int y, int own, double rows, double cols) {
+    clock_.work(own, kSolve, 8 * rows * cols);
+    clock_.send(key(Kind::Aux, y, b), own, o_.home(y), rows);
   });
   clock_.run();
   clock_.deliver();
-  if (!forward) pivot_blocks();
 }
 
 // Sum of the root vector on all processes; then the tiles down and up.

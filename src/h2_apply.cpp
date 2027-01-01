@@ -7,27 +7,24 @@
 namespace ph2 {
 
 namespace {
-// Up: x_p = V_p^* x for all boxes with a basis, at home.
-std::vector<Mat> up_sweep(Context& c, const H2& h, const Mat& x) {
-  const Tree& t = c.tree;
-  const int off = c.local_range().first;
-  std::vector<Mat> up(t.nodes());
-  for (int l = t.depth; l >= c.lists.top; l--) {
-    if (l < t.depth) stack_children(c, l, up);
+// Vectors [box], at home and where a block needs them: leaf: rows of x; up: x_p = V_p^* x for all boxes with a basis.
+std::vector<Mat> up_sweep(Context& c, const H2& h, const std::vector<Mat>& leaf) {
+  const int depth = c.tree.depth;
+  std::vector<Mat> up(c.tree.nodes());
+  for (int l = depth; l >= c.lists.top; l--) {
+    if (l < depth) send_children(c, l, true, up);
     pfor_each(c.homes(l), [&](int p) {
-      if (l == t.depth) up[p] = x.block(t.beg[p] - off, 0, t.size(p), x.cols());
-      up[p] = mul(h.basis[kCol][p], up[p], 'C');
+      up[p] = mul(h.basis[kCol][p], l == depth ? leaf[p] : vcat(up[2 * p], up[2 * p + 1]), 'C');
     });
   }
   return up;
 }
 
-// Message: all segments that the owners of the blocks need, in 1 exchange.  Key (Vec, q): x_q for the coupling
-// blocks (., q).  Key (Chunk, q): rows q of x for the near blocks (., q), also those of this process.
-BlockMap segments_at_owners(Context& c, const std::vector<Mat>& up, const Mat& x) {
+// Message: all segments that the owners of the blocks need, in 1 exchange: up[q] (key Vec) for the coupling blocks
+// (., q), leaf[q] (key Chunk) for the near blocks (., q).
+void send_segments(Context& c, std::vector<Mat>& up, std::vector<Mat>& leaf) {
   const Tree& t = c.tree;
   const Owner& o = c.owner;
-  const int off = c.local_range().first;
   Exchange ex(c.comm);
   const auto add = [&](Kind kind, int p, const std::vector<int>& list) {
     for (int q : list) {
@@ -38,72 +35,83 @@ BlockMap segments_at_owners(Context& c, const std::vector<Mat>& up, const Mat& x
   for (int l = c.lists.top; l <= t.depth; l++)
     for (int p : c.groups(l)) add(Kind::Vec, p, c.lists.far[p]);
   for (int p : c.groups(t.depth)) add(Kind::Chunk, p, c.lists.near[p]);
-  BlockMap seg;
-  for (int p : c.homes(t.depth)) seg[key(Kind::Chunk, p)] = x.block(t.beg[p] - off, 0, t.size(p), x.cols());
-  const auto get = [&](std::uint64_t k) -> const Mat& { return kind_of(k) == Kind::Vec ? up[x_of(k)] : at(seg, k); };
-  ex.run(get, seg, c.st.c_solve);
-  return seg;
+  const auto segment = [&](std::uint64_t k) -> Mat& { return (kind_of(k) == Kind::Vec ? up : leaf)[x_of(k)]; };
+  BlockMap received;
+  ex.run(segment, received, c.st.c_solve);
+  for (auto& [k, m] : received) segment(k) = std::move(m);
 }
 
-// Products C(p, q) x_q at the owners of the coupling blocks, then at home(p): key (Aux, p, q).
-BlockMap far_products(Context& c, const H2& h, const std::vector<Mat>& up, const BlockMap& seg) {
+// At the owner of the coupling block.
+Mat far_product(const H2& h, const std::vector<Mat>& up, int p, int q) {
+  return mul(at(h.coup, key(Kind::Coup, p, q)), up[q]);
+}
+
+// Message: the products go to home(p) if it is another process.  Key (Aux, p, q).
+BlockMap remote_products(Context& c, const H2& h, const std::vector<Mat>& up) {
   const Owner& o = c.owner;
   Exchange ex(c.comm);
-  BlockMap part;
+  BlockMap sent, received;
   std::vector<BlockTask> tasks;
   for (int l = c.lists.top; l <= c.tree.depth; l++)
     for (int p : c.groups(l))
       for (int q : c.lists.far[p]) {
         const auto k = key(Kind::Aux, p, q);
         ex.add(k, o.own(p, q), o.home(p));
-        if (o.own(p, q) == c.rank) tasks.push_back({p, q, &part[k]});
+        if (o.own(p, q) == c.rank && !c.mine(p)) tasks.push_back({p, q, &sent[k]});
       }
-  pfor_each(tasks, [&](const BlockTask& task) {
-    const auto [p, q, y] = task;
-    *y = mul(at(h.coup, key(Kind::Coup, p, q)), c.mine(q) ? up[q] : at(seg, key(Kind::Vec, q)));
-  });
-  ex.run(part, part, c.st.c_solve);
-  return part;
+  pfor_each(tasks, [&](const BlockTask& task) { *task.out = far_product(h, up, task.x, task.y); });
+  ex.run(std::move(sent), received, c.st.c_solve);
+  return received;
 }
 
 // Down: y_p = U_p (sum of the products in ascending column order + part of the parent).  Result: the leaf rows.
-Mat down_sweep(Context& c, const H2& h, const BlockMap& part, int nr) {
+Mat down_sweep(Context& c, const H2& h, const std::vector<Mat>& up, int nr) {
   const Tree& t = c.tree;
   const auto rows = c.local_range();
-  std::vector<Mat> down(t.nodes());
+  const BlockMap remote = remote_products(c, h, up);
+  std::vector<Mat> down(t.nodes());  // the part of the parent
   Mat out(rows.second - rows.first, nr);
   for (int l = c.lists.top; l <= t.depth; l++) {
-    if (l > c.lists.top) split_to_children(c, l - 1, h.rank[kRow], down);
+    if (l > c.lists.top) send_children(c, l - 1, false, down);
     pfor_each(c.homes(l), [&](int p) {
       Mat y(h.basis[kRow][p].cols(), nr);
-      for (int q : c.lists.far[p]) y.add(0, 0, at(part, key(Kind::Aux, p, q)));
+      for (int q : c.lists.far[p])
+        y.add(0, 0, c.owner.own(p, q) == c.rank ? far_product(h, up, p, q) : at(remote, key(Kind::Aux, p, q)));
       if (l > c.lists.top) y.add(0, 0, down[p]);
       y = mul(h.basis[kRow][p], y);
-      if (l == t.depth) out.set(t.beg[p] - rows.first, 0, y);
-      else down[p] = std::move(y);
+      if (l == t.depth) {
+        out.set(t.beg[p] - rows.first, 0, y);
+        return;
+      }
+      const int k = h.rank[kRow][2 * p];
+      down[2 * p] = y.block(0, 0, k, nr);
+      down[2 * p + 1] = y.block(k, 0, y.rows() - k, nr);
     });
   }
   return out;
 }
 
 // out += products with the near blocks, in ascending column order.
-void add_near(const Context& c, const H2& h, const BlockMap& seg, Mat& out) {
+void add_near(const Context& c, const H2& h, const std::vector<Mat>& leaf, Mat& out) {
   const Tree& t = c.tree;
   const int off = c.local_range().first;
   pfor_each(c.homes(t.depth), [&](int p) {
     Mat y(t.size(p), out.cols());
-    for (int q : c.lists.near[p])
-      gemm('N', 'N', 1.0, at(h.near, key(Kind::Near, p, q)), at(seg, key(Kind::Chunk, q)), 1.0, y);
+    for (int q : c.lists.near[p]) gemm('N', 'N', 1.0, at(h.near, key(Kind::Near, p, q)), leaf[q], 1.0, y);
     out.add(t.beg[p] - off, 0, y);
   });
 }
 }  // namespace
 
 Mat h2_apply(Context& c, const H2& h, const Mat& x) {
-  const std::vector<Mat> up = up_sweep(c, h, x);
-  const BlockMap seg = segments_at_owners(c, up, x);
-  Mat y = down_sweep(c, h, far_products(c, h, up, seg), x.cols());
-  add_near(c, h, seg, y);
+  const Tree& t = c.tree;
+  const int off = c.local_range().first;
+  std::vector<Mat> leaf(t.nodes());
+  pfor_each(c.homes(t.depth), [&](int p) { leaf[p] = x.block(t.beg[p] - off, 0, t.size(p), x.cols()); });
+  std::vector<Mat> up = up_sweep(c, h, leaf);
+  send_segments(c, up, leaf);
+  Mat y = down_sweep(c, h, up, x.cols());
+  add_near(c, h, leaf, y);
   return y;
 }
 

@@ -31,7 +31,7 @@
   src: [tests/test_dense.cpp]
   uses: [test.harness, test.reference]
 - id: test.loops
-  is: "each parallel loop of src/ gives several tasks to pfor or pdo, on 3 processes"
+  is: each parallel loop of src/ has several tasks (P 3 and 1); a task waits for its input, not for all
   doc: [tab:tests, sec:threads]
   src: [tests/test_loops.cpp]
   uses: [test.harness, test.reference]

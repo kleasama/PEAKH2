@@ -117,9 +117,9 @@
   uses: [h2.build, h2.truncate]
   tests: [test.h2]
 - id: h2.apply
-  is: "H2 matrix-vector product: up_sweep, far_products, down_sweep, add_near"
+  is: "H2 matrix-vector product: up_sweep, send_segments, down_sweep, add_near"
   doc: [sec:apply]
-  src: [src/h2_apply.cpp#h2_apply, src/h2_apply.cpp#segments_at_owners, src/context.cpp#stack_children,
-        src/context.cpp#split_to_children]
+  src: [src/h2_apply.cpp#h2_apply, src/h2_apply.cpp#send_segments, src/h2_apply.cpp#remote_products,
+        src/context.cpp#send_children]
   uses: [h2.form, par.exchange]
   tests: [test.h2, test.bits]

@@ -81,10 +81,8 @@ struct Context {
   double absolute_cut(double tol) const { return 0.02 * tol * scale; }
 };
 
-// Vector segments x[p] at home(p); the messages count in c_solve.  (sec:apply, alg:solve)
-// Up: x[p] = [x[2p]; x[2p + 1]] for the boxes p of a level.
-void stack_children(Context& c, int level, std::vector<Mat>& x);
-// Down: x[p] of a level is cut into x[2p] and x[2p + 1]; child ch gets rows[ch] rows.  Frees x[p].
-void split_to_children(Context& c, int level, const std::vector<int>& rows, std::vector<Mat>& x);
+// The segments s[child] of the children of a level go to the home of the parent (up) or back.  The messages count in
+// c_solve.  (sec:apply, alg:solve)
+void send_children(Context& c, int level, bool up, std::vector<Mat>& s);
 
 }  // namespace ph2
