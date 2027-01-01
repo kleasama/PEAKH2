@@ -18,6 +18,7 @@
   doc: [tab:tests, sec:distributed, tab:distributed]
   src: [tests/test_solver.cpp#solution_has_the_same_bits_as_on_one_process,
         tests/test_root.cpp#root_lu_has_the_same_bits_as_on_one_process,
+        tests/test_root.cpp#same_bits_for_any_thread_count,
         tests/test_rss.cpp#same_bits_for_any_thread_count]
   uses: [test.harness]
 - id: test.heap
@@ -46,7 +47,7 @@
   src: [tests/test_comm.cpp]
   uses: [test.harness]
 - id: test.root
-  is: root LU against LAPACK for each tile size and process count; singular matrix
+  is: root LU against LAPACK for each tile size and process count; equal bits for any t; singular matrix
   doc: [tab:tests]
   src: [tests/test_root.cpp]
   uses: [test.harness, test.reference]

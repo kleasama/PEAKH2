@@ -495,6 +495,17 @@ TEST(pgraph_runs_each_task_one_time_after_its_predecessors) {
   CHECK(early == 0);
 }
 
+// The OpenMP build of OpenBLAS uses 1 thread only inside a parallel region.
+TEST(a_loop_of_1_task_is_a_parallel_region) {
+  const int before = omp_get_max_threads();
+  omp_set_num_threads(2);
+  int inside = 0;
+  pfor(1, [&](std::int64_t) { inside += omp_in_parallel(); });
+  pgraph({{}}, [&](int) { inside += omp_in_parallel(); });
+  CHECK(inside == 2);
+  omp_set_num_threads(before);
+}
+
 // Tasks 0 and 1 run at the same time: they meet.  Task 2 is alone: both threads meet in its loop.
 TEST(pgraph_gives_each_thread_a_task_or_a_part_of_a_loop) {
   const int before = omp_get_max_threads();

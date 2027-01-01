@@ -17,7 +17,7 @@ make build test    # programs in build/release
 ```
 
 Tools: GCC >= 13 (C++, Fortran), CMake >= 3.22, Ninja, Open MPI, OpenBLAS, Python 3 with PyYAML.
-Ubuntu 24.04: `apt install g++ gfortran cmake ninja-build libopenmpi-dev openmpi-bin libopenblas-dev python3-yaml`.
+Ubuntu 24.04: `apt install g++ gfortran cmake ninja-build libopenmpi-dev openmpi-bin libopenblas-openmp-dev python3-yaml`.
 
 | CMake option | default | use |
 |---|---|---|
@@ -58,11 +58,16 @@ N = 18 n^2) and `rwg_plate` (EFIE, n x n cells). Output: 1 JSON line for each ru
 Processes x threads <= cores. Both work; try the pairs with `make bench`. Open MPI binds each process to 1 core if
 P <= 2, so give `--bind-to none`: `OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run n 32000 k 10`.
 
+<!-- MEASURE (libraries): OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 32000 k 10 nleaf 50 lu_factor 1 screen 200; the same with nleaf 30; case rwg n 20 k 10 nleaf 50 lu_factor 1 screen 200 (4 runs each, in turn; keys t_factor, MB_rss_max) -->
 | case | setting |
 |---|---|
 | large node, several nodes | 1 process for each CPU socket, threads on its cores: each process keeps 70 bytes x N of geometry and tree |
+| 2 or more threads | the OpenMP build of OpenBLAS (package above). The pthread build, `libopenblas-dev`, gives equal bits, but it has 1 lock for all BLAS calls: the LU 1x4 needs 3 to 31 % more time, the most for small leaves. If both are installed the system takes the pthread build; to change this: `update-alternatives --config libopenblas.so.0-x86_64-linux-gnu` |
+| 2 or more threads, free memory | `LD_PRELOAD=libjemalloc.so.2` (package `libjemalloc2`): the heap of glibc has locks too. LU 1x4: 0 to 32 % less time, but 5 to 60 % more memory of the process |
 | cores shared with other programs | `GOMP_SPINCOUNT=1000` (GCC): without it the LU can be 10 times slower; no cost on a quiet node |
 | more processes x threads than cores (tests only) | `--oversubscribe` and `OMP_WAIT_POLICY=passive` |
+
+Percentages: measured with `nleaf` 30 and 50 and the LU tolerance `eps`.
 
 Several nodes: `RUNS="1x16 2x16 4x16" N=128000 K=10 scripts/nodes.sh hosts` runs the pairs P x t with 1 process in each
 NUMA domain and prints a table. `hosts` has 1 node name in each line; ssh needs no password. With Slurm: no hosts file.

@@ -1,4 +1,6 @@
 // Root LU: against LAPACK, for each tile size and process count.
+#include <omp.h>
+
 #include <algorithm>
 
 #include "check.hpp"
@@ -58,6 +60,20 @@ TEST(solution_agrees_with_lapack) {
 TEST(root_lu_has_the_same_bits_as_on_one_process) {
   const Mat a = matrix(75), b = random(75, 2, 3);
   for (int tile : {8, 20}) CHECK(abs_diff(solve(MPI_COMM_WORLD, a, b, tile), solve(MPI_COMM_SELF, a, b, tile)) == 0);
+}
+
+// The OpenMP build of OpenBLAS: a BLAS call outside of a loop uses all threads.  The bits show it only for
+// 1 column and some sizes.
+TEST(same_bits_for_any_thread_count) {
+  const int before = omp_get_max_threads();
+  const Mat a = matrix(326), b = random(326, 1, 5);
+  Mat x[2];
+  for (int i : {0, 1}) {
+    omp_set_num_threads(i ? 4 : 1);
+    x[i] = solve(MPI_COMM_SELF, a, b, 96);
+  }
+  omp_set_num_threads(before);
+  CHECK(abs_diff(x[1], x[0]) == 0);
 }
 
 TEST(tiles_are_shared_evenly) {

@@ -42,6 +42,7 @@ ph2_test(test_comm PROCS 1 2 3 5 9)
 ph2_test(test_pivot)
 ph2_test(test_pivot THREADS 3)
 ph2_test(test_root PROCS 1 2 3 4)
+ph2_test(test_root THREADS 2)  # OpenBLAS keeps to 1 thread if the program starts with 1
 ph2_test(test_kernel)
 if(PEAKH2_PEAKMOM)
   ph2_test(test_rwg)

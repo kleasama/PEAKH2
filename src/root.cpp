@@ -51,11 +51,11 @@ void RootLu::factor(CommStats& st) {
     Mat pan(m, w, false);
     piv_[k].assign(w, 0);
     int ok = 1;
-    if (home(k) == rank_) {
+    if (home(k) == rank_) pfor(1, [&](std::int64_t) {
       pan = a_[k].block(r, 0, m, w);
       ok = lu(pan, piv_[k]);
       a_[k].set(r, 0, pan);
-    }
+    });
     broadcast(home(k), pan, st);
     MPI_Bcast(piv_[k].data(), w, MPI_INT, home(k), comm_);
     MPI_Bcast(&ok, 1, MPI_INT, home(k), comm_);
@@ -74,10 +74,10 @@ void RootLu::factor(CommStats& st) {
 void RootLu::subtract_tile(int k, const Mat& x, int lo, int m, Mat& b, CommStats& st) const {
   const int w = width(k);
   Mat message(w + m, b.cols());
-  if (home(k) == rank_) {
+  if (home(k) == rank_) pfor(1, [&](std::int64_t) {
     message.set(0, 0, x);
     message.set(w, 0, mul(a_[k].block(lo, 0, m, w), x));
-  }
+  });
   broadcast(home(k), message, st);
   b.set(begin(k), 0, message.block(0, 0, w, b.cols()));
   for (int j = 0; j < b.cols(); j++)
@@ -90,21 +90,21 @@ void RootLu::solve(Mat& b, CommStats& st) const {
   for (int k = 0; k < tiles(); k++) {
     const int r = begin(k), w = width(k);
     Mat x;
-    if (home(k) == rank_) {
+    if (home(k) == rank_) pfor(1, [&](std::int64_t) {
       std::vector<int> no_swap(w);
       std::iota(no_swap.begin(), no_swap.end(), 1);
       x = b.block(r, 0, w, b.cols());
       lu_left_lower(a_[k].block(r, 0, w, w), no_swap, x);
-    }
+    });
     subtract_tile(k, x, r + w, n_ - r - w, b, st);
   }
   for (int k = tiles() - 1; k >= 0; k--) {
     const int r = begin(k), w = width(k);
     Mat x;
-    if (home(k) == rank_) {
+    if (home(k) == rank_) pfor(1, [&](std::int64_t) {
       x = b.block(r, 0, w, b.cols());
       lu_left_upper(a_[k].block(r, 0, w, w), x);
-    }
+    });
     subtract_tile(k, x, 0, r, b, st);
   }
 }

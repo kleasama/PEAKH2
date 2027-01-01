@@ -36,7 +36,7 @@ class FirstError {
 
 void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f) {
   if (n <= 0) return;
-  if (n == 1) return f(0);  // a loop inside f can use all threads
+  if (n == 1 && (omp_in_parallel() || omp_get_max_threads() == 1)) return f(0);
   FirstError err;
   const auto run = [&](std::int64_t i) { err.guard([&] { f(i); }); };
   if (omp_in_parallel()) {

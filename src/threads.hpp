@@ -7,7 +7,8 @@
 namespace ph2 {
 
 // Parallel loop over tasks with dynamic schedule; the first exception is thrown after the loop.
-// Inside another pfor the tasks go to the threads that have no work: threads in 1 box.
+// Inside another pfor the tasks go to the threads that have no work: threads in 1 box.  Call BLAS in a loop, if need
+// be of 1 task: outside of it the OpenMP build of OpenBLAS uses all threads, and the bits depend on their number.
 void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f);
 // The same with 1 task f(v[i]) for each element of a vector.
 template <class V, class F>
