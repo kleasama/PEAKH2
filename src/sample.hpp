@@ -23,8 +23,9 @@ std::int64_t far_size(const Tree& t, const Lists& l, int node);  // DoFs of the 
 // and of its ancestors.  x: coordinates in tree order.
 std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<double>& x, int node, int count,
                              const std::vector<int>& skip);
-// 1 pseudo-random point of each box in these lists, not one of `columns`; none if all points of the box are.
-std::vector<int> far_each(const Tree& t, const Lists& l, int node, std::vector<int> columns);
+// The children of a node get the same points as the node in its far field: the node takes these entries from them.
+// 1 pseudo-random point of each box in these lists, or the next one that is not in `columns`; none if all are.
+std::vector<int> far_each(const Tree& t, const Lists& l, int node, std::vector<int> columns, std::uint64_t seed);
 // `count` pseudo-random points of the full far field; some can be in the sample.
 std::vector<int> far_random(const Tree& t, const Lists& l, int node, int count, std::uint64_t seed);
 // Appends the elements of w that v does not have.

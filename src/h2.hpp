@@ -19,7 +19,7 @@ struct H2 {
   std::array<std::vector<Mat>, 2> basis;                  // at home: leaf basis, or stacked transfers of the 2 children
   std::array<std::vector<std::vector<int>>, 2> skeleton;  // at home: tree positions
   std::array<std::vector<int>, 2> rank;                   // columns of the basis, on all processes
-  std::array<std::vector<std::vector<int>>, 2> tiles;     // at home: IdSide::tile_begin (Options::trace)
+  std::array<std::vector<std::vector<int>>, 2> columns, tiles;  // at home: sample, sizes of its tiles (Options::trace)
   BlockMap near, coup;                                    // at the block owner
   std::int64_t bytes() const;
   void share_ranks(MPI_Comm comm);

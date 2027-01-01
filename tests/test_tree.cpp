@@ -468,7 +468,7 @@ TEST(each_far_box_has_a_test_column) {
   int full = 0, own = 0, upper = 0;
   for (int count : {40, 300})
     for (int s = 1; s < t.nodes(); s++) {
-      const auto columns = far_sample(t, l, spread, s, count), out = far_each(t, l, s, columns);
+      const auto columns = far_sample(t, l, spread, s, count), out = far_each(t, l, s, columns, 0);
       std::size_t k = 0;
       for (int a = s; a >= 1; a >>= 1)
         for (int y : l.far[a]) {
@@ -492,14 +492,31 @@ TEST(test_columns_of_the_far_boxes_leave_no_point_out) {
   const Tree t = tree(pts, 16);
   const Lists l = build_lists(t, 2);
   const int s = t.nodes() - 1;
-  auto columns = far_sample(t, l, spread_points(t, tree_order(t, pts)), s, 40);
+  const auto columns = far_sample(t, l, spread_points(t, tree_order(t, pts)), s, 40);
   std::set<int> seen(columns.begin(), columns.end());
-  for (int i = 0; i < 2000; i++) {
-    for (int j : far_each(t, l, s, columns)) seen.insert(j);
-    columns.push_back(int(t.n) + i);  // not a point of the tree
-  }
+  for (int seed = 0; seed < 2000; seed++)
+    for (int j : far_each(t, l, s, columns, seed)) seen.insert(j);
   CHECK(std::int64_t(seen.size()) == far_size(t, l, s));
-  const auto a = far_each(t, l, s, {}), b = far_each(t, l, s - 1, {});  // 2 sisters take other points of the same boxes
-  const auto shared = a.size() - l.far[s].size();
-  CHECK(shared > 0 && !std::equal(a.end() - shared, a.end(), b.end() - shared));
+}
+
+// A node takes the entries of its test columns from its children: they have the same points in its far field.
+TEST(children_have_the_test_columns_of_the_parent) {
+  const auto pts = ellipsoid(900, {1, 0.6, 0.35}).x;
+  const Tree t = tree(pts, 16);
+  const Lists l = build_lists(t, 2);
+  int own = 0, upper = 0;
+  for (int s = 2; s < t.nodes(); s++) {
+    const auto each = far_each(t, l, s, {}, 7), parent = far_each(t, l, s / 2, {}, 7);
+    CHECK(each.size() == parent.size() + l.far[s].size());
+    CHECK(std::equal(parent.begin(), parent.end(), each.end() - parent.size()));
+    if (far_size(t, l, s / 2) == 0) continue;
+    const auto draw = far_random(t, l, s, 50, 7), above = far_random(t, l, s / 2, 50, 7);
+    for (int i = 0; i < 50; i++) {
+      const bool in = std::any_of(l.far[s].begin(), l.far[s].end(),
+                                  [&](int y) { return t.beg[y] <= draw[i] && draw[i] < t.end[y]; });
+      CHECK(in || draw[i] == above[i]);
+      (in ? own : upper)++;
+    }
+  }
+  CHECK(own > 0 && upper > 0);
 }

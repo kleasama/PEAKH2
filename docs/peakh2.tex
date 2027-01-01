@@ -959,9 +959,9 @@ Test columns that are not in the QR show the error of $\Xi_X$ on the rest of $\m
 \toprule
 set & columns & weight\\
 \midrule
-near, \code{far_nearest} & the \code{test_columns} boxes of $L_X$ with the smallest distance to $\mathcal B_X$; from each the column nearest to $\mathcal B_X$ that is not in $J_X$; if several DoFs are on this point, all their columns & 1\\
-each, \code{far_each} & from each box of $L_X$ 1 pseudo-random column that is not in $J_X$ and not near, if the box has one; the generator is a function of $X$, the box and the number of columns so far & 1\\
-random, \code{far_random} & \code{test_columns} uniform draws from $\mathcal F_X$; the generator is a function of $X$ and $m$: both sides have the same columns & $m_\text{QR}/m_\text{rnd}$\\
+near, \code{far_nearest} & the \code{test_columns} boxes of $L_X$ with the smallest distance to $\mathcal B_X$; from each the column nearest to $\mathcal B_X$ that is not in $J_X$; if several DoFs are on this point, all their columns. The next ones, found by the same rule, go into the QR, the third ones into the test & 1\\
+each, \code{far_each} & from each box $Y$ of $L_X$ 1 column that is not in $J_X$ and not near, if the box has one: the first one from a pseudo-random start; the generator is a function of $Y$, of the box with $Y$ in its far list and of the round & 1\\
+random, \code{far_random} & \code{test_columns} uniform draws from $\mathcal F_X$; if draw $i$ is not in $\Far(X)$, draw $i$ of the parent takes its place; the generator is a function of $X$, $i$ and the round: both sides have the same columns & $m_\text{QR}/m_\text{rnd}$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -971,12 +971,16 @@ $m_1$ is the number of columns of the first 2 sets, $m_\text{rnd}$ that of the r
 \item The near columns are chosen before the sample and are never in the QR of the same step. The spread points \eqref{eq:spread} are the outer points of a far box, so 1 of them is often the point nearest to $X$. If the QR has this column, the test sees no fault there.
 % MEASURE: test product_on_a_plate_with_thin_triangles of test_h2 (EFIE plate, N 877, k 3, eta 3, nleaf 50, eps 1e-5, P 3)
 EFIE plate with thin triangles, $N=877$, $\eta=3$, $\varepsilon=10^{-5}$: $\norm{A_D-A_{\mathcal H^2}}_2/\norm{A_D}_2=0.16\,\varepsilon$; with the near columns in the QR $20\,\varepsilon$.
+\item The second near columns are in the QR: without them more than 9 of 10 failures come from the near columns.
+% MEASURE: 190 of the settings of tab:thintriangles, plates and wedges with many errors above eps (no program of the repository)
+\item The third near columns: with thin triangles 2 or 3 functions of a far box touch $X$. In 190 difficult settings of Table~\ref{tab:thintriangles} the error is above $\varepsilon$ in 1; with the first near columns only in the test it is in 31.
 % MEASURE: D (Solver::apply(identity) - A) D, 760 random point sets with 588 to 1746 DoFs, 3 on each point; Maxwell, Stokes and elastic kernel; random eta, nleaf, eps (no program of the repository)
 \item Vector kernels: each field has other entries. In 760 settings with 3 DoFs on each point (Maxwell, Stokes, elastic) the error is above $\varepsilon$ in 21, with 1 DoF of the nearest point in 31; the other 2 columns add 4\,\% to the entries.
 \item Each: a small body that fills 1 far box has a test column also if \code{test_columns} other boxes are nearer (Table~\ref{tab:testlevels}). A box with a near column gives 1 more.
 % MEASURE: test test_column_also_in_a_box_with_a_near_column of test_h2 (EFIE plate, N 1045, k 3, eta 3, nleaf 20, eps 1e-4, P 3); the settings of tab:thintriangles
 Plate of the test \code{test_column_also_in_a_box_with_a_near_column}: $0.51\,\varepsilon$, without the second column in these boxes $27\,\varepsilon$. In the 1514 settings of Table~\ref{tab:thintriangles} the error is above $\varepsilon$ in 91, without it in 142; it adds 4\,\% to the entries. For the ellipsoid ($N=32\,000$) it adds 12\,\%, for the RWG sphere ($N=5880$) 6\,\% ($\kappa=5$, $\varepsilon=10^{-4}$). The place in the box, random or the next one in the order of Algorithm~\ref{alg:sample}, has no visible effect: 91 and 88 settings.
 \item Random: the complete far field, also the parts of a large box that 1 column does not show.
+\item Common columns: the 2 children of $X$ and $X$ take the same columns of $\mathcal F_X$ for the last 2 sets. So $X$ has most of these entries from its children (Section~\ref{sec:reuse}).
 \item Cost: on a surface a leaf has 5 to 10 boxes in $\Far(X)$, and $L_X$ has 6 to 9 for each level. So the test reads $O(N\log N)$ entries, all other parts of the build $O(N)$. The second set adds 23\,\% to the entries of the build for 2 plates with $N=32\,000$, 30\,\% and 43\,\% for the ellipsoid with $N=32\,000$ and 128\,000, 10\,\% for the RWG sphere with $N=5880$ ($\varepsilon=10^{-4}$).
 \end{itemize}
 \begin{table}[H]
@@ -1052,19 +1056,19 @@ A coupling block is a small part of $A$ itself: the solver never forms a full fa
 A_{XY}\approx U_XA(\hat X,Y)\approx U_XA(\hat X,\check Y)V_Y^{*}\quad\Longrightarrow\quad C_{XY}=A(\hat X,\check Y).
 \label{eq:coupling}
 \end{equation}
-The owner of $(X,Y)$ evaluates $C_{XY}$ from the 2 index lists. The owner of a leaf near pair evaluates $A_{XY}$. A kernel call takes the blocks $(X,Y)$ and $(Y,X)$, $X\le Y$, for up to 6 boxes $Y$: \code{RwgKernel} then computes a triangle pair that these blocks share only once. A block without its partner goes the same way, so its bits do not depend on the owner map.
+The owner of $(X,Y)$ evaluates the entries of $C_{XY}$ that no sample has (Section~\ref{sec:reuse}). The owner of a leaf near pair evaluates $A_{XY}$. A kernel call takes the blocks $(X,Y)$ and $(Y,X)$, $X\le Y$, near blocks for up to 6 boxes $Y$: \code{RwgKernel} then computes a triangle pair that these blocks share only once. A block without its partner goes the same way, so its bits do not depend on the owner map.
 \begin{algorithm}[H]
 \caption{Distributed nested ID, 1 level (\code{id_level})}\label{alg:id}
 \begin{algorithmic}[1]
-\State send the child skeletons $\hat X_a$, $\check X_a$ to the group of $X$ \Comment{index lists only}
+\State send $\hat X_a$, $\check X_a$ and the numbers $J_{X_a}\cap\mathcal F_X$ to the group of $X$, the entries \eqref{eq:reuse} to $\home(X)$
 \State $\mathcal T\gets$ all pairs ($X$, side) of the level; $m$ by \eqref{eq:samplesize}, $c$: the larger number of candidates of the 2 sides
-\State both sides of $X$ have the same columns $J_X$: 1 call gives $A(\mathcal C_X,J_X)$ and $A(J_X,\mathcal C'_X)$
+\State both sides of $X$ have the same columns $J_X$: 1 call gives tiles of $A(\mathcal C_X,J_X)$ and $A(J_X,\mathcal C'_X)$
 \While{$\mathcal T\ne\emptyset$}
 \For{each pair in $\mathcal T$, on the group of $X$}
 \State choose the near test columns of Table~\ref{tab:testcolumns}
 \State add to $J_X$ the new columns of Algorithm~\ref{alg:sample} for $m$, the near and the other test columns
-\State split the added columns into tiles of at most 64 columns
-\State group member $a_X+(i\bmod g_X)$ evaluates tile $i$ of $A(\mathcal C_X,J_X)$
+\State split the entries of the added columns that no child has into tiles of at most 64 columns
+\State group member $a_X+(i\bmod g_X)$ evaluates tile $i$
 \EndFor
 \State send the added tiles to $\home(X)$; the home keeps the tiles of the pairs in $\mathcal T$
 \For{each pair in $\mathcal T$ with $\home(X)=p$} pivoted QR, \eqref{eq:rank}, \eqref{eq:id}; test \eqref{eq:idtest} \EndFor
@@ -1073,6 +1077,20 @@ The owner of $(X,Y)$ evaluates $C_{XY}$ from the 2 index lists. The owner of a l
 \end{algorithmic}
 \end{algorithm}
 On levels $\ell\ge\ell_\text{cut}$ the group has 1 process and no block travels (Section~\ref{sec:ownership}).
+\subsection{Entries that exist}
+\label{sec:reuse}
+A sample that passes has the entries of the skeleton rows. The solver uses them 2 times and evaluates only the others:
+\begin{equation}
+A(\hat X_a,\,J_{X_a}\cap\mathcal F_X)\ \text{for the sample of the parent }X,\qquad
+A(\hat X,\,J_X\cap\check Y),\ A(J'_Y\cap\hat X,\,\check Y)\ \text{for }C_{XY}.
+\label{eq:reuse}
+\end{equation}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item A column of $J_X$ that 1 child has needs the rows of the other child only. So a tile has for each side 1 of 3 kinds of rows: $\hat X_1$, $\hat X_2$, both.
+\item The rest of $C_{XY}$ and that of $C_{YX}$ are 1 kernel call: the rows without $J'_Y$ and the columns without $J_X$.
+\item The pattern depends on the samples only, not on $P$ or $t$. So the bits stay equal also if the kernel rounds an entry in another call differently.
+\item The couplings of a level follow directly after its ID. Then the entries for the couplings are free; those for the parent live for 1 level more.
+\end{itemize}
 \paragraph{Error of the far blocks.}
 \begin{enumerate}\setlength{\itemsep}{0pt}
 \item Let $e^U_{XY}=\norm{A_{XY}-U_XA(\hat X,Y)}_2$: this is $e_X$ of \eqref{eq:id-levels} for the columns $J=Y$. Let $e^V_{XY}=\norm{A(\hat X,Y)-A(\hat X,\check Y)V_Y^{*}}_2$: the same for the column side and the rows $\hat X$.
@@ -1168,7 +1186,7 @@ The order of the steps keeps the largest blocks out of the peak of the memory (T
 \begin{enumerate}\setlength{\itemsep}{0pt}
 \item \code{Context}: tree, lists, owner map. It evaluates no entry.
 \item \code{build_h2}: leaf blocks $A_{XX}$, then $D$, then $s$, because the floors need $s$.
-\item \code{build_h2}: nested ID from level $L$ to $\ell_\text{top}$; ranks to all processes; couplings.
+\item \code{build_h2}: from level $L$ to $\ell_\text{top}$: nested ID, then the couplings of the level; ranks to all processes.
 \item \code{recompress}.
 \item \code{build_near}: the other near blocks. They are the largest part, so they come last.
 \item \code{factorise}: consumes the blocks. A basis moves at the start of its level. A child block has 1 reader and moves at the level change.
@@ -1184,6 +1202,7 @@ data & ID & coupl. & recomp. & near & LU & root & solve\\
 leaf blocks $A_{XX}$ & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ & & \\
 touching pairs, RWG only (Section~\ref{sec:nearpairs}) & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ & & & \\
 sample tiles, 1 level: $c\times m_\text{QR}$ and the test columns for each box and side & $\bullet$ & & & & & & \\
+entries \eqref{eq:reuse}, 1 level & $\bullet$ & $\bullet$ & & & & & \\
 bases with the ranks of $\varepsilon_\text{ID}$ & $\bullet$ & $\bullet$ & $\bullet$ & & & & \\
 couplings with the ranks of $\varepsilon_\text{ID}$ & & $\bullet$ & $\bullet$ & & & & \\
 Grams, weights, basis changes & & & $\bullet$ & & & & \\
@@ -1722,11 +1741,13 @@ tree, ID & points & $3N$ reals & process 0 & all\\
 scaling & $D$ & $N$ reals & all & all (sum)\\
  & flag of a weak leaf & 1 integer & all & all (maximum)\\
  & scale $s$ & 1 real & all & all (maximum)\\
-ID & $\hat X_a$ & $k$ & $\home(X_a)$ & group of $X$\\
- & sample tile $i$ of new columns & $c\times{\le}64$ & $a_X+(i\bmod g_X)$ & $\home(X)$\\
+ID & $\hat X_a$; numbers $J_{X_a}\cap\mathcal F_X$ & $k$; $j_a$ & $\home(X_a)$ & group of $X$\\
+ & entries \eqref{eq:reuse} for the parent & $(k+1)\times j_a$ & $\home(X_a)$ & $\home(X)$\\
+ & sample tile $i$ of new columns & ${\le}c\times{\le}64$ & $a_X+(i\bmod g_X)$ & $\home(X)$\\
  & failures of a round & $2^{\ell+1}$ integers & all & all (maximum)\\
-couplings & ranks $k^U_X$, $k^V_X$ & $2\cdot2^{L+1}$ integers & all & all (maximum)\\
- & $\hat X$ & $k$ & $\home(X)$ & $\own(X,Y)$\\
+couplings & $\hat X$ & $k$ & $\home(X)$ & $\own(X,Y)$\\
+ & entries \eqref{eq:reuse} for $C_{XY}$ & $(k+1)\times|J_X\cap Y|$ & $\home(X)$ & $\own(X,Y)$\\
+ & ranks $k^U_X$, $k^V_X$ & $2\cdot2^{L+1}$ integers & all & all (maximum)\\
 Gram & $\Theta_{X_a}$; $\Gamma_{X_a}$ & $k\times k$; $k'\times k$ & $\home(X_a)$ & $\home(X)$\\
  & $\Theta_X$, packed, 1 level & $\frac12k(k+1)$ & $\home(X)$ & $\own(X,Y)$\\
  & weight term of $(X,Y)$, packed & $\frac12k(k+1)$ & $\own(X,Y)$ & $\home(X)$\\
@@ -1770,7 +1791,7 @@ step & reason for equal bits\\
 tree, lists, colours, samples & each process computes them from the coordinates of process 0; strict sort key\\
 scaling $D$ & $d_i$ of a step is a function of near entries of its leaf and of the $d$ of the step before, computed by 1 task; the sum over the processes adds 1 value and zeros: exact; the flag of a weak leaf is a maximum\\
 sample matrix, near blocks & the tree and the samples decide in which of the 2 blocks of a kernel call an entry is; its bits do not depend on the other entries of the call (Section~\ref{sec:peakmom})\\
-test of the sample & the test columns are a function of the tree, the coordinates, the box, $m$ and \code{test_columns}; the failures are shared with the maximum\\
+test of the sample & the test columns are a function of the tree, the coordinates, the box, the round, the sample and \code{test_columns}; the failures are shared with the maximum\\
 sums of Grams and weights & 1 process adds complete blocks in ascending order of the partner box\\
 Schur updates & at most 1 product for each target and round (Proposition~\ref{prop:writer}); rounds are ordered\\
 scale $s$, sizes $k_X$ & reduction with the maximum: exact\\
@@ -1948,7 +1969,7 @@ The parent blocks do not fit into the holes that the smaller child blocks leave,
 \label{sec:replay}
 The replay model shows how the solver behaves with more processes than the machine has. \code{ph2_replay} gives model times of build, LU and solve for the pairs $P\times t$ of processes and threads (a refined form of \eqref{eq:time}):
 \begin{enumerate}\setlength{\itemsep}{0pt}
-\item \code{record}: it builds, factors and solves a \code{case} of \code{ph2_run} once with $P=1$, $t=1$ and \code{trace}. The trace holds the tiles of each ID (Algorithm~\ref{alg:id}) and each Schur update $\{B,X,Y\}$ that passes the screen.
+\item \code{record}: it builds, factors and solves a \code{case} of \code{ph2_run} once with $P=1$, $t=1$ and \code{trace}. The trace holds the columns and the tiles of each ID (Algorithm~\ref{alg:id}) and each Schur update $\{B,X,Y\}$ that passes the screen.
 \item \code{fit}: the rate of a phase is its work (Table~\ref{tab:replaycost}) divided by its measured time.
 \item \code{Replay}: with the owner map of $P$ processes the program gives the tasks of the solver and the items of Tables~\ref{tab:messages} and \ref{tab:buildmessages} to the clocks of the processes. All items for a process are 1 message; equal items travel once.
 \end{enumerate}
@@ -2028,7 +2049,7 @@ received blocks & Table~\ref{tab:messages} & receiver & 1 step\\
 right-hand side & local rows $\times$ $n_\text{rhs}$ & $\home$ of leaf & solve\\
 root vector & $n_0\times n_\text{rhs}$ & all & solve\\
 \end{longtable}
-With \code{keep_h2} the LU copies the near blocks and the bases and keeps the coupling blocks. With \code{trace} each process keeps the first columns of the tiles of its IDs and 3 integers for each Schur update that it makes.
+With \code{keep_h2} the LU copies the near blocks and the bases and keeps the coupling blocks. With \code{trace} each process keeps the columns and the tile sizes of its IDs and 3 integers for each Schur update that it makes.
 
 \section{Blocks and keys}
 \label{sec:keys}
@@ -2048,8 +2069,8 @@ kind & content\\
 \code{GramR}, \code{GramC} & terms of $\Psi^\rr_B$, key $(B,M)$, and of $\Psi^\cc_B$, key $(M,B)$\\
 \code{Tr}, \code{Us}, \code{Gs}; \code{Tc}, \code{Vs}, \code{Hs} & row record; column record of the pivot box\\
 \code{G}, \code{H} & panels $G_{XB}$, $H_{BY}$\\
-\code{SkelR}, \code{SkelC} & $\hat X$, $\check X$ (integers in the real parts)\\
-\code{WorkR}, \code{WorkC} & sample tiles; weight contributions\\
+\code{SkelR}, \code{SkelC} & $\hat X$, $\check X$; numbers $J_X\cap\mathcal F_{X^+}$ (integers in the real parts)\\
+\code{WorkR}, \code{WorkC} & sample tiles; entries \eqref{eq:reuse} for the couplings; weight contributions\\
 \code{Chunk}, \code{Vec} & vector segments\\
 \code{Aux} & child data, Grams $\Theta$, basis changes $\Gamma$, parent weights, products with vectors, root blocks\\
 \bottomrule

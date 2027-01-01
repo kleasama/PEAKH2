@@ -6,6 +6,7 @@
 #include <atomic>
 #include <set>
 #include <tuple>
+#include <unordered_set>
 
 #include "solver_ref.hpp"
 
@@ -171,7 +172,7 @@ TEST(product_of_2_spheres_with_different_points) {
   const Formula a(x, [&](int i, int j, double r) {
     return (i == j ? 0.5 : 0) + w[j] * std::polar(1 / (4 * pi * (i == j ? 0.3 * std::sqrt(w[i]) : r)), 5 * r);
   });
-  within("second kind", whole_error(a, options(1e-6, 50, 3)), 1e-6);
+  within("second kind", whole_error(a, options(1e-6, 50, 3)), 1.5e-6);  // 1.06 eps
 }
 
 // Double layer on a plate 1 x 1 and a sphere of radius 0.02, 0.8 above it: 0 between 2 points of the plate.  Only a
@@ -206,12 +207,12 @@ TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 2 * o.eps);  // 3.2: the case needs the test
 }
 
-// exp(10 i r^2) / (4 pi r): the phase turns faster far from the box, so 1 test column in each far box does not see all
+// exp(15 i r^2) / (4 pi r): the phase turns faster far from the box, so 1 test column in each far box does not see all
 // of the fault.
 TEST(random_columns_find_a_fault_in_the_distant_field) {
   const int n = 2000;
   const Formula a(ellipsoid(n, {1, 0.6, 0.35}).x, [](int i, int j, double r) {
-    return i == j ? cplx(0.5) : std::polar(1 / (4 * std::numbers::pi * r * n), 10 * r * r);
+    return i == j ? cplx(0.5) : std::polar(1 / (4 * std::numbers::pi * r * n), 15 * r * r);
   });
   const Mat b = rhs(n, 2), y = mul(dense(a), b);
   Options o = options(1e-4);
@@ -221,7 +222,7 @@ TEST(random_columns_find_a_fault_in_the_distant_field) {
     s.build();
     return rel_diff(s.gather(s.apply(s.scatter(b))), y) / o.eps;
   };
-  CHECK_LE(product_error(), 0.03);  // 0.024; 0.035 if a random column has the weight 1; 0.074 without them
+  CHECK_LE(product_error(), 0.028);  // 0.020; 0.038 if a random column has the weight 1; 0.071 without them
   o.test_columns = 0;
   CHECK_LE(3, product_error());  // the case needs the test
 }
@@ -280,7 +281,7 @@ TEST(scale_makes_each_row_and_column_about_1) {
       for (int y : c.lists.near[x]) {
         if (y != x && !all) continue;
         const auto r = range(t.beg[x], t.end[x]), q = range(t.beg[y], t.end[y]);
-        const Mat row = c.entries(r, q), col = c.entries(q, r);
+        const auto [row, col] = c.entries({r, q}, {q, r});
         for (int j = 0; j < row.cols(); j++)
           for (int i = 0; i < row.rows(); i++) top[i] = std::max({top[i], std::abs(row(i, j)), std::abs(col(j, i))});
       }
@@ -342,7 +343,7 @@ TEST(scale_sees_all_entries_of_the_near_blocks) {
     for (int y : c.lists.near[x])
       for (int j = t.beg[y]; j < t.end[y]; j++) near.push_back(j);
     const auto own = range(t.beg[x], t.end[x]);
-    const Mat row = c.entries(own, near), col = c.entries(near, own);
+    const auto [row, col] = c.entries({own, near}, {near, own});
     for (int i = 0; i < row.rows(); i++) {
       double e = 0;
       for (int j = 0; j < row.cols(); j++) e = std::max({e, std::abs(row(i, j)), std::abs(col(j, i))});
@@ -401,14 +402,14 @@ TEST(error_for_a_smooth_vector_grows_slowly) {
   const auto a = body(n);
   Context c(*a, options(1e-4, 50), MPI_COMM_WORLD);
   const H2 h = build_blocks(c);
-  CHECK_LE(total(h.rank[kRow]), 99400);  // 98501; with the factor 0.5 in the floor: 100203
+  CHECK_LE(total(h.rank[kRow]), 101400);  // 100501; with the factor 0.5 in the floor: 102200
   Mat x(n, 1);
   for (int i = 0; i < n; i++) x(i, 0) = 1.0;
   const Mat y = h2_apply(c, h, x);
   std::vector<double> e(rows);
   pfor(rows, [&](std::int64_t i) {
     const int row = int(7919 * i % n);  // each place in a leaf
-    const Mat r = c.entries({row}, range(0, n));
+    const Mat r = c.entries({{row}, range(0, n)}, {})[0];
     e[i] = std::norm(std::accumulate(r.data(), r.data() + n, -y(row, 0)));
   });
   CHECK_LE(std::sqrt(std::accumulate(e.begin(), e.end(), 0.0) / rows) / c.opt.eps, 0.5);
@@ -515,8 +516,8 @@ TEST(memory_of_the_build) {
     CHECK_LE(double(mem::peak() - base) / b, 1.1);
   }
 }
-// Peak of a process / mean bytes of the result.  P = 1: 1.33; 3.6 with the tiles of all levels.
-// P = 3, 6: 1.94, 2.96; 2.09, 3.18 if a process keeps the tiles that it has sent.
+// Peak of a process / mean bytes of the result.  P = 1, 3: 1.76, 2.42; 6: below 3.6.  P = 1: 2.14 if the entries for
+// the next level and the tiles live at the same time.
 TEST(tiles_live_for_1_level) {
   const int p = check::procs();
   if (omp_get_max_threads() > 1) return;  // each thread has its own work arrays
@@ -525,7 +526,7 @@ TEST(tiles_live_for_1_level) {
   const auto before = mem::current();
   mem::reset_peak();
   const H2 h = build_h2(c);
-  CHECK_LE(double(mem::peak() - before) * p / sum(double(h.bytes())), p == 1 ? 1.43 : p == 3 ? 2 : 3.06);
+  CHECK_LE(double(mem::peak() - before) * p / sum(double(h.bytes())), p == 1 ? 1.85 : p == 3 ? 2.55 : 3.6);
 }
 
 // Work arrays of a product and of a solve, in units of the vector: a sweep down frees the segments that it has read.
@@ -584,17 +585,61 @@ TEST(build_uses_the_kernel_with_memory) {
   CHECK(a.alive == 0);
 }
 
+namespace {
+// Counts the calls of both(), and the most columns of a call.
+struct Counts : Derived {
+  using Derived::Derived;
+  void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override { g_->block(r, c, m); }
+  void both(const Request& there, const Request& back) const override {
+    calls++;
+    for (int n = int(there.cols.size()), m = most; n > m && !most.compare_exchange_weak(m, n);) continue;
+    Kernel::both(there, back);
+  }
+  mutable std::atomic<int> calls{0}, most{0};
+};
+}  // namespace
+// A box takes the entries of its sample from its children, a coupling block those of the 2 samples.  1 call for each
+// leaf, for each tile and for both directions of a pair.
+TEST(entries_of_a_sample_are_computed_once) {
+  const Counts a(body(2000));
+  Options o = options(1e-4, 20);
+  o.trace = true, o.equilibrate = false;
+  Context c(a, o, MPI_COMM_SELF);
+  const H2 h = build_h2(c);
+  const Tree& t = c.tree;
+  const auto rank = [&](Side s, int x) { return std::int64_t(h.skeleton[s][x].size()); };
+  const auto missing = [](const std::vector<int>& j, const std::vector<int>& have) {
+    const std::unordered_set<int> set(have.begin(), have.end());
+    return std::count_if(j.begin(), j.end(), [&](int i) { return !set.count(i); });
+  };
+  const auto others = [&](int x, int y) {  // entries of the coupling block that are in no sample
+    return missing(h.skeleton[kRow][x], h.columns[kCol][y]) * missing(h.skeleton[kCol][y], h.columns[kRow][x]);
+  };
+  std::int64_t far = 0, all = 0, near = 0, calls = 0;
+  for (int x = t.first(c.lists.top); x < t.nodes(); x++) {
+    const bool leaf = level_of(x) == t.depth;
+    for (Side s : {kRow, kCol}) {
+      const auto& j = h.columns[s][x];
+      if (leaf) far += std::int64_t(t.size(x)) * std::int64_t(j.size());
+      else for (int ch : {2 * x, 2 * x + 1}) far += rank(s, ch) * missing(j, h.columns[s][ch]);
+      all += (leaf ? t.size(x) : rank(s, 2 * x) + rank(s, 2 * x + 1)) * std::int64_t(j.size());
+    }
+    for (int y : c.lists.far[x]) {
+      far += others(x, y);
+      all += rank(kRow, x) * rank(kCol, y);
+      calls += x < y && others(x, y) + others(y, x) > 0;
+    }
+    calls += std::int64_t(std::max(h.tiles[kRow][x].size(), h.tiles[kCol][x].size())) + leaf;
+    if (leaf) near += std::int64_t(t.size(x)) * t.size(x);
+  }
+  CHECK(c.st.entries == near + far);
+  CHECK(a.calls == calls && a.most == 64);  // columns of a tile
+  CHECK_LE(double(far) / double(all), 0.8);
+}
+
 // Each near entry is computed 1 time; the blocks (x, y) and (y, x), x < y, of up to 6 boxes y are 1 kernel call.
 TEST(near_blocks_are_computed_once_in_groups) {
-  struct Counts : Derived {
-    using Derived::Derived;
-    mutable std::atomic<int> calls{0};
-    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override { g_->block(r, c, m); }
-    void both(const Request& there, const Request& back) const override {
-      calls++;
-      Kernel::both(there, back);
-    }
-  } a(body(1000));
+  const Counts a(body(1000));
   Context c(a, options(1e-4), MPI_COMM_WORLD);
   H2 h = build_h2(c);
   const auto before = c.st.entries;

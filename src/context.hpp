@@ -71,10 +71,7 @@ struct Context {
   bool mine(int x) const { return owner.home(x) == rank; }
   std::vector<int> homes(int level) const;          // boxes of a level with home on this process
   std::vector<int> groups(int level) const;         // boxes of a level with this process in the group
-  // Entries at tree positions: of D A D, and of A.  An entry that is not finite is an error.
-  Mat entries(const std::vector<int>& rows, const std::vector<int>& cols) const;
-  Mat raw_entries(const std::vector<int>& rows, const std::vector<int>& cols) const;
-  // The same for 2 blocks in 1 call of Kernel::both.
+  // 2 blocks of D A D, and of A, from 1 call of Kernel::both.  An entry that is not finite is an error.
   std::array<Mat, 2> entries(const Where& there, const Where& back) const;
   std::array<Mat, 2> raw_entries(const Where& there, const Where& back) const;
   std::pair<int, int> local_range() const;          // tree positions of the local vector part

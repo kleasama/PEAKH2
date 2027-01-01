@@ -43,6 +43,9 @@ struct Record {
   double t_build = 0, t_solve = 0;
   std::vector<int> active, kept;                         // as in Factors
   std::array<std::vector<int>, 2> id, rank;              // [side]: sizes of the bases after ID and recompression
+  std::array<std::vector<int>, 2> sample, upper;         // [side]: columns of the sample; those for the parent
+  // [side][x][i]: columns of the sample in box i of the far list of x; those in its skeleton of the other side.
+  std::array<std::vector<std::vector<std::array<int, 2>>>, 2> known;
   std::vector<std::vector<std::vector<int>>> rounds;     // boxes of each level and colour
   std::vector<int> colour;                               // of each box
   std::vector<std::vector<std::array<int, 3>>> updates;  // {B, X, Y} of each pivot box B
@@ -81,6 +84,21 @@ Record record(const Problem& problem, Options o) {
   for (Side s : {kRow, kCol})
     for (const auto& v : h.skeleton[s]) r.id[s].push_back(int(v.size()));
   r.rank = h.rank;
+  for (Side s : {kRow, kCol}) {
+    r.sample[s].resize(c.tree.nodes()), r.upper[s].resize(c.tree.nodes()), r.known[s].resize(c.tree.nodes());
+    for (int x = c.tree.first(c.lists.top); x < c.tree.nodes(); x++) {
+      const std::vector<int>& columns = h.columns[s][x];
+      r.sample[s][x] = r.upper[s][x] = int(columns.size());
+      for (int y : c.lists.far[x]) {
+        const auto& skel = h.skeleton[1 - s][y];
+        std::array<int, 2> n{};
+        for (int j : columns)
+          if (c.tree.beg[y] <= j && j < c.tree.end[y]) n[0]++, n[1] += std::count(skel.begin(), skel.end(), j) > 0;
+        r.upper[s][x] -= n[0];
+        r.known[s][x].push_back(n);
+      }
+    }
+  }
   r.rounds.resize(c.tree.depth + 1);
   r.colour.resize(c.tree.nodes());
   for (int l = c.lists.top; l <= c.tree.depth; l++) {
@@ -124,7 +142,7 @@ class Replay {
   using Words = std::function<double(int box, Side side)>;
   void near_blocks(bool diagonal);
   void id_level(int l);
-  void couplings();
+  void couplings(int l);
   void from_children(int l, const Words& words);
   void add_to_owners(int l, const Words& words);
   void recompress();
@@ -163,8 +181,7 @@ Result Replay::build() {
   near_blocks(true);
   const int steps = r_.context().opt.equilibrate ? kScalingSteps : 0;
   for (int i = 0; i < steps; i++) clock_.reduce(sizeof(double) * double(t_.n));
-  for (int l = t_.depth; l >= ls_.top; l--) id_level(l);
-  couplings();
+  for (int l = t_.depth; l >= ls_.top; l--) id_level(l), couplings(l);
   recompress();
   near_blocks(false);
   return clock_.result();
@@ -178,29 +195,31 @@ void Replay::near_blocks(bool diagonal) {
   clock_.run();
 }
 
-// Skeletons of the children to the group, tiles of the samples to the home, ID at home.  (alg:id)
+// Skeletons and known entries of the children up, tiles of the samples to the home, ID at home.  (alg:id)
 void Replay::id_level(int l) {
   if (l < t_.depth)
     for_boxes(l, [&](int x) {
       const auto [a, b] = o_.group(x);
-      for (int p = a; p <= b; p++)
-        for (int ch : {2 * x, 2 * x + 1})
-          for (Side s : {kRow, kCol})
-            clock_.send(key(s == kRow ? Kind::SkelR : Kind::SkelC, ch), o_.home(ch), p, r_.id[s][ch]);
+      for (int ch : {2 * x, 2 * x + 1})
+        for (Side s : {kRow, kCol}) {
+          const Kind skeleton = s == kRow ? Kind::SkelR : Kind::SkelC;
+          clock_.send(key(Kind::Aux, ch, s), o_.home(ch), o_.home(x), (r_.id[s][ch] + 1.0) * r_.upper[s][ch]);
+          for (int p = a; p <= b; p++) {
+            clock_.send(key(skeleton, ch), o_.home(ch), p, r_.id[s][ch]);
+            clock_.send(key(skeleton, ch, 1), o_.home(ch), p, r_.upper[s][ch]);
+          }
+        }
     });
   clock_.deliver();
-  const auto candidates = [&](int x, Side s) {
-    return double(l == t_.depth ? t_.size(x) : r_.id[s][2 * x] + r_.id[s][2 * x + 1]);
-  };
   for_boxes(l, [&](int x) {
     const auto [a, b] = o_.group(x);
     for (Side s : {kRow, kCol}) {
       const std::vector<int>& tile = r_.solver->h2().tiles[s][x];
-      for (int i = 0; i + 1 < int(tile.size()); i++) {
+      for (int i = 0; i < int(tile.size()); i++) {
+        if (tile[i] == 0) continue;  // only the other side needs this tile
         const int p = a + i % (b - a + 1);
-        const double entries = candidates(x, s) * (tile[i + 1] - tile[i]);
-        clock_.work(p, kSample, entries);
-        clock_.send(key(s == kRow ? Kind::WorkR : Kind::WorkC, x, i), p, o_.home(x), entries);
+        clock_.work(p, kSample, tile[i]);
+        clock_.send(key(s == kRow ? Kind::WorkR : Kind::WorkC, x, i), p, o_.home(x), tile[i]);
       }
     }
   });
@@ -208,21 +227,27 @@ void Replay::id_level(int l) {
   clock_.deliver();
   for_boxes(l, [&](int x) {
     for (Side s : {kRow, kCol}) {
-      const double columns = r_.solver->h2().tiles[s][x].back();
-      clock_.work(o_.home(x), kId, candidates(x, s) * columns * r_.id[s][x]);
+      const double candidates = l == t_.depth ? t_.size(x) : r_.id[s][2 * x] + r_.id[s][2 * x + 1];
+      clock_.work(o_.home(x), kId, candidates * r_.sample[s][x] * r_.id[s][x]);
     }
   });
   clock_.run();
   clock_.reduce(sizeof(int) * 2.0 * t_.count(l));
 }
 
-void Replay::couplings() {
-  for (int l = ls_.top; l <= t_.depth; l++)
-    for_couplings(l, [&](int x, int y, int own) {
-      clock_.send(key(Kind::SkelR, x), o_.home(x), own, r_.id[kRow][x]);
-      clock_.send(key(Kind::SkelC, y), o_.home(y), own, r_.id[kCol][y]);
-      clock_.work(own, kBlock, double(r_.id[kRow][x]) * r_.id[kCol][y]);
-    });
+void Replay::couplings(int l) {
+  for_couplings(l, [&](int x, int y, int own) {
+    const auto known = [&](Side s, int a, int b) {
+      return r_.known[s][a][std::lower_bound(ls_.far[a].begin(), ls_.far[a].end(), b) - ls_.far[a].begin()];
+    };
+    const auto cols = known(kRow, x, y), rows = known(kCol, y, x);
+    const int m = r_.id[kRow][x], n = r_.id[kCol][y];
+    clock_.send(key(Kind::SkelR, x), o_.home(x), own, m);
+    clock_.send(key(Kind::SkelC, y), o_.home(y), own, n);
+    clock_.send(key(Kind::WorkR, x, y), o_.home(x), own, (m + 1.0) * cols[0]);
+    clock_.send(key(Kind::WorkC, y, x), o_.home(y), own, (n + 1.0) * rows[0]);
+    clock_.work(own, kBlock, double(m - rows[1]) * (n - cols[1]));
+  });
   clock_.deliver();
   clock_.run();
 }

@@ -144,7 +144,7 @@ double Solver::sampled_residual(const Local& x, const Local& b, int count) const
     pfor(nc, [&](std::int64_t q) {
       std::vector<int> cols;
       for (int j = lo + int(q) * chunk; j < std::min(hi, lo + (int(q) + 1) * chunk); j++) cols.push_back(j);
-      part[q] = mul(c_.raw_entries(sample, cols), x.m.block(cols[0] - lo, 0, int(cols.size()), nr));
+      part[q] = mul(c_.raw_entries({sample, cols}, {})[0], x.m.block(cols[0] - lo, 0, int(cols.size()), nr));
     });
     for (const Mat& p : part) r.add(0, 0, p);
     for (int i = 0; i < m; i++)

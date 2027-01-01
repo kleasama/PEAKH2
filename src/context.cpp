@@ -111,12 +111,6 @@ std::pair<int, int> Context::local_range() const {
   if (h.empty()) return {0, 0};
   return {tree.beg[h.front()], tree.end[h.back()]};
 }
-Mat Context::entries(const std::vector<int>& rows, const std::vector<int>& cols) const {
-  return std::move(entries({rows, cols}, {})[0]);
-}
-Mat Context::raw_entries(const std::vector<int>& rows, const std::vector<int>& cols) const {
-  return std::move(raw_entries({rows, cols}, {})[0]);
-}
 std::array<Mat, 2> Context::entries(const Where& there, const Where& back) const {
   std::array<Mat, 2> z = raw_entries(there, back);
   for (const auto& [w, m] : {std::pair(&there, &z[0]), std::pair(&back, &z[1])})

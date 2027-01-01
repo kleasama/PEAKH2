@@ -161,32 +161,34 @@ std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<do
   return out;
 }
 
-std::vector<int> far_each(const Tree& t, const Lists& l, int node, std::vector<int> columns) {
+std::vector<int> far_each(const Tree& t, const Lists& l, int node, std::vector<int> columns, std::uint64_t seed) {
   std::sort(columns.begin(), columns.end());
   std::vector<int> out;
   for (int a = node; a >= 1; a >>= 1)
     for (int y : l.far[a]) {
-      auto used = std::lower_bound(columns.begin(), columns.end(), t.beg[y]);
-      const int left = t.size(y) - int(std::lower_bound(used, columns.end(), t.end[y]) - used);
-      if (left == 0) continue;
-      int j = t.beg[y] + int(pseudo_random(node, columns.size(), y) % std::uint64_t(left));
-      for (; used != columns.end() && *used <= j; ++used) j++;  // skips the columns that exist
-      out.push_back(j);
+      const int n = t.size(y), first = int(pseudo_random(a, seed, y) % std::uint64_t(n));
+      for (int i = 0; i < n; i++) {
+        const int j = t.beg[y] + (first + i) % n;
+        if (std::binary_search(columns.begin(), columns.end(), j)) continue;
+        out.push_back(j);
+        break;
+      }
     }
   return out;
 }
 
+// Draw i is uniform in the far field.  If it is not in the far list of the node, draw i of the parent takes its place.
 std::vector<int> far_random(const Tree& t, const Lists& l, int node, int count, std::uint64_t seed) {
-  std::vector<int> box, out;
-  std::vector<std::int64_t> end;
-  std::int64_t total = 0;
-  for (int a = node; a >= 1; a >>= 1)
-    for (int y : l.far[a]) box.push_back(y), end.push_back(total += t.size(y));
-  for (int i = 1; i <= count && total > 0; i++) {
-    const std::int64_t q = std::int64_t(pseudo_random(node, seed, i) % std::uint64_t(total));
-    const std::size_t b = std::upper_bound(end.begin(), end.end(), q) - end.begin();
-    out.push_back(t.end[box[b]] - int(end[b] - q));
-  }
+  std::vector<int> out;
+  if (far_size(t, l, node) == 0) return out;
+  for (int i = 1; i <= count; i++)
+    for (int a = node; a >= 1; a >>= 1) {
+      std::int64_t q = std::int64_t(pseudo_random(a, seed, i) % std::uint64_t(far_size(t, l, a)));
+      const auto y = std::find_if(l.far[a].begin(), l.far[a].end(), [&](int b) { return (q -= t.size(b)) < 0; });
+      if (y == l.far[a].end()) continue;
+      out.push_back(t.end[*y] + int(q));
+      break;
+    }
   return out;
 }
 
