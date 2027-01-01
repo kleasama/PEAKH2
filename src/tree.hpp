@@ -22,6 +22,7 @@ struct Tree {
   int count(int level) const { return 1 << level; }
   int nodes() const { return 2 << depth; }
   int size(int t) const { return end[t] - beg[t]; }
+  std::vector<int> positions(int t) const;  // beg[t] .. end[t] - 1
 };
 int level_of(int node);
 

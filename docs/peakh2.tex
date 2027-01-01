@@ -2114,7 +2114,8 @@ file (\code{src/}) & content & chapter\\
 \code{kernel_rwg} & \code{RwgKernel}: rules of the input, DoFs and edges, entries, plane wave, far field, memory of touching pairs; only with PEAKMOM & \ref{ch:integral}, \ref{ch:notes}\\
 \code{far_pairs} & SIMD blocks of far triangle pairs & \ref{ch:notes}\\
 \code{context} & options and their checks, counters, data that all modules share, matrix entries, vector segments between 2 levels & \ref{ch:conventions}, \ref{ch:h2}\\
-\code{h2.hpp}, \code{h2_build} & \code{H2}; scaling, nested ID and its test, coupling and near blocks & \ref{ch:h2}\\
+\code{h2.hpp}, \code{h2_build} & \code{H2}; \code{build_h2}: order of the build, scaling, near and coupling blocks & \ref{ch:h2}\\
+\code{h2_id} & nested ID of 1 level: samples, their test, entries for the parent and the couplings & \ref{ch:h2}\\
 \code{h2_recompress}, \code{h2_apply} & Gram recompression; product & \ref{sec:recompress}, \ref{sec:apply}\\
 \code{pivot} & work on a box: basis extension, LU with the guard \eqref{eq:guard}, records; no MPI & \ref{ch:rss}\\
 \code{rss_factor} & RS-S LU: class \code{Elimination} with levels, colour rounds, level change, root assembly & \ref{ch:rss}, \ref{ch:parallel}\\

@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <functional>
+#include <numeric>
 #include <stdexcept>
 
 #include "threads.hpp"
@@ -30,6 +31,11 @@ double diam(const Box3& a) {
   return d > 0 && std::max(diam(a), diam(b)) <= eta * d;
 }
 int level_of(int node) { return std::bit_width(unsigned(node)) - 1; }
+std::vector<int> Tree::positions(int t) const {
+  std::vector<int> v(size(t));
+  std::iota(v.begin(), v.end(), beg[t]);
+  return v;
+}
 
 namespace {
 // 1 DoF.  The sort moves the points with the numbers, so it reads the memory in order.

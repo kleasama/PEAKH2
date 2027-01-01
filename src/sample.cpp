@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
 #include <tuple>
 #include <utility>
 
@@ -74,8 +73,7 @@ Spread spread_points(const Tree& t, const std::vector<double>& x) {
   for (int l = t.depth; l >= 0; l--)
     pfor(t.count(l), [&](std::int64_t i) {
       const int b = t.first(l) + int(i);
-      std::vector<int> from(l == t.depth ? t.size(b) : 0);
-      std::iota(from.begin(), from.end(), t.beg[b]);
+      std::vector<int> from = l == t.depth ? t.positions(b) : std::vector<int>();
       if (l < t.depth)
         for (int ch : {2 * b, 2 * b + 1}) from.insert(from.end(), s.at[ch].begin(), s.at[ch].end());
       farthest_points(x, from, t.box[b], s.at[b], s.gap[b]);

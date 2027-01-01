@@ -58,7 +58,7 @@
 - id: par.input
   is: all processes use the points of process 0; options or points that differ are an error on all
   doc: [sec:errors, tab:errors]
-  src: [src/context.cpp#common_points, src/h2_build.cpp#tree_points]
+  src: [src/context.cpp#common_points, src/h2_id.cpp#tree_points]
   uses: [par.errors, par.share]
   tests: [test.input]
 - id: par.wires
