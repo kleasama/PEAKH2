@@ -14,7 +14,10 @@ template <class V, class F>
 void pfor_each(V&& v, const F& f) {
   pfor(std::int64_t(v.size()), [&](std::int64_t i) { f(v[std::size_t(i)]); });
 }
-// Tasks of microseconds that need results of earlier ones.  After an exception no other task starts.
+// Tasks that need results of earlier ones: pgraph for large tasks with loops inside (LU), pfor_in_order for tasks of
+// microseconds (solve).  After an exception no other task starts.
+// f(i) starts after the end of f(j) for each j < i in before[i].  The threads without a task take parts of the loops.
+void pgraph(const std::vector<std::vector<int>>& before, const std::function<void(int)>& f);
 // f(i, wait) starts in ascending order of i.  In it, wait(j) returns after the end of f(j), j < i; for j < 0 at once.
 // A thread that waits does no other work.
 using Wait = std::function<void(int)>;

@@ -51,6 +51,20 @@ void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f) {
   err.rethrow();
 }
 
+void pgraph(const std::vector<std::vector<int>>& before, const std::function<void(int)>& f) {
+  const int n = int(before.size());
+  std::vector<char> name(n);  // name[i] has no value: its address is the name of task i for OpenMP
+  FirstError err;
+#pragma omp parallel
+#pragma omp single
+  for (int i = 0; i < n; i++) {
+    const std::vector<int>& first = before[i];
+#pragma omp task depend(iterator(std::size_t k = 0 : first.size()), in : (name[first[k]])) depend(out : (name[i]))
+    if (!err.found()) err.guard([&] { f(i); });
+  }
+  err.rethrow();
+}
+
 void pfor_in_order(int n, const std::function<void(int, const Wait&)>& f) {
   constexpr int kPolls = 100000;  // about 0.1 ms; then other programs can have the core
   struct Stop {};

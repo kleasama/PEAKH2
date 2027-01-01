@@ -1,4 +1,6 @@
 // Ownership map (any process count, 1 process is sufficient) and the block exchange.
+#include <omp.h>
+
 #include <algorithm>
 #include <climits>
 #include <map>
@@ -285,14 +287,25 @@ TEST(a_spent_map_keeps_only_its_large_blocks_for_the_send) {
 
 // All phase times are sums over many scopes.
 TEST(a_timer_adds_the_time_of_each_scope) {
-  const double begin = MPI_Wtime();
+  const double begin = omp_get_wtime();
   double sum = 1;
   for (int scope = 0; scope < 2; scope++) {
     const Timer timer{sum};
-    while (MPI_Wtime() - timer.start < 1e-3) {}
+    while (omp_get_wtime() - timer.start < 1e-3) {}
   }
   CHECK_LE(1 + 1.999e-3, sum);
-  CHECK_LE(sum, 1 + 1e-9 + (MPI_Wtime() - begin));
+  CHECK_LE(sum, 1 + 1e-9 + (omp_get_wtime() - begin));
+}
+
+// Each of t threads adds n scopes of 1 s: together n s, and no part is lost.
+TEST(timers_of_parallel_tasks_add_up_to_the_time_of_the_step) {
+  const int n = 100000;
+  const double begin = omp_get_wtime();
+  double sum = 0;
+#pragma omp parallel num_threads(4)
+  for (int i = 0; i < n; i++) Timer{sum, omp_get_wtime() - 1};
+  CHECK_LE(n - 1e-3, sum);
+  CHECK_LE(sum, n + 1e-3 + (omp_get_wtime() - begin));
 }
 
 TEST(exchange_rejects_a_message_above_the_count_limit) {

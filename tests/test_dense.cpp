@@ -475,6 +475,49 @@ TEST(inner_loops_run_each_task_one_time_and_throw) {
   CHECK(std::count(n.begin(), n.end(), 2) == 400);
 }
 
+// Task i waits for the tasks i - 7 and i / 2: it finds both complete.
+TEST(pgraph_runs_each_task_one_time_after_its_predecessors) {
+  const int n = 500;
+  std::vector<std::vector<int>> before(n);
+  for (int i = 1; i < n; i++) {
+    before[i].push_back(i / 2);
+    if (i >= 7) before[i].push_back(i - 7);
+  }
+  std::vector<std::atomic<int>> runs(n);
+  std::atomic<int> early{0};
+  pgraph(before, [&](int i) {
+    early += (i >= 1 && runs[i / 2] != 1) || (i >= 7 && runs[i - 7] != 1);
+    runs[i]++;
+  });
+  CHECK(early == 0);
+  CHECK(std::all_of(runs.begin(), runs.end(), [](const auto& r) { return r == 1; }));
+  pgraph({}, [&](int) { early++; });
+  CHECK(early == 0);
+}
+
+// Tasks 0 and 1 run at the same time: they meet.  Task 2 is alone: both threads meet in its loop.
+TEST(pgraph_gives_each_thread_a_task_or_a_part_of_a_loop) {
+  const int before = omp_get_max_threads();
+  omp_set_num_threads(2);
+  Meeting tasks, loop;
+  pgraph({{}, {}, {0, 1}}, [&](int i) {
+    if (i < 2) tasks.wait();
+    else pfor(2, [&](std::int64_t) { loop.wait(); });
+  });
+  omp_set_num_threads(before);
+}
+
+TEST(pgraph_starts_no_task_after_an_exception) {
+  std::atomic<int> runs{0};
+  std::vector<std::vector<int>> chain(50);
+  for (int i = 1; i < 50; i++) chain[i].push_back(i - 1);
+  CHECK_THROWS(pgraph(chain, [&](int i) {
+    runs++;
+    if (i == 20) throw std::range_error("task");
+  }), std::range_error);
+  CHECK(runs == 21);
+}
+
 // v[i] = v[i - 1] + v[i / 2] needs the earlier tasks; the times of the tasks differ.
 TEST(pfor_in_order_gives_each_task_the_results_it_waits_for) {
   const int n = 3000;

@@ -1,6 +1,7 @@
 // Elimination phase of the RS-S LU: levels, colour rounds, level change, root.  (alg:rss)
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "rss.hpp"
 #include "threads.hpp"
@@ -19,7 +20,7 @@ struct Slot {  // block (b, x), side kRow, or (x, b), side kCol, of the pivot bo
 struct Range {
   std::size_t begin, end;
 };
-struct Round {  // the blocks of 1 colour round
+struct Round {  // the blocks of some boxes of 1 colour
   struct Box {
     int b;
     std::array<Range, 2> ring, near;  // [side]: its slots
@@ -75,10 +76,10 @@ class Elimination {
   Factors run();
 
  private:
-  // Start of a level, start of a colour round.
   void open_level(int level);
   void take_bases(int level);
-  Round open_round(const std::vector<int>& colour);
+  void eliminate_level(const std::vector<std::vector<int>>& colours);
+  Round open_round(const std::vector<int>& boxes);
 
   // 1 colour round: the compute steps K0 to K3 and the message waves W1 to W3.
   void eliminate(const Round& r);
@@ -135,7 +136,7 @@ Factors Elimination::run() {
   for (int l = t.depth; l >= top; l--) {
     open_level(l);
     take_bases(l);
-    for (const auto& colour : colour_level(t, c_.lists, l)) eliminate(open_round(colour));
+    eliminate_level(colour_level(t, c_.lists, l));
     share_max(c_.comm, f_.kept);
     if (l > top) assemble_parents(l - 1);
   }
@@ -184,8 +185,30 @@ void Elimination::take_bases(int l) {
   });
 }
 
-// The boxes of the colour that touch this process, and the slots of their blocks.
-Round Elimination::open_round(const std::vector<int>& colour) {
+// Several processes: colour by colour, because the blocks of a colour travel together.  1 process: a box waits only for
+// its near and ring partners of a lower colour.  Other boxes have no common block with it: equal bits.  (sec:boxgraph)
+void Elimination::eliminate_level(const std::vector<std::vector<int>>& colours) {
+  std::vector<int> order, place(c_.tree.nodes());  // 1 process: the boxes of the level; [box]: its index in order
+  for (const auto& colour : colours) {
+    std::vector<int>& boxes = f_.levels.back().colours.emplace_back();
+    std::copy_if(colour.begin(), colour.end(), std::back_inserter(boxes), [&](int b) { return touches_[b]; });
+    if (c_.procs > 1) eliminate(open_round(boxes));
+    else for (int b : boxes) place[b] = int(order.size()), order.push_back(b);
+  }
+  if (c_.procs > 1) return;
+  std::vector<std::vector<int>> before(order.size());
+  for (int i = 0; i < int(order.size()); i++)
+    for (const auto* partners : {&c_.lists.near[order[i]], &c_.lists.ring[order[i]]})
+      for (int x : *partners)
+        if (place[x] < i) before[i].push_back(place[x]);
+  const std::ptrdiff_t old = std::ssize(f_.trace);
+  pgraph(before, [&](int i) { eliminate(open_round({order[i]})); });
+  std::stable_sort(f_.trace.begin() + old, f_.trace.end(),
+                   [&](const auto& u, const auto& v) { return place[u[0]] < place[v[0]]; });
+}
+
+// The slots of the blocks of some boxes of 1 colour.
+Round Elimination::open_round(const std::vector<int>& boxes) {
   Factors::Level& lv = f_.levels.back();
   Round r{lv.g, lv.h, {}, {}, {}};
   const auto append = [&](std::vector<Slot>& slots, const std::vector<int>& partners, int b, Side side) {
@@ -194,10 +217,7 @@ Round Elimination::open_round(const std::vector<int>& colour) {
       if (x != b) slots.push_back({b, x, side, side == kRow ? c_.owner.own(b, x) : c_.owner.own(x, b)});
     return Range{begin, slots.size()};
   };
-  std::vector<int>& boxes = lv.colours.emplace_back();
-  for (int b : colour) {
-    if (!touches_[b]) continue;
-    boxes.push_back(b);
+  for (int b : boxes) {
     const auto &ring = c_.lists.ring[b], &near = c_.lists.near[b];
     r.boxes.push_back({b,
                        {append(r.ring, ring, b, kRow), append(r.ring, ring, b, kCol)},
@@ -206,7 +226,7 @@ Round Elimination::open_round(const std::vector<int>& colour) {
   return r;
 }
 
-// Eliminates the redundant unknowns of all boxes of 1 colour.  The blocks that a wave receives are free after the
+// Eliminates the redundant unknowns of some boxes of 1 colour.  The blocks that a wave receives are free after the
 // step that follows it.  (fig:round, tab:messages)
 void Elimination::eliminate(const Round& r) {
   extend_and_pivot(r, send_grams(r, form_grams(r)));  // K0, W1, K1
@@ -352,6 +372,7 @@ void Elimination::schur_update(const Round& r, const BlockMap& received) {
     for (std::size_t g = box.near[kCol].begin; g < box.near[kCol].end; g++)
       if (c_.owner.in_group(c_.rank, r.near[g].x)) rows.push_back({g, box.near[kRow], 0, 0, {}});
   pfor_each(rows, [&](UpdateRow& row) { update_row(r, panel, row); });
+#pragma omp critical(ph2_schur)
   for (const UpdateRow& row : rows) {
     c_.st.updates += row.done;
     c_.st.skipped += row.skipped;

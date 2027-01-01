@@ -1,6 +1,7 @@
 // Ownership map and the one exchange primitive of the solver.
 #pragma once
 #include <mpi.h>
+#include <omp.h>
 
 #include <cstdint>
 #include <functional>
@@ -61,11 +62,16 @@ struct CommStats {
   std::int64_t bytes = 0, messages = 0;  // 1 message for each destination of an exchange, 1 for a broadcast
   double seconds = 0;
 };
-// Adds the time of its scope to a counter.
+// Adds the time of its scope to a counter.  In a task of a parallel region: 1/t of it, so that the tasks of t threads
+// add up to about the time of the step.
 struct Timer {
   double& sum;
-  double start = MPI_Wtime();
-  ~Timer() { sum += MPI_Wtime() - start; }
+  double start = omp_get_wtime();
+  ~Timer() {
+    const double part = (omp_get_wtime() - start) / omp_get_num_threads();
+#pragma omp atomic
+    sum += part;
+  }
 };
 
 // A set of block copies.  Each process adds the same items (or at least all items it sends or

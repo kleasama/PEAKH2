@@ -379,9 +379,11 @@ TEST(trace_lists_each_update_once) {
 }
 
 // Plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
-// P = 1, 3, 6: 1.17, 1.28, 1.45.  If a process keeps the panels of all rounds: 1.70, 2.18 for P = 3, 6.
+// P = 1 (t 1 to 4), 3, 6: 1.16, 1.28, 1.45.  If a process keeps the panels of all rounds: 1.70, 2.18 for P = 3, 6.
+// 1 process with t threads has at most t open boxes.  An open box needs at most 0.1 beside the LU (t = 1: 0.09).
 TEST(memory_of_the_factorisation) {
   const int p = check::procs();
+  const double open = 0.1 * omp_get_max_threads();
   const auto a = plates(1152);
   for (bool keep : {false, true}) {
     Options o = options(1e-4);
@@ -396,17 +398,19 @@ TEST(memory_of_the_factorisation) {
       const auto lu = s.context().st.b_factor;
       CHECK(mem::current() - base == h2 + lu);
       CHECK(s.context().st.b_peak == mem::peak());
-      CHECK_LE(double(mem::peak() - base - h2) / double(lu), p == 1 ? 1.2 : p == 3 ? 1.32 : 1.5);
+      CHECK_LE(double(mem::peak() - base - h2) / double(lu), p == 1 ? 1.1 + open : p == 3 ? 1.32 : 1.5);
     }
   }
   if (p > 1) return;
-  const auto n = needle(2000);  // large fill: the terms of the Grams are free before the pivots
+  // Large fill: the terms of the Grams are free before the pivots.  If not, t = 1 gives 1.104 in place of 1.085.  Only
+  // t = 1 finds this fault: with more threads the order of the boxes changes the peak more.
+  const auto n = needle(2000);
   Solver s(*n, options(1e-8, 16));
   s.build();
   const auto base = mem::current() - s.context().st.b_h2;
   mem::reset_peak();
   s.factor();
-  CHECK_LE(double(mem::peak() - base) / double(s.context().st.b_factor), 1.1);  // 1.09
+  CHECK_LE(double(mem::peak() - base) / double(s.context().st.b_factor), 1 + open);
 }
 
 // A process handles only the boxes with a near or ring partner here.

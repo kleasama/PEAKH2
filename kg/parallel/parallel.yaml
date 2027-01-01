@@ -74,6 +74,12 @@
   src: [src/rss_factor.cpp#Elimination::eliminate]
   uses: [par.owner, par.wires, rss.pivot, rss.panel, rss.update, rss.screen, dense.pfor]
   tests: [test.bits, test.rss]
+- id: par.boxgraph
+  is: "P = 1, no rounds: a box starts when its near and ring partners of a lower colour are complete"
+  doc: [sec:boxgraph]
+  src: [src/rss_factor.cpp#Elimination::eliminate_level]
+  uses: [par.round, dense.pgraph, tree.colour]
+  tests: [test.bits, test.loops]
 - id: par.bits
   is: "equal bits for any P, t (not residual, condition): 1 writer, fixed order, no rounded sum over P"
   doc: [prop:bits, tab:bits]
@@ -93,7 +99,7 @@
   uses: [dense.lu, par.stats]
   tests: [test.root, test.bits]
 - id: par.approaches
-  is: "3 designs compared: subdomain RS-S, owner-computes rounds (chosen), task graph"
+  is: "3 designs compared: subdomain RS-S, owner-computes rounds (chosen), task graph (chosen for P = 1)"
   doc: [ch:parallel]
   uses: [par.round]
 - id: par.cost

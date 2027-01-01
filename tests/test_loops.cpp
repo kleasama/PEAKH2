@@ -40,6 +40,13 @@ void pfor_in_order(int n, const std::function<void(int, const Wait&)>& f) {
   };
   for (int i = 0; i < n; i++) run(last_first ? n - 1 - i : i);
 }
+void pgraph(const std::vector<std::vector<int>>& before, const std::function<void(int)>& f) {
+  if (before.size() > 1) bodies.insert(f.target_type());
+  pfor_in_order(int(before.size()), [&](int i, const Wait& wait) {
+    for (int j : before[i]) wait(j);
+    f(i);
+  });
+}
 void pdo(int rows, const std::vector<std::function<void()>>& f) {
   if (rows > 64 && f.size() > 1) bodies.insert(f[0].target_type());
   for (const auto& g : f) g();
@@ -66,13 +73,17 @@ TEST(each_task_waits_for_its_input) {
   PointCloud row = ellipsoid(1600, {1, 0.6, 0.35});
   for (int i = 0; i < 1600; i++) row.x[3 * i] += 4 * (i % 8);
   for (const KernelPtr& a : {body(1500), KernelPtr(new PointKernel(row, 5))}) {
-    Solver s(*a, options(1e-4, 50), MPI_COMM_SELF);
+    Options o = options(1e-4, 50);
+    o.keep_h2 = true;
+    Solver s(*a, o, MPI_COMM_SELF);
     s.build();
     s.factor();
     const Local b = s.scatter(rhs(a->size(), 2)), x = s.solve(b);
     last_first = true;
     CHECK(abs_diff(s.solve(b).m, x.m) == 0);
+    s.factor();
     last_first = false;
+    CHECK(abs_diff(s.solve(b).m, x.m) == 0);
   }
 }
 
@@ -108,7 +119,7 @@ TEST(each_loop_has_several_tasks) {
       {"basis_grams", 1}, {"grams_at_owners", 1}, {"unpack", 1}, {"remote_terms", 1}, {"parent_terms", 1},
       {"weights", 1}, {"truncate", 1}, {"project_couplings", 1},
       {"h2_apply", 1}, {"up_sweep", 1}, {"remote_products", 1}, {"down_sweep", 1}, {"add_near", 1},
-      {"take_bases", 1}, {"form_grams", 1}, {"extend_and_pivot", 2}, {"eliminate_box", 1},
+      {"take_bases", 1}, {"eliminate_level", 1}, {"form_grams", 1}, {"extend_and_pivot", 2}, {"eliminate_box", 1},
       {"form_panels", 1},
       {"find_panels", 1}, {"schur_update", 1}, {"update_row", 1}, {"assemble_parents", 1}, {"send_child_blocks", 1},
       {"assemble_root", 2}, {"RootLu::factor", 1},

@@ -70,6 +70,12 @@
   doc: [sec:threads]
   src: [src/threads.cpp#pfor, src/threads.hpp#pfor_each]
   tests: [test.dense, test.loops]
+- id: dense.pgraph
+  is: large tasks that wait for others (OpenMP depend); the loops in a task feed the free threads
+  doc: [sec:boxgraph]
+  src: [src/threads.cpp#pgraph]
+  uses: [dense.pfor]
+  tests: [test.dense, test.loops]
 - id: dense.in_order
   is: short tasks that start in order and wait for earlier ones, in 1 parallel region without barriers
   doc: [sec:threads, sec:solvetasks]

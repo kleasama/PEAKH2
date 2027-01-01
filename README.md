@@ -141,15 +141,15 @@ LU, default options, `eps` 1e-4, 1 thread.
 
 | kernel | N | k (1/m) | P | dense matrix (MB) | saved, build (%) | saved, LU (%) |
 |---|---:|---:|---:|---:|---:|---:|
-| point kernel | 8 000 | 10 | 1 | 1 024 | 83.4 | 80.0 |
-| point kernel | 32 000 | 10 | 1 | 16 384 | 96.6 | 95.8 |
-| point kernel | 32 000 | 10 | 4 | 16 384 | 96.1 | 95.2 |
+| point kernel | 8 000 | 10 | 1 | 1 024 | 83.5 | 79.9 |
+| point kernel | 32 000 | 10 | 1 | 16 384 | 96.6 | 95.9 |
+| point kernel | 32 000 | 10 | 4 | 16 384 | 96.2 | 95.3 |
 | point kernel | 128 000 | 10 | 1 | 262 144 | 99.2 | 99.0 |
-| RWG, CFIE sphere | 5 880 | 5 | 1 | 553 | 62.0 | 40.8 |
-| RWG, CFIE sphere | 5 880 | 5 | 4 | 553 | 43.7 | 26.8 |
-| RWG, CFIE sphere | 12 000 | 10 | 1 | 2 304 | 75.2 | 63.1 |
-| RWG, CFIE sphere | 12 000 | 10 | 4 | 2 304 | 69.5 | 60.0 |
-| RWG, CFIE sphere | 48 000 | 10 | 1 | 36 864 | 95.6 | 92.3 |
+| RWG, CFIE sphere | 5 880 | 5 | 1 | 553 | 62.1 | 40.4 |
+| RWG, CFIE sphere | 5 880 | 5 | 4 | 553 | 44.1 | 26.9 |
+| RWG, CFIE sphere | 12 000 | 10 | 1 | 2 304 | 75.2 | 63.2 |
+| RWG, CFIE sphere | 12 000 | 10 | 4 | 2 304 | 69.7 | 60.1 |
+| RWG, CFIE sphere | 48 000 | 10 | 1 | 36 864 | 95.6 | 92.2 |
 
 Plan 55 to 75 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
 with N = 12 000 agrees with the Mie series to 0.6 %. No run on more than 1 node or 4 cores exists: handbook, "All limits".

@@ -709,7 +709,7 @@ Distance above 2 means
 (b)~$(B,M)\in\Near(B')^2$ needs $B\in\Near(B')$: excluded. The same for $(M,B)$.
 (c)~$(B,M)=(M',B')$ needs $B'=M\in\Ring(B)$: excluded. $(B,M)=(B',M')$ needs $B=B'$: excluded.
 \end{proof}
-So the boxes of a colour commute exactly. They run at the same time without locks. The result does not depend on their order.
+So the boxes of a colour commute exactly. They run at the same time without locks. The result does not depend on their order. The proof uses the distance only: it holds for each 2 boxes with a distance above 2, also of different colours (Section~\ref{sec:boxgraph}).
 
 The number of colours is at least $\nu+1$ and at most $\nu^2+1$, $\nu=\max_B\nu_B$ \cite{gebremedhin2005}. Table~\ref{tab:lists} gives an example.
 \begin{table}[H]
@@ -1225,7 +1225,7 @@ root tiles & & & & & & $\bullet$ & $\bullet$\\
 \midrule
 % MEASURE: mem::current and mem::peak after each phase, ph2_run case ellipsoid n 4000 k 5 (keys MB_h2, MB_factor, MB_peak_max)
 MB at the end of the phase & \multicolumn{2}{c}{28.6} & 11.9 & 56.0 & \multicolumn{2}{c}{65.6} & 65.6\\
-MB, peak in the phase & \multicolumn{2}{c}{34.6} & 35.6 & 56.1 & \multicolumn{2}{c}{84.3} & --\\
+MB, peak in the phase & \multicolumn{2}{c}{34.6} & 35.6 & 56.1 & \multicolumn{2}{c}{81.8} & --\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1360,7 +1360,7 @@ Table~\ref{tab:lutol} compares this rule with $\varepsilon_\text{LU}=\varepsilon
 Other cases have a wider range: factors 0 to 34\,\%, messages 3 to 32\,\%, residual 1.1 times smaller; for $N=32\,000$ of Table~\ref{tab:scaling} the LU needs 30 to 35\,\% more time. For the same residual a larger $\varepsilon$ is sufficient: then build and LU together need 5 to 17\,\% less time for RWG functions, but 4 to 13\,\% more time and 6\,\% more memory for the point kernel.
 \begin{table}[htbp]
 \centering
-\caption{Tolerance of the LU, $P=1$, $t=4$, least and largest time of 3 runs in turn, machine of Table~\ref{tab:scaling}. Messages: of the LU, $P=3$, $t=1$. Rows with $\varepsilon_\text{LU}=\varepsilon$: \code{lu_factor} 1, \code{screen} 200. EFIE, CFIE: RWG sphere, $N=5880$, $\kappa=5$; point kernel \eqref{eq:second}: $N=16\,000$, $\kappa=10$.}\label{tab:lutol}
+\caption{Tolerance of the LU, $P=1$, $t=4$, least and largest time of 3 runs in turn, machine of Table~\ref{tab:scaling}. Messages: of the LU, $P=3$, $t=1$. Rows with $\varepsilon_\text{LU}=\varepsilon$: \code{lu_factor} 1, \code{screen} 200. EFIE, CFIE: RWG sphere, $N=5880$, $\kappa=5$; point kernel \eqref{eq:second}: $N=16\,000$, $\kappa=10$. Program: LU in colour rounds, not in the graph of Section~\ref{sec:boxgraph}.}\label{tab:lutol}
 \begin{tabular}{@{}llllccrr@{}}
 \toprule
  & & & & \multicolumn{2}{c}{time (s)} & \multicolumn{2}{c}{data (MB)}\\
@@ -1685,7 +1685,7 @@ By \eqref{eq:elementsize} the first factor is about the ratio of the largest to 
 %======================================================================================
 \chapter{Parallel execution}
 \label{ch:parallel}
-The LU runs in colour rounds with fixed owners: equal bits for any $P$ and $t$. An elimination by subdomains \cite{liang2024,liang2026} sends fewer messages, but its result depends on $P$. In an asynchronous task graph \cite{deshmukh2023} the order is difficult to control.
+The LU runs in colour rounds with fixed owners: equal bits for any $P$ and $t$. An elimination by subdomains \cite{liang2024,liang2026} sends fewer messages, but its result depends on $P$. An asynchronous task graph \cite{deshmukh2023} has no wait at the end of a step; 1 process runs its boxes in this way (Section~\ref{sec:boxgraph}). With messages the order is difficult to control.
 
 \section{Ownership}
 \label{sec:ownership}
@@ -1722,7 +1722,7 @@ The group of a child is a subset of the group of its parent. All processes compu
 
 \section{Colour round}
 \label{sec:round}
-\code{Elimination::eliminate} eliminates all boxes of a colour in 4 compute steps K0 to K3 with 3 message waves W1 to W3 (Figure~\ref{fig:round}, Table~\ref{tab:messages}). Each step and each wave is a function of \code{Elimination}.
+With $P>1$ \code{Elimination::eliminate} eliminates all boxes of a colour in 4 compute steps K0 to K3 with 3 message waves W1 to W3 (Figure~\ref{fig:round}, Table~\ref{tab:messages}). Each step and each wave is a function of \code{Elimination}.
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[node distance=6mm]
@@ -1767,7 +1767,7 @@ root & $S\times S$ block & $k_X\times k_Y$ & $\own(X,Y)$ & tile owners\\
 \end{itemize}
 
 \paragraph{Slots.}
-A slot is a triple (pivot box $B$, partner box, side). \code{Elimination::open_round} makes 1 array of slots for all rings and 1 for all neighbours of the colour; for each box first the row side, then the column side. Each compute step is 1 \code{pfor} over an array. A result that is used in the round only has the index of its slot, not a map entry.
+A slot is a triple (pivot box $B$, partner box, side). \code{Elimination::open_round} makes 1 array of slots for all rings and 1 for all neighbours of its boxes; for each box first the row side, then the column side. Each compute step is 1 \code{pfor} over an array. A result that is used in the round only has the index of its slot, not a map entry.
 \paragraph{Open level.}
 \code{Elimination::open_level} inserts the map entries of all $G_{XY}$, $H_{XY}$ and $\Phi_{XY}$ of this process at the start of a level; the matrices are empty. After that no loop changes a map. So the threads look up blocks without locks.
 \paragraph{Messages of the build.}
@@ -1887,22 +1887,36 @@ An exchange has few open messages: at most 240 sends and receives of 1 process f
 
 \section{Threads}
 \label{sec:threads}
-The threads of a process share the block operations of a step. All parallel work uses 4 functions of \code{threads.hpp}:
+The threads of a process share the block operations of a step. All parallel work uses 5 functions of \code{threads.hpp}:
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \code{pfor(n, f)}: OpenMP loop over the tasks \code{f(0)} to \code{f(n-1)}, dynamic schedule, chunk 1. A task is 1 block operation. It writes only its own output.
 \item \code{pfor_each(v, f)}: the same with a task for each element of a vector. \code{pdo}: a few different statements, in parallel if a condition holds.
+\item \code{pgraph(before, f)}, for large tasks with loops inside: \code{f(i)} starts after the tasks \code{before[i]}. OpenMP tasks with \code{depend} (Section~\ref{sec:boxgraph}).
 \item \code{pfor_in_order(n, f)}, for tasks of microseconds: they start in ascending order, and \code{wait(j)} in task $i>j$ returns after the end of task $j$ (Section~\ref{sec:solvetasks}). Task $j$ has a thread already, so there is no deadlock. A thread that waits polls about 0.1\,ms, then it offers its core to other programs.
 \end{itemize}
 % MEASURE: 16 tasks of 0.1 us in a pfor, 4 threads, machine of tab:scaling (no program of the repository)
 A \code{pfor} costs 3\,\textmu s for 4 threads, but 55\,\textmu s with \code{OMP_WAIT_POLICY=passive}, because the threads sleep between 2 loops. A product of a panel and a vector needs less than 1\,\textmu s. So a sweep with a loop for each colour (hundreds of loops) is slower with threads than without.
+
+% MEASURE: trial versions, each with 1 of the 2 functions in the solve and in the LU, 1x4: points in the unit cube, N 16000, k 5, eps 1.1e-3; CFIE sphere, N 12000, k 10, eps 1.4e-4 (no program of the repository)
+Neither \code{pgraph} nor \code{pfor_in_order} is sufficient for both sweeps and LU. In the solve the tasks of OpenMP cost more than the products: 56\,ms in place of 15\,ms (points in a cube, $N=16\,000$, 4 threads). In the LU a thread that waits in \code{pfor_in_order} does not help with the large boxes: 1.82\,s in place of 1.68\,s (RWG sphere, $N=12\,000$, 4 threads).
+
 Rules:
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \code{pfor} inside \code{pfor}: the inner tasks go to the threads that have no work (Section~\ref{sec:boxthreads}).
 \item BLAS has 1 thread: \code{set_blas_threads(1)} in the constructor of \code{Solver}. Threaded BLAS inside \code{pfor} would use more threads than cores, and its bits depend on the number of threads.
 \item Only the main thread calls MPI: \code{MPI_THREAD_FUNNELED} is sufficient.
-\item No loop changes a map of blocks. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid. Tasks share only the atomic counters of bytes and the memory of touching pairs, which has 1 lock for each of its 1024 maps (Algorithm~\ref{alg:nearpairs}).
+\item No loop changes a map of blocks. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid. Tasks share only the atomic counters of bytes and times, the counters and the trace of the Schur updates (1 critical section in \code{schur_update}) and the memory of touching pairs, which has 1 lock for each of its 1024 maps (Algorithm~\ref{alg:nearpairs}).
 \item The first exception of a loop is thrown again after the loop on the thread that started the loop.
 \end{itemize}
+
+\section{Graph of the boxes}
+\label{sec:boxgraph}
+1 process sends no messages, so its boxes do not need rounds. \code{Elimination::eliminate_level} gives the boxes of a level to \code{pgraph}:
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Box $B$ starts when all boxes of $\Near(B)\cup\Ring(B)$ with a lower colour are complete. It does the steps K0 to K3 alone.
+\item If fewer boxes can start than there are threads, the free threads take tasks of the loops in a box (Section~\ref{sec:boxthreads}).
+\end{itemize}
+2 boxes that run at the same time have a distance above 2, so they have no common block (Proposition~\ref{prop:disjoint}). 2 boxes with a common block keep the order of their colours. So each block gets the same operations in the same order as in the rounds: equal bits. Only the trace gets its entries in another order; a sort restores it. A level has 1 parallel region in place of 6 for each colour, and no thread waits for the slowest box of a colour. The next level starts after the last box. At most $t$ boxes are open at one time, each with its Grams.
 
 \section{Tasks of the solve}
 \label{sec:solvetasks}
@@ -2003,7 +2017,7 @@ $H_p$: the largest memory of process $p$ in bytes, as the system reports it (\co
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n $P build/release/ph2_run n 1 (P = 1, 2, 4: (1 - saved_build / 100) 16e-6 MB); case rwg n 9 k 5 with P = 1
 $H_p$ also contains the libraries and MPI (19\,MB for $N=1$), the data of the kernel and all work arrays; memory that the processes share counts $P$ times. So the value falls with $P$, and it is negative for small $N$: $-12$ and $-53\,\%$ for the RWG sphere with $N=2430$, $P=1$.
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 128000 k 10; case rwg n 14 k 5; case rwg n 40 k 10   (keys saved_build, saved_factor)
-Measured after the build and after the LU, $\varepsilon=10^{-4}$, $P=t=1$: 99.2 and 99.0\,\% for the point kernel with $N=128\,000$; 62 and 41\,\% for the RWG sphere with $N=5880$, 95.6 and 92.3\,\% with $N=48\,000$.
+Measured after the build and after the LU, $\varepsilon=10^{-4}$, $P=t=1$: 99.2 and 99.0\,\% for the point kernel with $N=128\,000$; 62 and 40\,\% for the RWG sphere with $N=5880$, 95.6 and 92.2\,\% with $N=48\,000$.
 \paragraph{Replicated data.}
 Each process holds the data of Table~\ref{tab:replicated}. The kernel rows are for \code{RwgKernel} on a closed mesh with $2N/3$ triangles and $N/3$ vertices.
 \begin{table}[H]
@@ -2072,7 +2086,7 @@ Task $j$ has the time $T_j$. Its chain $S_j\le T_j$ is the longest sequence of i
 \max\Big(\max_jS_j,\ \frac1t\sum_jT_j+\frac12\Big(1-\frac1t\Big)\max_jS_j\Big).
 \label{eq:wave}
 \end{equation}
-Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$, a fit to measured chains ($N=64\,000$, $\kappa=44$) with both bases in parallel. Other tasks: $S_j=T_j$. In the solve the threads of the model wait at the end of each colour; those of the solver do not if $P=1$ (Section~\ref{sec:solvetasks}). The model does not contain the memory bandwidth, network load and noise of the system, or the latency of the large blocks (Section~\ref{sec:exchange}). Its values are no measurement.
+Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$, a fit to measured chains ($N=64\,000$, $\kappa=44$) with both bases in parallel. Other tasks: $S_j=T_j$. In the LU and the solve the threads of the model wait at the end of each colour; those of the solver do not if $P=1$ (Sections~\ref{sec:boxgraph} and~\ref{sec:solvetasks}). The model does not contain the memory bandwidth, network load and noise of the system, or the latency of the large blocks (Section~\ref{sec:exchange}). Its values are no measurement.
 
 \paragraph{Check of the model.}
 % MEASURE: ph2_replay n 32000 k 10 pmax 8 and ph2_run with P = 2 to 8 (keys MB_msg_*, msgs_*); case rwg n 5 k 3; k 1 with P 2
@@ -2169,7 +2183,7 @@ file (\code{src/}) & content & chapter\\
 \endhead
 \bottomrule
 \endfoot
-\code{threads} & \code{pfor}, \code{pfor_each} (1 task for each element), \code{pdo}, \code{pfor_in_order}, number of BLAS threads & \ref{ch:parallel}\\
+\code{threads} & \code{pfor}, \code{pfor_each} (1 task for each element), \code{pdo}, \code{pgraph}, \code{pfor_in_order}, number of BLAS threads & \ref{ch:parallel}\\
 \code{dense} & \code{Mat}, packed Hermitian form, BLAS and LAPACK calls & \ref{ch:data}, \ref{ch:notes}\\
 \code{tree} & tree, lists, colours & \ref{ch:tree}\\
 \code{sample} & far-field samples and test columns of the ID & \ref{ch:h2}\\
@@ -2393,7 +2407,7 @@ suite & checks\\
 \midrule
 \code{test_dense} & ID error \eqref{eq:id-error}, complement, LU, tiles \eqref{eq:tiles}, loops, order and errors of tasks that wait for others\\
 \code{test_tree} & sizes \eqref{eq:sizes}, split \eqref{eq:gap}, cover, colours \eqref{eq:disjoint}, spread points \eqref{eq:spread}, samples, test columns, also of all fields of a vector kernel\\
-\code{test_comm} & owner map \eqref{eq:own}, keys, exchange, also with 2 lists that differ\\
+\code{test_comm} & owner map \eqref{eq:own}, keys, exchange, also with 2 lists that differ; \code{Timer}\\
 \code{test_kernel} & \eqref{eq:second} against finite differences and potentials of a sphere; meshes\\
 \code{test_rwg} & entries \eqref{eq:entry} against point moments and order 32 of PEAKMOM; rules of the mesh (Table~\ref{tab:mesh}); far and touching pairs; plane wave; far field; Mie series\\
 \code{test_h2} & product error for spheres, plates and mixed cell sizes; test of the ID \eqref{eq:idtest}; scaling \eqref{eq:maxscaling}; weights \eqref{eq:weight}; memory\\
@@ -2724,7 +2738,7 @@ Table~\ref{tab:distributed} counts what the processes send and store. The factor
 $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \midrule
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n $P build/release/ph2_run n 4000 k 5   (P = 1, 2, 3, 4; keys MB_msg_*, msgs_factor, MB_factor, MB_peak_max)
-1 & 0 & 0 & 0 & 0 & 65.6 & 84.3\\
+1 & 0 & 0 & 0 & 0 & 65.6 & 81.8\\
 2 & 6.1 & 21.4 & 0.07 & 205 & 65.6 & 43.8\\
 3 & 12.8 & 54.1 & 0.20 & 511 & 65.6 & 33.1\\
 4 & 14.0 & 59.3 & 0.21 & 756 & 65.6 & 22.4\\
@@ -2831,7 +2845,7 @@ Time and memory grow like $N$ for a fixed $\kappa$ (Figure~\ref{fig:cost}). From
 The values for more than 4 cores are \textbf{model values} (Section~\ref{sec:replay}): no run on more than 4 cores or on more than 1 node exists. Table~\ref{tab:replaypairs} compares the pairs $P\times t$ of a fixed number of cores, Figure~\ref{fig:replay} the problem sizes for $t=1$.
 \begin{table}[htbp]
 \centering
-\caption{\textbf{Model}: speedup against $1\times1$ on $P\,t$ cores with $t$ threads for each process. Point kernel, $N=128\,000$, $\kappa=10$: \code{ph2_replay n 128000 k 10 pmax 1024 threads 64}, rates of the machine, program and leaf size of Table~\ref{tab:scaling}.}\label{tab:replaypairs}
+\caption{\textbf{Model}: speedup against $1\times1$ on $P\,t$ cores with $t$ threads for each process. Point kernel, $N=128\,000$, $\kappa=10$: \code{ph2_replay n 128000 k 10 pmax 1024 threads 64}, machine, leaf size and LU tolerance of Table~\ref{tab:scaling}, program: commit 7cc4bd4, but the LU and solve of Sections~\ref{sec:boxgraph} and~\ref{sec:solvetasks}.}\label{tab:replaypairs}
 \setlength{\tabcolsep}{4.2pt}
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay n 128000 k 10 nleaf 50 pmax 1024 threads 64
 \begin{tabular}{@{}rrrrrrrrrrrrrrrr@{}}
@@ -2840,14 +2854,14 @@ The values for more than 4 cores are \textbf{model values} (Section~\ref{sec:rep
 \cmidrule(lr){2-6}\cmidrule(lr){7-11}\cmidrule(l){12-16}
 $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024\\
 \midrule
-1 & 3.9 & 14.5 & 45.8 & 113 & 202 & 3.5 & 9.0 & 17.8 & 29.6 & 37.4 & 3.6 & 9.8 & 19.9 & 24.1 & 25.1\\
-4 & 4.0 & 15.3 & 52.0 & 134 & 237 & 3.9 & 12.6 & 27.9 & 42.8 & 53.1 & 3.8 & 11.9 & 22.5 & 29.3 & 26.4\\
-16 & & 15.4 & 54.5 & 147 & 256 & & 14.2 & 35.5 & 53.4 & 59.2 & & 12.9 & 26.6 & 31.8 & 32.4\\
-64 & & & 55.5 & 151 & 265 & & & 39.8 & 61.8 & 65.7 & & & 29.5 & 36.8 & 34.5\\
+1 & 3.9 & 14.5 & 45.8 & 113 & 202 & 3.4 & 8.9 & 17.4 & 28.1 & 34.8 & 3.6 & 9.8 & 19.9 & 24.1 & 25.1\\
+4 & 4.0 & 15.3 & 52.0 & 134 & 237 & 3.9 & 12.5 & 27.2 & 41.0 & 50.0 & 3.8 & 11.9 & 22.5 & 29.3 & 26.4\\
+16 & & 15.4 & 54.5 & 147 & 256 & & 14.0 & 34.1 & 50.2 & 55.3 & & 12.9 & 26.6 & 31.8 & 32.4\\
+64 & & & 55.5 & 151 & 265 & & & 38.1 & 57.6 & 60.8 & & & 29.5 & 36.8 & 34.5\\
 \bottomrule
 \end{tabular}
 \end{table}
-% MEASURE: for "n 32000 k 10", "n 128000 k 10", "n 512000 k 10", "n 128000 k 44": OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay <n k> nleaf 50 pmax 1024   (speedup / P)
+% MEASURE: for "n 32000 k 10", "n 128000 k 10", "n 512000 k 10", "n 128000 k 44": OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay <n k> nleaf 50 pmax 1024   (speedup / P; n 512000: commit 7cc4bd4)
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
@@ -2858,25 +2872,25 @@ $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$}
 \end{axis}
 \begin{axis}[at={(a.outer south east)},anchor=outer south west,title={LU},width=80mm,height=60mm,xlabel={$P$},xmode=log,ymode=log,log basis x=4,xtick={4,16,64,256,1024},xticklabels={4,16,64,256,1024},xmin=3.4,xmax=1200,ymin=0.008,ymax=1.3,ytick={0.01,0.1,0.5,1},yticklabels={0.01,0.1,0.5,1},grid=major,grid style={gray!25},tick label style={font=\footnotesize},title style={font=\small},legend pos=south west,legend style={font=\footnotesize,draw=none,fill=none},legend cell align=left]
-\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.78)(16,0.422)(64,0.172)(256,0.0614)(1024,0.0174)};
-\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.863)(16,0.563)(64,0.278)(256,0.116)(1024,0.0365)};
+\addplot[blue!70!black,mark=*,thick] coordinates {(4,0.777)(16,0.415)(64,0.166)(256,0.0579)(1024,0.0163)};
+\addplot[orange!90!black,mark=square*,thick] coordinates {(4,0.86)(16,0.557)(64,0.272)(256,0.11)(1024,0.034)};
 \addplot[green!50!black,mark=triangle*,thick] coordinates {(4,0.92)(16,0.701)(64,0.423)(256,0.217)(1024,0.0839)};
-\addplot[black,dashed,mark=o,mark options={solid},thick] coordinates {(4,0.703)(16,0.32)(64,0.117)(256,0.0425)(1024,0.0123)};
+\addplot[black,dashed,mark=o,mark options={solid},thick] coordinates {(4,0.698)(16,0.315)(64,0.114)(256,0.0407)(1024,0.0117)};
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$,{$N=128\,000$, $\kappa=44$}}
 \end{axis}
 \end{tikzpicture}
-\caption{\textbf{Model}: parallel efficiency $T_1/(P\,T_P)$ with $t=1$. Point kernel, $\varepsilon=10^{-4}$, $\kappa=10$ if not given, rates of the machine, program and leaf size of Table~\ref{tab:scaling}, $t_\text{lat}=2$\,$\mu$s, 10\,GB/s.}
+\caption{\textbf{Model}: parallel efficiency $T_1/(P\,T_P)$ with $t=1$. Point kernel, $\varepsilon=10^{-4}$, $\kappa=10$ if not given, machine, leaf size and LU tolerance of Table~\ref{tab:scaling}, program: commit 7cc4bd4, but the LU and solve of Sections~\ref{sec:boxgraph} and~\ref{sec:solvetasks} ($N=512\,000$: 7cc4bd4), $t_\text{lat}=2$\,$\mu$s, 10\,GB/s.}
 \label{fig:replay}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
 % MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 4x1" EPS="1e-4 nleaf 50"   (4x1: 9 runs, 1x4: 12 runs; model time / least measured time)
-\item Model against measurement, $N=128\,000$, model time divided by the least measured time: 1.08 (build), 1.08 (LU), 0.84 (solve) for $4\times1$, but 0.88, 0.57, 0.89 for $1\times4$. So the model is too good for threads; it does not contain the memory bandwidth. A run on a large node must confirm the rows with $t>1$.
+\item Model against measurement, $N=128\,000$, model time divided by the least measured time: 0.96 (build), 1.00 (LU), 0.84 (solve) for $4\times1$, but 0.78, 0.54, 0.89 for $1\times4$. So the model is too good for threads; it does not contain the memory bandwidth. A run on a large node must confirm the rows with $t>1$.
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 128000 k 10 nleaf 50; the same with OMP_NUM_THREADS=4   (key symbolic / N)
 % MEASURE (last sentence): ph2_replay n 32000 k 10 nleaf 50 pmax 256 entry 1e-6   (speedup_build / P)
 \item \emph{Build.} Tree, lists and owner map are the same work on each process: for $N=128\,000$ about $0.44\,\mu$s$\,\times N$ with 1 thread, $0.21\,\mu$s$\,\times N$ with 4. For $P=256$ this is 23\,\% of the build time of the point kernel. RWG entries cost more: with 1.0\,$\mu$s for each entry the efficiency for $N=32\,000$ is 0.91, 0.78, 0.60 for $P=16$, 64, 256.
-\item \emph{LU.} A coarse level has fewer boxes than $P\,n_\text{col}$, so the speedup for $N=128\,000$ stays below 66. Threads help because they share the work in a box; the QR and the eigenvalue solver of K1 stay serial.
+\item \emph{LU.} A coarse level has fewer boxes than $P\,n_\text{col}$, so the speedup for $N=128\,000$ stays below 61. Threads help because they share the work in a box; the QR and the eigenvalue solver of K1 stay serial.
 \item \emph{Solve.} It runs the same rounds as the LU in both sweeps, so its speedup stops at about 37. Give many right-hand sides in 1 call: the number of messages does not change.
-\item \emph{Weak scaling of the LU}, 32\,000 unknowns for each process: $P\,T_1(32\,000)/T_1(32\,000\,P)\cdot E_P=0.93$ and 0.71 for $P=4$, 16, with the efficiency $E_P$ of Figure~\ref{fig:replay} and $T_1=2.7$, 10.1, 42.7\,s for $N=32\,000$, $128\,000$, $512\,000$ on the same machine.
+\item \emph{Weak scaling of the LU}, 32\,000 unknowns for each process: $P\,T_1(32\,000)/T_1(32\,000\,P)\cdot E_P=0.92$ and 0.71 for $P=4$, 16, with the efficiency $E_P$ of Figure~\ref{fig:replay} and $T_1=2.7$, 10.1, 42.7\,s for $N=32\,000$, $128\,000$, $512\,000$ on the same machine.
 \end{itemize}
 
 %======================================================================================
@@ -2950,7 +2964,7 @@ leaf size & a cut at a gap can make a leaf larger than \code{nleaf} (Section~\re
 \addlinespace
 \multicolumn{3}{@{}l}{\emph{Parallel runs}}\\*
 evidence & measured on at most 4 cores of 1 node; all values for more cores are from the replay model, compared with runs for $P\,t\le4$ only (Section~\ref{sec:scalingruns}) & \code{make bench} on your machine\\
-colours & 8 to 32 rounds for each level on the ellipsoid 1, 0.6, 0.35 of Table~\ref{tab:gap} & \emph{asynchronous tasks \cite{deshmukh2023}}\\
+colours, $P>1$ & 8 to 32 rounds for each level on the ellipsoid 1, 0.6, 0.35 of Table~\ref{tab:gap} & \emph{asynchronous tasks \cite{deshmukh2023}}\\
 coarse levels & fewer boxes than $P\,n_\text{col}$; they limit the LU (Table~\ref{tab:replaypairs}, Figure~\ref{fig:replay}) & threads; larger leaves; \emph{asynchronous tasks}\\
 solve & the same rounds as the LU limit the speedup (Section~\ref{sec:scalingruns}) & many right-hand sides in 1 call\\
 thread stack & PEAKMOM needs 1\,MB for each thread: with less the process can end without a message & \code{OMP_STACKSIZE} of 1M or more\\
