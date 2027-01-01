@@ -281,7 +281,7 @@ void add_columns(const Context& c, const Points& p, IdBox& w, int round) {
     return far_nearest(c.tree, c.lists, p.x, w.x, count, skip);
   };
   const auto near = nearest(w.smp);
-  auto sample = far_sample(c.tree, c.lists, p.spread, w.x, w.want);
+  auto sample = far_sample(c.tree, c.lists, p.spread, p.x, w.x, w.want);
   std::erase_if(sample, [&](int j) { return std::find(near.begin(), near.end(), j) != near.end(); });
   add_new(w.smp, sample);
   auto skip = w.smp;
@@ -569,7 +569,7 @@ void nested_bases(Context& c, H2& h) {
     h.basis[s].resize(c.tree.nodes()), h.skeleton[s].resize(c.tree.nodes());
     if (c.opt.trace) h.tiles[s].resize(c.tree.nodes()), h.columns[s].resize(c.tree.nodes());
   }
-  const Points p = tree_points(c);  // about 31 N bytes: until the end of this function
+  const Points p = tree_points(c);  // about 67 N bytes: until the end of this function
   Kept kept(c.tree.nodes());
   for (int l = c.tree.depth; l >= c.lists.top; l--) {
     id_level(c, h, kept, l, p);

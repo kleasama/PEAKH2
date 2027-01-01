@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <tuple>
 #include <utility>
 
 #include "threads.hpp"
@@ -37,91 +38,49 @@ std::uint64_t pseudo_random(int node, std::uint64_t seed, int i) {
   for (int c = 0; c < 3; c++) s += (x[c] - y[c]) * (x[c] - y[c]);
   return s;
 }
-// At most 16 of the positions `from` in the box b: first the one nearest to the centre, then always the one with the
+// 0 in the box.
+double distance(const double* x, const Box3& b) {
+  double s = 0;
+  for (int c = 0; c < 3; c++) s += std::pow(std::max({0.0, b.lo[c] - x[c], x[c] - b.hi[c]}), 2);
+  return std::sqrt(s);
+}
+// At most 64 of the positions `from` in the box b: first the one nearest to the centre, then always the one with the
 // largest distance to its nearest point in the list.  Equal distances: the first in `from`.
-std::vector<int> farthest_points(const std::vector<double>& x, const std::vector<int>& from, const Box3& b) {
+void farthest_points(const std::vector<double>& x, const std::vector<int>& from, const Box3& b, std::vector<int>& at,
+                     std::vector<double>& gap) {
+  constexpr std::size_t most = 64;
   const double centre[3] = {(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2};
-  const auto point = [&](int i) { return &x[3 * std::size_t(i)]; };
+  const auto point = [&](std::size_t i) { return &x[3 * std::size_t(from[i])]; };
   std::vector<double> d;  // squared distance to the nearest point in the list; -1: in the list
-  for (int i : from) d.push_back(squared_distance(point(i), centre));
+  for (std::size_t i = 0; i < from.size(); i++) d.push_back(squared_distance(point(i), centre));
   std::size_t next = std::min_element(d.begin(), d.end()) - d.begin();
   std::fill(d.begin(), d.end(), HUGE_VAL);
-  std::vector<int> out(std::min<std::size_t>(16, from.size()));
-  for (int& chosen : out) {
-    chosen = from[next];
-    d[next] = -1;
-    for (std::size_t i = 0; i < d.size(); i++) d[i] = std::min(d[i], squared_distance(point(from[i]), point(chosen)));
+  for (double g = diam(b); at.size() < most && at.size() < from.size(); g = std::sqrt(d[next])) {
+    const double* chosen = point(next);
+    for (std::size_t i = 0; i < d.size(); i++) {
+      d[i] = std::min(d[i], squared_distance(point(i), chosen));
+      if (d[i] == 0) at.push_back(from[i]), gap.push_back(g), d[i] = -1;
+    }
     next = std::max_element(d.begin(), d.end()) - d.begin();
   }
-  return out;
+  at.resize(std::min(most, at.size()));
+  gap.resize(at.size());
 }
 }  // namespace
 
 Spread spread_points(const Tree& t, const std::vector<double>& x) {
-  Spread s(t.nodes());
+  Spread s;
+  s.at.resize(t.nodes()), s.gap.resize(t.nodes());
   for (int l = t.depth; l >= 0; l--)
     pfor(t.count(l), [&](std::int64_t i) {
       const int b = t.first(l) + int(i);
       std::vector<int> from(l == t.depth ? t.size(b) : 0);
       std::iota(from.begin(), from.end(), t.beg[b]);
-      // Random order: of the DoFs on 1 point (vector kernels) each field can be the first.
-      std::sort(from.begin(), from.end(),
-                [&](int i, int j) { return pseudo_random(b, 0, i) < pseudo_random(b, 0, j); });
       if (l < t.depth)
-        for (int ch : {2 * b, 2 * b + 1}) from.insert(from.end(), s[ch].begin(), s[ch].end());
-      s[b] = farthest_points(x, from, t.box[b]);
+        for (int ch : {2 * b, 2 * b + 1}) from.insert(from.end(), s.at[ch].begin(), s.at[ch].end());
+      farthest_points(x, from, t.box[b], s.at[b], s.gap[b]);
     });
   return s;
-}
-
-namespace {
-// The first `count` positions of the box b for a sample: its spread points, then the others in bit-reversed order.
-std::vector<int> first_points(const Tree& t, const Spread& spread, int b, int count) {
-  auto v = spread[b], rest = bit_reversed(t.size(b), count);
-  for (int& p : rest) p += t.beg[b];
-  add_new(v, rest);
-  v.resize(std::min(count, t.size(b)));
-  return v;
-}
-// Adds `want` positions of the boxes g to out, or all if they have fewer.
-void sample_group(const Tree& t, const Spread& spread, const std::vector<int>& g, int want, std::vector<int>& out) {
-  std::int64_t total = 0;
-  for (int c : g) total += t.size(c);
-  int left = int(std::min<std::int64_t>(want, total));
-  // Even share; small clusters give all they have and pass the rest on.
-  std::vector<int> take(g.size(), 0);
-  while (left > 0) {
-    int open = 0;
-    for (std::size_t k = 0; k < g.size(); k++) open += take[k] < t.size(g[k]);
-    const int share = std::max(1, left / open);
-    for (std::size_t k = 0; k < g.size() && left > 0; k++) {
-      const int a = std::min({share, t.size(g[k]) - take[k], left});
-      take[k] += a;
-      left -= a;
-    }
-  }
-  for (std::size_t k = 0; k < g.size(); k++) {
-    if (take[k] == 0) continue;
-    const auto v = first_points(t, spread, g[k], take[k]);
-    out.insert(out.end(), v.begin(), v.end());
-  }
-}
-}  // namespace
-
-std::vector<int> far_sample(const Tree& t, const Lists& l, const Spread& spread, int node, int count) {
-  std::vector<int> upper, out;
-  for (int a = node >> 1; a >= 1; a >>= 1) upper.insert(upper.end(), l.far[a].begin(), l.far[a].end());
-  const auto& same = l.far[node];
-  // Half of the sample from the own list, half from the far field of the ancestors; a short half passes the rest on.
-  const auto points = [&](const std::vector<int>& g) {
-    std::int64_t s = 0;
-    for (int c : g) s += t.size(c);
-    return int(std::min<std::int64_t>(s, count));
-  };
-  const int a = std::min(points(same), std::max(count / 2, count - points(upper)));
-  sample_group(t, spread, same, a, out);
-  sample_group(t, spread, upper, count - a, out);
-  return out;
 }
 
 std::int64_t far_size(const Tree& t, const Lists& l, int node) {
@@ -129,6 +88,46 @@ std::int64_t far_size(const Tree& t, const Lists& l, int node) {
   for (int a = node; a >= 1; a >>= 1)
     for (int y : l.far[a]) s += t.size(y);
   return s;
+}
+
+namespace {
+// Tree position of DoF q of the far field of a node.
+int far_position(const Tree& t, const Lists& l, int node, std::int64_t q) {
+  for (int a = node; a >= 1; a >>= 1)
+    for (int y : l.far[a]) {
+      if (q < t.size(y)) return t.beg[y] + int(q);
+      q -= t.size(y);
+    }
+  return -1;
+}
+}  // namespace
+
+std::vector<int> far_sample(const Tree& t, const Lists& l, const Spread& spread, const std::vector<double>& x, int node,
+                            int count) {
+  struct Point {
+    double ratio;  // gap / distance to the node
+    int order, at;
+  };
+  std::vector<Point> points;
+  for (int a = node; a >= 1; a >>= 1)
+    for (int y : l.far[a])
+      for (int i = 0; i < int(spread.at[y].size()); i++) {
+        const int j = spread.at[y][i];
+        points.push_back({spread.gap[y][i] / distance(&x[3 * std::size_t(j)], t.box[node]), i, j});
+      }
+  const auto end = points.begin() + std::min<std::size_t>(count, points.size());
+  std::partial_sort(points.begin(), end, points.end(), [](const Point& a, const Point& b) {
+    return std::tie(b.ratio, a.order, a.at) < std::tie(a.ratio, b.order, b.at);
+  });
+  std::vector<int> out;
+  for (auto p = points.begin(); p != end; ++p) out.push_back(p->at);
+  if (int(out.size()) == count) return out;
+  // The far boxes have more points than their orders.
+  std::vector<int> rest = bit_reversed(int(far_size(t, l, node)), count);
+  for (int& j : rest) j = far_position(t, l, node, j);
+  add_new(out, rest);
+  out.resize(std::min(int(out.size()), count));
+  return out;
 }
 
 std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<double>& x, int node, int count,
@@ -146,11 +145,7 @@ std::vector<int> far_nearest(const Tree& t, const Lists& l, const std::vector<do
     double best = 0;
     std::vector<int> at;  // all on 1 point: the fields of a vector kernel have different entries
     for (int j = t.beg[e.second]; j < t.end[e.second]; j++) {
-      double d = 0;
-      for (int a = 0; a < 3; a++) {
-        const double p = point(j)[a], g = std::max({0.0, t.box[node].lo[a] - p, p - t.box[node].hi[a]});
-        d += g * g;
-      }
+      const double d = distance(point(j), t.box[node]);
       const bool same = !at.empty() && std::equal(point(j), point(j) + 3, point(at[0]));
       if ((!at.empty() && !same && d >= best) || std::binary_search(have.begin(), have.end(), j)) continue;
       if (!same) best = d, at.clear();

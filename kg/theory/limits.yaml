@@ -21,7 +21,7 @@
   uses: [kernel.pair]
   tests: [test.pair]
 - id: limit.sample
-  is: a pseudo-random test can miss a sparse far field, a residual of some rows too; use a larger sample
+  is: a pseudo-random test can miss a small hidden body, a residual of some rows too; test_columns 256
   doc: [tab:limits, sec:idtest, sec:accuracy]
   uses: [h2.id_test, solver.residual]
   tests: [test.id]

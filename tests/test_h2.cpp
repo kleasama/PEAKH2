@@ -8,6 +8,7 @@
 #include <tuple>
 #include <unordered_set>
 
+#include "sample.hpp"
 #include "solver_ref.hpp"
 
 using namespace ref;
@@ -138,46 +139,60 @@ RwgKernel thin_triangles(int nx, int ny, const F& f, const G& g) {
 }
 double cube(double x) { return x * x * x; }
 }  // namespace
-// If the spread points take the columns nearest to a box into its sample, the test does not see the fault: 20 eps.
+// If the sample has the columns nearest to a box, the test does not see the fault: 790 eps.
 // Only with 3 processes: 20 s on 1 core, and the bits do not depend on P.
 TEST(product_on_a_plate_with_thin_triangles) {
   if (check::procs() != 3) return;
   const auto a = thin_triangles(16, 19, cube, [](double y) { return 0.8 * std::pow(y, 2.5); });
   within("efie", whole_error(a, options(1e-5, 50, 3)), 1e-5);
 }
-// The boxes nearest to a leaf can be in the far list of an ancestor.  Test columns from the own list only: 70 eps.
+// The boxes nearest to a leaf can be in the far list of an ancestor.  Near columns from the own list only: 36 eps.
 // Only with 3 processes, as above.
 TEST(test_columns_from_the_lists_of_the_ancestors) {
   if (check::procs() != 3) return;
   within("efie", whole_error(thin_triangles(15, 15, cube, cube), options(1e-3, 20)), 1e-3);
 }
-// A far box with a near column needs a second test column: without it 27 eps.  Only with 3 processes, as above.
+// A far box with a near column needs a second test column: without it 2.1 and 1.2 eps.  Only with 3
+// processes, as above.
 TEST(test_column_also_in_a_box_with_a_near_column) {
   if (check::procs() != 3) return;
-  const auto both_ends = [](double x) { return (x < 0.5 ? std::pow(2 * x, 4) : 2 - std::pow(2 - 2 * x, 4)) / 2; };
-  const auto a = thin_triangles(19, 19, both_ends, [](double y) { return 0.6 * y; });
-  within("efie", whole_error(a, options(1e-4, 20, 3)), 1e-4);
+  const auto one_side = thin_triangles(15, 15, [](double x) { return x * x * x * x; }, [](double y) { return y; });
+  within("efie, one side", whole_error(one_side, options(1e-3, 20)), 1e-3);
+  const auto both_ends = [](double y) { return 0.4 * (y < 0.5 ? cube(2 * y) : 2 - cube(2 - 2 * y)); };
+  within("efie", whole_error(thin_triangles(16, 17, cube, both_ends), options(1e-3, 20, 3)), 1e-3);
 }
 #endif
 
-// Second kind on a unit sphere with 500 points and a sphere of radius 0.03 with 2000 points, 0.5 from it.  If a far box
-// can have no test column, the test does not see the fault: 370 eps in the Frobenius norm, 5300 eps in the 2-norm.
-TEST(product_of_2_spheres_with_different_points) {
+namespace {
+// Second kind on a unit sphere with n points and on a sphere with the radius r, the centre c and m points.
+Formula two_spheres(int n, int m, double r, const std::array<double, 3>& c, double k) {
   using std::numbers::pi;
-  auto x = ellipsoid(500, {1, 1, 1}).x;
-  const auto small = ellipsoid(2000, {0.03, 0.03, 0.03});
-  std::vector<double> w(500, 4 * pi / 500);
-  w.resize(2500, 0.03 * 0.03 * small.w);
-  for (int i = 0; i < 6000; i++) x.push_back(small.x[i] + (i % 3 == 2 ? 1.53 : 0));
-  const Formula a(x, [&](int i, int j, double r) {
-    return (i == j ? 0.5 : 0) + w[j] * std::polar(1 / (4 * pi * (i == j ? 0.3 * std::sqrt(w[i]) : r)), 5 * r);
+  auto x = ellipsoid(n, {1, 1, 1}).x;
+  const auto small = ellipsoid(m, {r, r, r});
+  std::vector<double> w(n, 4 * pi / n);
+  w.resize(n + m, r * r * small.w);
+  for (int i = 0; i < 3 * m; i++) x.push_back(small.x[i] + c[i % 3]);
+  return Formula(x, [=](int i, int j, double d) {
+    return (i == j ? 0.5 : 0) + w[j] * std::polar(1 / (4 * pi * (i == j ? 0.3 * std::sqrt(w[i]) : d)), k * d);
   });
-  within("second kind", whole_error(a, options(1e-6, 50, 3)), 1.5e-6);  // 1.06 eps
+}
+}  // namespace
+// 2 separate spheres of different density.
+TEST(product_of_2_spheres_with_different_points) {
+  within("second kind", whole_error(two_spheres(500, 2000, 0.03, {0, 0, 1.53}, 5), options(1e-6, 50, 3)), 1e-6);
+}
+// A far box with a part of both spheres: some wide-spaced and many close points.  The sample must have all the
+// wide-spaced ones.  With 16 points of each list and then bit-reversed positions: 900 and 2600 eps.
+TEST(product_with_boxes_of_2_densities) {
+  const auto a = two_spheres(300, 1250, 0.13, {-1.33 / 3, 2.66 / 3, 2.66 / 3}, 10);
+  within("300", whole_error(a, options(1e-6, 48, 2.8)), 1e-6);
+  const auto b = two_spheres(250, 1250, 0.13, {2.66 / 3, 2.66 / 3, 1.33 / 3}, 10);
+  within("250", whole_error(b, options(4e-7, 32, 2.8)), 4e-7);
 }
 
 // Double layer on a plate 1 x 1 and a sphere of radius 0.02, 0.8 above it: 0 between 2 points of the plate.  Only a
 // test column in the sphere shows the fault of a box, and for most boxes the sphere is in the list of an ancestor.
-// With 1 column for each box of the own list only: 9600 eps.
+// With 1 column for each box of the own list only: 22000 eps.
 TEST(product_of_a_plate_and_a_small_sphere) {
   const auto small = ellipsoid(100, {0.02, 0.02, 0.02});
   std::vector<double> x, normal, w(1600, 1 / 1600.0);
@@ -196,15 +211,61 @@ TEST(product_of_a_plate_and_a_small_sphere) {
   within("double layer", whole_error(a, options(1e-6, 20)), 1e-6);
 }
 
-// 3 points per wavelength: the first sample of some boxes is too small.
+// 3 points per wavelength and half of the usual sample: the first sample of some boxes is too small.
 TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   const PointKernel a(two_plates(1152, 0.5), 50);
   Options o = options(1e-5, 50);
-  CHECK(check_product("k 50", a, o, 3).resampled > 0);  // 0.69 eps
+  o.sample = 0.5;
+  CHECK(check_product("k 50", a, o, 3).resampled > 0);
   o.test_columns = 0;
   Context c(a, o, MPI_COMM_WORLD);
   const H2 h = build_blocks(c);
-  CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 2 * o.eps);  // 3.2: the case needs the test
+  CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 10 * o.eps);  // the case needs the test
+}
+
+// The columns of each ID in their order.  Each round: the sample without the nearest columns, the second nearest ones,
+// then the test: the nearest, the third nearest, 1 in each far box, random.  (alg:sample, tab:testcolumns)
+TEST(columns_of_each_round) {
+  const auto a = body(1000);
+  Options o = options(1e-4, 20);
+  o.trace = true, o.sample = 0.5;
+  Context c(*a, o, MPI_COMM_SELF);
+  const H2 h = build_h2(c);
+  const Tree& t = c.tree;
+  const auto p = a->points();
+  std::vector<double> x;
+  for (int i : t.perm) x.insert(x.end(), &p[3 * i], &p[3 * i] + 3);
+  const Spread spread = spread_points(t, x);
+  int wider = 0, most = 0;  // boxes with more columns than rows, rounds
+  for (int b = t.first(c.lists.top); b < t.nodes(); b++) {
+    const auto candidates = [&](Side s) {
+      return level_of(b) == t.depth ? t.size(b) : int(h.skeleton[s][2 * b].size() + h.skeleton[s][2 * b + 1].size());
+    };
+    const auto& row = h.columns[kRow][b], &col = h.columns[kCol][b];
+    const int n = std::max(candidates(kRow), candidates(kCol));
+    wider += candidates(kCol) > candidates(kRow);
+    std::vector<int> v;
+    const auto nearest = [&](const std::vector<int>& skip) { return far_nearest(t, c.lists, x, b, 16, skip); };
+    const std::size_t size = std::max(row.size(), col.size());
+    int round = 0;
+    for (int m = std::max(2 * n, n + 64) / 2; v.size() < size && round < 50; m += m / 2 + 1, round++) {
+      const auto near = nearest(v);
+      for (int j : far_sample(t, c.lists, spread, x, b, std::min(m, int(t.n))))
+        if (std::find(near.begin(), near.end(), j) == near.end()) add_new(v, {j});
+      auto skip = v;
+      add_new(skip, near);
+      add_new(v, nearest(skip));
+      add_new(v, near);
+      add_new(v, nearest(v));
+      add_new(v, far_each(t, c.lists, b, v, round));
+      add_new(v, far_random(t, c.lists, b, 16, round));
+    }
+    for (const auto* side : {&row, &col})  // a side that has passed gets no more columns
+      CHECK(side->size() <= v.size() && std::equal(side->begin(), side->end(), v.begin()));
+    CHECK(v.size() == size);
+    most = std::max(most, round);
+  }
+  CHECK(wider > 0 && most > 1);
 }
 
 // exp(15 i r^2) / (4 pi r): the phase turns faster far from the box, so 1 test column in each far box does not see all
@@ -222,7 +283,7 @@ TEST(random_columns_find_a_fault_in_the_distant_field) {
     s.build();
     return rel_diff(s.gather(s.apply(s.scatter(b))), y) / o.eps;
   };
-  CHECK_LE(product_error(), 0.028);  // 0.020; 0.038 if a random column has the weight 1; 0.071 without them
+  CHECK_LE(product_error(), 0.028);  // 0.025; 0.041 if a random column has the weight 1; 0.125 without them
   o.test_columns = 0;
   CHECK_LE(3, product_error());  // the case needs the test
 }
@@ -237,7 +298,7 @@ TEST(first_sample_of_any_size) {
     o.sample = s;
     const Stats st = check_product("sample " + sci(s), *a, o, 3);
     entries[i++] = sum(double(st.entries));
-    CHECK((s > 1) == (st.resampled == 0));
+    CHECK((s >= 1) == (st.resampled == 0));
   }
   CHECK_LE(entries[0] / entries[2], 0.95);
   CHECK_LE(entries[2] / entries[3], 0.6);
@@ -372,7 +433,7 @@ TEST(product_on_a_graded_mesh) {
   CHECK(e[0] > 10);  // the case needs the scale
 }
 
-// The sample must find the few large cells of a far box: 9.6 and 13 eps without the spread points.
+// The sample must find the few large cells of a far box: 19 and 14 eps without the spread points.
 TEST(product_of_a_box_with_small_and_large_cells) {
   for (const auto& [levels, eps, eta] : {std::tuple(9, 1e-6, 2.0), {6, 1e-4, 3.0}})
     within("levels " + std::to_string(levels), whole_error(*graded(levels).a, options(eps, 50, eta)), 3 * eps);
@@ -393,8 +454,8 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
   CHECK_LE(error(c, h, d).far / c.opt.eps, 3);
 }
 
-// x = 1: the errors of all far entries add: 0.46 eps.  With the floor 0.02 eps s / id_factor alone: 0.74 eps, with
-// growth like N; with the factor 1.5 in the floor of find_basis: 0.57 eps.
+// x = 1: the errors of all far entries add: 0.36 eps.  With the floor 0.02 eps s / id_factor alone: 0.56 eps, with
+// growth like N; with the factor 1.5 in the floor of find_basis: 0.44 eps.
 // Only with threads: 7 s on 1 core.
 TEST(error_for_a_smooth_vector_grows_slowly) {
   if (check::procs() > 1 || omp_get_max_threads() == 1) return;
@@ -402,7 +463,7 @@ TEST(error_for_a_smooth_vector_grows_slowly) {
   const auto a = body(n);
   Context c(*a, options(1e-4, 50), MPI_COMM_WORLD);
   const H2 h = build_blocks(c);
-  CHECK_LE(total(h.rank[kRow]), 101400);  // 100501; with the factor 0.5 in the floor: 102200
+  CHECK_LE(total(h.rank[kRow]), 101400);  // 100765; with the factor 0.5 in the floor: 102500
   Mat x(n, 1);
   for (int i = 0; i < n; i++) x(i, 0) = 1.0;
   const Mat y = h2_apply(c, h, x);
@@ -412,7 +473,7 @@ TEST(error_for_a_smooth_vector_grows_slowly) {
     const Mat r = c.entries({{row}, range(0, n)}, {})[0];
     e[i] = std::norm(std::accumulate(r.data(), r.data() + n, -y(row, 0)));
   });
-  CHECK_LE(std::sqrt(std::accumulate(e.begin(), e.end(), 0.0) / rows) / c.opt.eps, 0.5);
+  CHECK_LE(std::sqrt(std::accumulate(e.begin(), e.end(), 0.0) / rows) / c.opt.eps, 0.4);
 }
 
 // A far field below the absolute floor has rank 0, although its relative rank is 20.
@@ -516,17 +577,17 @@ TEST(memory_of_the_build) {
     CHECK_LE(double(mem::peak() - base) / b, 1.1);
   }
 }
-// Peak of a process / mean bytes of the result.  P = 1, 3: 1.76, 2.42; 6: below 3.6.  P = 1: 2.14 if the entries for
-// the next level and the tiles live at the same time.
+// Peak of a process / mean bytes of the result.  P = 1, 3, 6: 1.41, 1.76, 2.19.  If the tiles of a side stay: 1.67,
+// 2.05, 2.50; the entries of the children: 1.54, 1.91, 2.34; their copies that have left (P = 3, 6): 1.83, 2.26.
 TEST(tiles_live_for_1_level) {
   const int p = check::procs();
   if (omp_get_max_threads() > 1) return;  // each thread has its own work arrays
-  const auto n = needle(2000);            // large ranks on each level
-  Context c(*n, options(1e-8, 16), MPI_COMM_WORLD);
+  const auto n = needle(4000);            // large ranks on each level
+  Context c(*n, options(1e-8, 32), MPI_COMM_WORLD);
   const auto before = mem::current();
   mem::reset_peak();
   const H2 h = build_h2(c);
-  CHECK_LE(double(mem::peak() - before) * p / sum(double(h.bytes())), p == 1 ? 1.85 : p == 3 ? 2.55 : 3.6);
+  CHECK_LE(double(mem::peak() - before) * p / sum(double(h.bytes())), p == 1 ? 1.45 : p == 3 ? 1.8 : 2.23);
 }
 
 // Work arrays of a product and of a solve, in units of the vector: a sweep down frees the segments that it has read.

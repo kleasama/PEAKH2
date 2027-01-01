@@ -40,15 +40,15 @@
   uses: [tree.lists, tree.ring]
   tests: [test.tree]
 - id: tree.spread
-  is: at most 16 points of a box, farthest first, of all fields; a parent takes them from its children
-  doc: [sec:sample]
+  is: at most 64 points of a box, farthest first, each with its gap; a parent takes them from its children
+  doc: [sec:sample, eq:spread]
   src: [src/sample.cpp#spread_points, src/sample.cpp#farthest_points]
   uses: [tree.cluster]
   tests: [test.tree, test.h2]
 - id: tree.sample
-  is: "far-field sample: half own list, half ancestors; in a box its spread points, then bit-reversed"
+  is: "far-field sample: spread points of all far boxes, largest gap / distance first; rest bit-reversed"
   doc: [alg:sample, eq:bitrev]
-  src: [src/sample.cpp#far_sample, src/sample.cpp#sample_group, src/sample.cpp#first_points, src/sample.cpp#bit_reversed]
+  src: [src/sample.cpp#far_sample, src/sample.cpp#far_position, src/sample.cpp#bit_reversed]
   uses: [tree.lists, tree.spread]
   tests: [test.tree, test.h2]
 - id: tree.testcolumns

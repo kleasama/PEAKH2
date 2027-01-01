@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <numeric>
 #include <random>
 #include <set>
@@ -30,6 +31,12 @@ std::vector<double> flat_half(int n) {
   auto x = ellipsoid(n, {1, 0.6, 0.3}).x;
   for (std::size_t i = 2; i < x.size(); i += 3) x[i] /= x[i] < 0 ? 3 : 1;
   return x;
+}
+// From a point to a box.
+double squared_distance(const Box3& b, const double* x) {
+  double d = 0;
+  for (int a = 0; a < 3; a++) d += std::pow(std::max({0.0, b.lo[a] - x[a], x[a] - b.hi[a]}), 2);
+  return d;
 }
 // Graph distance 0, 1, 2 or 3 (= more) of 2 nodes, from the box geometry only.
 int hops(const Tree& t, int level, int a, int b, double eta) {
@@ -97,7 +104,8 @@ TEST(tree_does_not_depend_on_the_input_order) {
   for (int i : s) y.insert(y.end(), &x[3 * i], &x[3 * i] + 3);
   const Tree a = tree(x, 16), b = tree(y, 16);
   for (int i = 0; i < 500; i++) CHECK(a.perm[i] == s[b.perm[i]]);
-  CHECK(spread_points(a, tree_order(a, x)) == spread_points(b, tree_order(b, y)));
+  const Spread p = spread_points(a, tree_order(a, x)), q = spread_points(b, tree_order(b, y));
+  CHECK(p.at == q.at && p.gap == q.gap);
 }
 
 TEST(equal_coordinates_are_ordered_by_number) {
@@ -248,11 +256,13 @@ TEST(near_and_ring_are_graph_distance_1_and_2) {
 }
 
 TEST(tree_without_far_pairs) {
-  const Tree t = tree(ellipsoid(40, {1, 1, 1}).x, 20);
+  const auto pts = ellipsoid(40, {1, 1, 1}).x;
+  const Tree t = tree(pts, 20);
   const Lists l = build_lists(t, 0.1);
   CHECK(l.top == t.depth + 1);
   CHECK(l.near[2] == std::vector<int>({2, 3}) && l.ring[2].empty());
-  CHECK(far_sample(t, l, Spread(t.nodes()), 2, 10).empty());
+  const auto x = tree_order(t, pts);
+  CHECK(far_sample(t, l, spread_points(t, x), x, 2, 10).empty());
 }
 
 TEST(colour_classes_have_distance_above_2) {
@@ -296,13 +306,13 @@ TEST(bit_reversed_prefix_is_spread) {
     }
 }
 
-// Independent rule: the distances are computed again for each new point.  On a mesh of powers of 2 and with equal
-// points many distances are equal: then each of these points is correct.
+// Independent rule: the distances are computed again for each new point.  On a mesh of powers of 2 many distances are
+// equal: then each of these points is correct.  DoFs on 1 point follow each other and have the same gap.
 TEST(spread_points_are_in_farthest_point_order) {
   std::vector<double> twins;
   for (int i = 0; i < 100; i++) twins.insert(twins.end(), {double(i / 40), 0, 0});  // 3 different points
   for (const auto& pts : {ellipsoid(700, {1, 0.6, 0.35}).x, two_plates(512, 0.125).x, twins}) {
-    const Tree t = tree(pts, 24);
+    const Tree t = tree(pts, 90);
     const auto p = tree_order(t, pts);
     const Spread spread = spread_points(t, p);
     const auto distance = [&](int i, const double* y) {
@@ -313,23 +323,28 @@ TEST(spread_points_are_in_farthest_point_order) {
       if (level_of(x) == t.depth)
         for (int i = t.beg[x]; i < t.end[x]; i++) from.push_back(i);
       else
-        for (int ch : {2 * x, 2 * x + 1}) from.insert(from.end(), spread[ch].begin(), spread[ch].end());
+        for (int ch : {2 * x, 2 * x + 1}) from.insert(from.end(), spread.at[ch].begin(), spread.at[ch].end());
       const Box3& b = t.box[x];
       const double centre[3] = {(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2};
       std::vector<int> have;
-      for (int chosen : spread[x]) {
+      for (std::size_t q = 0; q < spread.at[x].size(); q++) {
+        const int chosen = spread.at[x][q];
         double most = -1e300, value = 1e300;
+        bool twin = false;  // a DoF on the last point is not in the list
         for (int i : from) {
           if (std::find(have.begin(), have.end(), i) != have.end()) continue;
           double d = have.empty() ? -distance(i, centre) : 1e300;
           for (int j : have) d = std::min(d, distance(i, &p[3 * j]));
           most = std::max(most, d);
           if (i == chosen) value = d;
+          twin = twin || (!have.empty() && distance(i, &p[3 * have.back()]) == 0);
         }
-        CHECK(value == most);
+        CHECK(value == (twin ? 0 : most));
+        const double gap = have.empty() ? diam(b) : twin ? spread.gap[x][q - 1] : std::sqrt(most);
+        CHECK_LE(std::abs(spread.gap[x][q] - gap), 1e-15 * diam(b));
         have.push_back(chosen);
       }
-      CHECK(have.size() == std::min<std::size_t>(16, from.size()));
+      CHECK(have.size() == std::min<std::size_t>(64, from.size()) && spread.gap[x].size() == have.size());
     }
   }
 }
@@ -341,12 +356,17 @@ TEST(columns_are_of_all_fields) {
   for (int i = 0; i < 3000; i++) pts.insert(pts.end(), &p[i / 3 * 3], &p[i / 3 * 3] + 3);
   const Tree t = tree(pts, 60);
   const std::vector<double> x = tree_order(t, pts);
-  int all = 0, of_field[3] = {};
-  for (const auto& list : spread_points(t, x))
-    for (int j : list) all++, of_field[t.perm[j] % 3]++;
-  for (int n : of_field) CHECK(6 * n >= all);  // 1/3 each
-
   const Lists l = build_lists(t, 2);
+  const Spread spread = spread_points(t, x);
+  int whole = 0;
+  for (int s = t.first(t.depth); s < t.nodes(); s++) {
+    std::map<int, std::set<int>> fields;  // [point]: its columns in the sample
+    for (int j : far_sample(t, l, spread, x, s, 100)) fields[t.perm[j] / 3].insert(t.perm[j] % 3);
+    for (const auto& f : fields) whole += f.second.size() == 3;
+    CHECK(fields.size() <= 45);  // 34 points if no box has a part of a point
+  }
+  CHECK(whole > 25 * t.count(t.depth));
+
   int columns = 0, boxes = 0;
   for (int s = 1; s < t.nodes(); s++) {
     const auto near = far_nearest(t, l, x, s, 1000, {5});
@@ -366,7 +386,8 @@ TEST(columns_are_of_all_fields) {
 TEST(far_sample_is_in_the_far_field) {
   const auto pts = ellipsoid(900, {1, 0.6, 0.35}).x;
   const Tree t = tree(pts, 16);
-  const Spread spread = spread_points(t, tree_order(t, pts));
+  const auto x = tree_order(t, pts);
+  const Spread spread = spread_points(t, x);
   const Lists l = build_lists(t, 2);
   for (int s = t.first(l.top); s < t.nodes(); s++) {
     std::set<int> far;
@@ -374,29 +395,37 @@ TEST(far_sample_is_in_the_far_field) {
     for (int r : l.near[s])
       for (int i = t.beg[r]; i < t.end[r]; i++) far.erase(i);
     CHECK(far_size(t, l, s) == std::int64_t(far.size()));
+    std::map<int, double> ratio;  // of the points in the orders of the far boxes
+    for (int a = s; a >= 1; a >>= 1)
+      for (int r : l.far[a])
+        for (std::size_t q = 0; q < spread.at[r].size(); q++)
+          ratio[spread.at[r][q]] = spread.gap[r][q] / std::sqrt(squared_distance(t.box[s], &x[3 * spread.at[r][q]]));
     for (int count : {1, 10, 40, 300, 1800}) {
-      const auto p = far_sample(t, l, spread, s, count);
+      const auto p = far_sample(t, l, spread, x, s, count);
       const std::set<int> q(p.begin(), p.end());
       CHECK(q.size() == p.size() && p.size() == std::min(far.size(), std::size_t(count)));  // no short sample
       CHECK(std::includes(far.begin(), far.end(), q.begin(), q.end()));
-      CHECK(far.empty() || !p.empty());
       if (count == 1800) CHECK(q == far);  // a large count takes the full far field
-      for (int a = s; a >= 1; a >>= 1)
-        for (int r : l.far[a]) {  // in each cluster: the spread points, then the bit-reversed positions
-          const auto in = [&](int i) { return t.beg[r] <= i && i < t.end[r]; };
-          auto order = spread[r];
-          for (int i : bit_reversed(t.size(r), t.size(r)))
-            if (std::find(order.begin(), order.end(), t.beg[r] + i) == order.end()) order.push_back(t.beg[r] + i);
-          order.resize(std::count_if(p.begin(), p.end(), in));
-          CHECK(std::all_of(order.begin(), order.end(), [&](int i) { return q.count(i) > 0; }));
-        }
-      if (count != 40) continue;
-      std::vector<int> per;  // even share: each own far cluster gets samples
-      for (int r : l.far[s])
-        per.push_back(int(std::count_if(p.begin(), p.end(), [&](int i) { return t.beg[r] <= i && i < t.end[r]; })));
-      if (per.size() > 1 && per.size() <= 20) CHECK(*std::min_element(per.begin(), per.end()) > 0);
+      double in = 1e300, out = 0;          // least ratio in the sample, largest ratio of the others
+      for (const auto& [j, v] : ratio) q.count(j) ? in = std::min(in, v) : out = std::max(out, v);
+      CHECK(out <= in * (1 + 1e-12));
+      if (p.size() >= ratio.size()) CHECK(out == 0);  // first these points, then the others
     }
   }
+}
+
+// 1 point far from 399 others in the same box: in each sample.
+TEST(a_point_that_stands_alone_is_in_the_sample) {
+  auto pts = ellipsoid(400, {0.01, 0.01, 0.01}).x;
+  for (int i = 0; i < 400; i++) pts[3 * i] += 3;
+  pts[3 * 123 + 1] = 0.5;
+  const auto other = ellipsoid(400, {0.3, 0.3, 0.3}).x;
+  pts.insert(pts.end(), other.begin(), other.end());
+  const Tree t = tree(pts, 400);
+  const auto x = tree_order(t, pts);
+  const int s = pts[3 * t.perm[0]] < 1 ? 2 : 3;
+  const auto p = far_sample(t, build_lists(t, 2), spread_points(t, x), x, s, 2);
+  CHECK(t.depth == 1 && p.size() == 2 && (t.perm[p[0]] == 123 || t.perm[p[1]] == 123));
 }
 
 TEST(columns_that_test_the_id) {
@@ -405,17 +434,10 @@ TEST(columns_that_test_the_id) {
   const Lists l = build_lists(t, 2);
   const std::vector<double> x = tree_order(t, pts);
   const Spread spread = spread_points(t, x);
-  const auto off = [&](int s, int i) {
-    double d = 0;
-    for (int a = 0; a < 3; a++) {
-      const double p = x[3 * i + a];
-      d += std::pow(std::max({0.0, t.box[s].lo[a] - p, p - t.box[s].hi[a]}), 2);
-    }
-    return d;
-  };
+  const auto off = [&](int s, int i) { return squared_distance(t.box[s], &x[3 * i]); };
   int left_out = 0;  // boxes that are not among the nearest
   for (int s = t.first(l.top); s < t.nodes(); s++) {
-    std::vector<int> smp = far_sample(t, l, spread, s, 40);
+    std::vector<int> smp = far_sample(t, l, spread, x, s, 40);
     const int count = s % 2 == 0 ? 16 : 100;  // the default; all boxes
     const auto near = far_nearest(t, l, x, s, count, smp);
     // Independent rule: the nearest boxes of all lists, from each the nearest point that is not in the sample.
@@ -464,11 +486,12 @@ TEST(each_far_box_has_a_test_column) {
   const auto pts = ellipsoid(900, {1, 0.6, 0.35}).x;
   const Tree t = tree(pts, 16);
   const Lists l = build_lists(t, 2);
-  const Spread spread = spread_points(t, tree_order(t, pts));
+  const auto x = tree_order(t, pts);
+  const Spread spread = spread_points(t, x);
   int full = 0, own = 0, upper = 0;
   for (int count : {40, 300})
     for (int s = 1; s < t.nodes(); s++) {
-      const auto columns = far_sample(t, l, spread, s, count), out = far_each(t, l, s, columns, 0);
+      const auto columns = far_sample(t, l, spread, x, s, count), out = far_each(t, l, s, columns, 0);
       std::size_t k = 0;
       for (int a = s; a >= 1; a >>= 1)
         for (int y : l.far[a]) {
@@ -486,13 +509,14 @@ TEST(each_far_box_has_a_test_column) {
   CHECK(full > 0 && own > 0 && upper > 0);
 }
 
-// The place in the box is random: with other numbers of columns each new point of the far field has its turn.
+// The place in the box is random: in other rounds each other point of the far field has its turn.
 TEST(test_columns_of_the_far_boxes_leave_no_point_out) {
   const auto pts = ellipsoid(900, {1, 0.6, 0.35}).x;
   const Tree t = tree(pts, 16);
   const Lists l = build_lists(t, 2);
+  const auto x = tree_order(t, pts);
   const int s = t.nodes() - 1;
-  const auto columns = far_sample(t, l, spread_points(t, tree_order(t, pts)), s, 40);
+  const auto columns = far_sample(t, l, spread_points(t, x), x, s, 40);
   std::set<int> seen(columns.begin(), columns.end());
   for (int seed = 0; seed < 2000; seed++)
     for (int j : far_each(t, l, s, columns, seed)) seen.insert(j);
