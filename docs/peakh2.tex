@@ -223,7 +223,7 @@ name & default & meaning & see\\
 \endfoot
 \multicolumn{4}{@{}l}{\emph{For your problem}}\\
 \code{eps} & $10^{-4}$ & tolerance $\varepsilon$ & Section~\ref{sec:accuracy}\\
-\code{nleaf} & 50 & largest leaf size without a cut at a gap; each such cut can add a factor of up to $\frac54$; for RWG see Table~\ref{tab:leaf} & Section~\ref{sec:split}\\
+\code{nleaf} & 64 & largest leaf size without a cut at a gap; each such cut can add a factor of up to $\frac54$; see Table~\ref{tab:leaf} & Section~\ref{sec:split}\\
 \code{gap} & 0.3 & $\gamma$: cut a box at a coordinate gap above $\gamma$ times its longest side, near its middle; 0: always at the median & \eqref{eq:gap}\\
 \code{sample} & 1 & factor of the first far-field sample size & \eqref{eq:samplesize}\\
 \code{keep_h2} & false & keep near and coupling blocks for products after the LU & Table~\ref{tab:data}\\
@@ -940,8 +940,8 @@ The result does not need $\varepsilon$ digits of a far field that is much smalle
 \label{eq:floor}
 \end{equation}
 Reason: the cut limits the norm of a row over the $m_\text{QR}$ columns of the sample. A row of the far field has $|\mathcal F_X|$ columns, and the $c$ candidates stand for $|X|$ rows. The floor permits an error of about $\varphi_X\varepsilon_\text{ID}s/\sqrt{m_\text{QR}}$ in each entry. For a smooth vector $x$, $|x_j|=1$, these errors can have 1 phase. Then 1 level adds up to $\varphi_X\varepsilon_\text{ID}s\,|\mathcal F_X|/\sqrt{m_\text{QR}}$ to the relative error of the product. With $\varphi_X=0.02$ this is $O(N)$; with \eqref{eq:floor} it is at most $\varepsilon_\text{ID}s\sqrt{c\,|\mathcal F_X|/|X|}$, on the leaves $O(\sqrt N)$. $\varphi_X$ is below 0.02 only for $(c/|X|)(m_\text{QR}/|\mathcal F_X|)<4\cdot10^{-4}$: large boxes and large $N$.
-% MEASURE: |(A_D - A_ID) x| / |x| over 256 rows, x = 1; test error_for_a_smooth_vector_grows_slowly of test_h2 has N = 64 000, no program prints N = 128 000
-Error of $A_\text{ID}$ for $x_j=1$ (ellipsoid, $\kappa=5$, $\varepsilon=10^{-4}$, 256 rows): $0.36\,\varepsilon$ for $N=64\,000$, $0.40\,\varepsilon$ for $N=128\,000$; with $\varphi_X=0.02$ it is 0.56 and $1.03\,\varepsilon$.
+% MEASURE: |(A_D - A_ID) x| / |x| over 256 rows, x = 1; test error_for_a_smooth_vector_grows_slowly of test_h2 has N = 64 000, nleaf 50, no program prints N = 128 000
+Error of $A_\text{ID}$ for $x_j=1$ (ellipsoid, $\kappa=5$, $\varepsilon=10^{-4}$, 256 rows): $0.38\,\varepsilon$ for $N=64\,000$, $0.41\,\varepsilon$ for $N=128\,000$; with $\varphi_X=0.02$ it is 0.57 and $1.09\,\varepsilon$.
 \paragraph{Column side.}
 Let $\mathcal C'_X=X$ (leaf) or $\check X_1\cup\check X_2$ (parent). Both sides take the same columns: $J'_X=J_X$. Only a side that fails the test (Section~\ref{sec:idtest}) gets more columns. Apply the same steps to $M=A(J'_X,\mathcal C'_X)^{*}$. Equation \eqref{eq:id} gives $A(J'_X,\mathcal C'_X)\approx A(J'_X,\check X)\,\Xi'^{*}_X$. So $V_X=\Xi'_X$, and $V_X^*$ is in \eqref{eq:h2}.
 \paragraph{Error through the levels.}
@@ -954,7 +954,7 @@ A(X,J)-U_XA(\hat X,J)=\begin{bmatrix}A(X_1,J)-U_{X_1}A(\hat X_1,J)\\A(X_2,J)-U_{
 e_X\le\sqrt{e_{X_1}^2+e_{X_2}^2}+\max_a\norm{U_{X_a}}_2\,\norm{E_X^\text{ID}}_2 .
 \label{eq:id-levels}
 \end{equation}
-The errors add over the levels, and $\norm{U_X}_2$ grows like $\sqrt{|X|}$: 2.4 on the leaves, 20 for $|X|=1000$ (ellipsoid, $N=16\,000$, $\varepsilon=10^{-4}$, means). Therefore $\varepsilon_\text{ID}=\varepsilon/20$. The bound \eqref{eq:id-error} holds only for the columns in the QR; Section~\ref{sec:idtest} tests others.
+The errors add over the levels, and $\norm{U_X}_2$ grows like $\sqrt{|X|}$: 4.1 on the leaves, 19 for $|X|=1000$ (ellipsoid, $N=16\,000$, $\varepsilon=10^{-4}$, means). Therefore $\varepsilon_\text{ID}=\varepsilon/20$. The bound \eqref{eq:id-error} holds only for the columns in the QR; Section~\ref{sec:idtest} tests others.
 
 \section{Test of the sample}
 \label{sec:idtest}
@@ -991,7 +991,7 @@ Without it the error is above $\varepsilon$ in 29 of the 1514 settings of Table~
 \item The place in a far box must be random: with the next point in the order of Algorithm~\ref{alg:sample} the error is above $\varepsilon$ in 35 of 374 settings with thin triangles, with a random point in 4.
 \item Random: the complete far field, also the parts of a large box that 1 column does not show.
 \item Common columns: the 2 children of $X$ and $X$ take the same columns of $\mathcal F_X$ for the last 2 sets. So $X$ has most of these entries from its children (Section~\ref{sec:reuse}).
-\item Cost: on a surface a leaf has 5 to 10 boxes in $\Far(X)$, and $L_X$ has 6 to 9 for each level. So the test reads $O(N\log N)$ entries, all other parts of the build $O(N)$. The second set adds 13\,\% to the entries of the build for 2 plates with $N=32\,000$, 14\,\% and 22\,\% for the ellipsoid with $N=32\,000$ and 128\,000, 5\,\% for the RWG sphere with $N=5880$ ($\kappa=5$, $\varepsilon=10^{-4}$).
+\item Cost: on a surface a leaf has 5 to 10 boxes in $\Far(X)$, and $L_X$ has 6 to 9 for each level. So the test reads $O(N\log N)$ entries, all other parts of the build $O(N)$. The second set adds 9\,\% to the entries of the build for 2 plates with $N=32\,000$, 10\,\% and 15\,\% for the ellipsoid with $N=32\,000$ and 128\,000, 5\,\% for the RWG sphere with $N=5880$ ($\kappa=5$, $\varepsilon=10^{-4}$).
 \end{itemize}
 \begin{table}[H]
 \centering
@@ -1222,12 +1222,12 @@ records and panels (factors) & & & & & $\bullet$ & $\bullet$ & $\bullet$\\
 root tiles & & & & & & $\bullet$ & $\bullet$\\
 \midrule
 % MEASURE: mem::current and mem::peak after each phase, ph2_run case ellipsoid n 4000 k 5 (keys MB_h2, MB_factor, MB_peak_max)
-MB at the end of the phase & \multicolumn{2}{c}{47.4} & 16.1 & 37.3 & \multicolumn{2}{c}{43.2} & 43.2\\
-MB, peak in the phase & \multicolumn{2}{c}{53.5} & 59.0 & 37.3 & \multicolumn{2}{c}{53.3} & --\\
+MB at the end of the phase & \multicolumn{2}{c}{28.6} & 11.9 & 56.0 & \multicolumn{2}{c}{62.6} & 62.6\\
+MB, peak in the phase & \multicolumn{2}{c}{34.6} & 35.6 & 56.1 & \multicolumn{2}{c}{84.8} & --\\
 \bottomrule
 \end{tabular}
 \end{table}
-In the LU the near blocks shrink from $n_X\times n_Y$ to $k_X\times k_Y$ while the panels grow. In this run the near blocks have 23.2\,MB, the new couplings 10.5\,MB, the new bases 3.6\,MB, the bases and couplings before the recompression 45.5\,MB. \code{Stats::b_peak} is the largest value of \code{mem::current}. With \code{keep_h2} the LU copies the near blocks and the bases, and the couplings stay.
+In the LU the near blocks shrink from $n_X\times n_Y$ to $k_X\times k_Y$ while the panels grow. In this run the near blocks have 48.0\,MB, the new couplings 5.1\,MB, the new bases 2.8\,MB, the bases and couplings before the recompression 24.6\,MB. \code{Stats::b_peak} is the largest value of \code{mem::current}. With \code{keep_h2} the LU copies the near blocks and the bases, and the couplings stay.
 
 \section{Product}
 \label{sec:apply}
@@ -1614,7 +1614,7 @@ $(A+E_t)\hat x=b$ with $E_t=A_{\mathcal H^2}-A+E$. Subtract $Ax=b$: $\hat x-x=-A
 \frac{\norm{\hat x-x}_2}{\norm{\hat x}_2}\le\cond_2(A)\,\frac{\norm{A_{\mathcal H^2}-A}_2+\norm E_2}{\norm A_2}.
 \label{eq:solution-error}
 \end{equation}
-Let $\varepsilon_t=\norm{E_t}_2/\norm A_2$ be the backward error. Table~\ref{tab:backward}: 0.3 to $0.5\,\varepsilon$ for the point kernels, 0.7 to $1.3\,\varepsilon$ for RWG functions, where $s$ is near $\norm A_2$. The largest value of 24 RWG runs with the default options is $1.4\,\varepsilon$ (EFIE, plate). Not in \eqref{eq:backward}: rounding errors; \eqref{eq:guardbound} limits their growth after the remedy.
+Let $\varepsilon_t=\norm{E_t}_2/\norm A_2$ be the backward error. Table~\ref{tab:backward}: 0.3 to $0.5\,\varepsilon$ for the point kernels, 0.7 to $1.3\,\varepsilon$ for RWG functions, where $s$ is near $\norm A_2$. The largest value of 24 RWG runs with the default options is $1.3\,\varepsilon$ (CFIE, 2 spheres). Not in \eqref{eq:backward}: rounding errors; \eqref{eq:guardbound} limits their growth after the remedy.
 
 \section{Error in the unscaled system}
 \label{sec:unscaled}
@@ -1841,7 +1841,7 @@ All MPI messages have the same tag. MPI matches those from 1 process in the orde
 On the coarse levels a panel goes to most of the processes. So a block of 4096 entries (64\,KB) or more travels without a copy.
 % MEASURE: ph2_run case rwg n 9 k 5 with P 8 and 16 (key MB_peak_max); with copies: the same with commit 8886e7e
 For the RWG sphere with $N=2430$ the largest peak of 1 process is 15.1\,MB for $P=8$ and 8.9\,MB for $P=16$; with a copy for each destination it is 23.5 and 37.6\,MB. The packing of the smaller blocks keeps the number of messages small. Between processes of 1 computer limits of 512 to 8192 entries need about the same time.
-% MEASURE: t_factor of ph2_run case rwg n 9 k 5 and case ellipsoid n 16000 k 5 next to 2 endless loops, 4x1 and 8x1, medians of 12 runs in turn, machine of tab:scaling (derived datatype: no program of the repository)
+% MEASURE: t_factor of ph2_run case rwg n 9 k 5 and case ellipsoid n 16000 k 5 nleaf 50 next to 2 endless loops, 4x1 and 8x1, medians of 12 runs in turn, machine of tab:scaling (derived datatype: no program of the repository)
 1 message with a derived datatype would also need no copy, but Open MPI moves it in small parts: on 4 cores, with 2 other busy programs, the LU for $4\times1$ and $8\times1$ is 2 to 3 times slower.
 % MEASURE: count of MPI_Waitall by a PMPI library, ph2_run case rwg n 9 k 5 with P 16; case ellipsoid n 32000 k 10 with P 4 to 16 (no program of the repository)
 An exchange has few open messages: at most 225 sends and receives of 1 process for the RWG sphere with $N=2430$ and $P=16$, 28 for the ellipsoid with $N=32\,000$ and $P=4$ to 16.
@@ -1917,7 +1917,7 @@ K3 & $8r\sum_X\sum_Yn'_Xn'_Y$ & $8\,\nu_B^2rn^2$\\
 \bottomrule
 \end{tabular}
 \end{table}
-$c_1$ is an estimate from the operation counts. % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay n 32000 k 10; n 128000 k 44; n 512000 k 10   (key c1)
+$c_1$ is an estimate from the operation counts. % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay n 32000 k 10 nleaf 50; n 128000 k 44; n 512000 k 10   (key c1)
 The measured time of K1 is that of 76 to $117\,n^3$ flops at the rate of K0, K2 and K3 (key \code{c1} of \code{ph2_replay}, $N=32\,000$ to $512\,000$): eigenvalues and LU of small blocks are slower than products. With $\nu_B=10$, $\delta_B=20$ (Table~\ref{tab:lists}) and $k=r=n/2$: K0 $320\,n^3$, K1 $62\,n^3$, K2 $200\,n^3+160\,n^3$, K3 $400\,n^3$. With $n_{\max}=\max_Bn_B$ and \eqref{eq:leaves}:
 \begin{equation}
 F\le c(\nu,\delta)\,n_{\max}^3\sum_{\ell\le L}2^\ell\le c(\nu,\delta)\,n_{\max}^3\,2^{L+1}<\frac{4c(\nu,\delta)\,n_{\max}^3}{n_\text{leaf}}\,N .
@@ -1953,16 +1953,16 @@ data & size & bytes\\
 $D$ & $N$ reals & $8N$\\
 half functions & $2N$ integers & $8N$\\
 mesh & vertices, triangles & $16N$\\
-boxes, $n_\text{leaf}=50$ & $0.08N\times548$, \eqref{eq:leaves} & $44N$\\
+boxes, $n_\text{leaf}=64$ & $0.0625N\times548$, \eqref{eq:leaves} & $34N$\\
 \midrule
 during the constructor only & points; in \code{build_tree} also points with DoF numbers & $24N+32N$\\
-during the ID only & coordinates in tree order, spread points and gaps \eqref{eq:spread} & $24N+43N$\\
+during the ID only & coordinates in tree order, spread points and gaps \eqref{eq:spread} & $24N+39N$\\
 \bottomrule
 \end{tabular}
 \end{table}
 A box has 548 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list headers of 24 bytes (Table~\ref{tab:lists}, $\eta=2$, leaf level), and 240 of headers and sizes in \code{H2}, \code{Elimination} and \code{Factors}. The sum without the last 2 rows is
 \begin{equation}
-\mathcal M_\text{rep}\approx80\,N\ \text{bytes for each process}.
+\mathcal M_\text{rep}\approx70\,N\ \text{bytes for each process}.
 \label{eq:replicated}
 \end{equation}
 \paragraph{Heap.}
@@ -2012,7 +2012,7 @@ Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$
 
 \paragraph{Check of the model.}
 % MEASURE: ph2_replay n 32000 k 10 pmax 8 and ph2_run with P = 2 to 8 (keys MB_msg_*, msgs_*); case rwg n 5 k 3; k 1 with P 2
-The bytes of build and solve and the numbers of messages are equal to the counters of \code{ph2_run} for each $P$ from 2 to 8. The bytes of the LU are too large: the Gram of a fill block with a norm of at most $\tau/20$ travels as an empty block, but the trace does not have this norm. The excess is 0 for the RWG sphere, 12 to 15\,\% for the ellipsoid with $\kappa=10$, 46\,\% with $\kappa=1$ and $P=2$. The test \code{ph2_replay.model} permits 20\,\% for the ellipsoid with $\kappa=5$ and for 2 plates with $\kappa=25$, where some IDs have 2 rounds, and 10\,\% between model and measured time for $P=t=1$. Section~\ref{sec:scalingruns} compares the times for 4 cores.
+The bytes of build and solve and the numbers of messages are equal to the counters of \code{ph2_run} for each $P$ from 2 to 8. The bytes of the LU are too large: the Gram of a fill block with a norm of at most $\tau/20$ travels as an empty block, but the trace does not have this norm. The excess is 0 for the RWG sphere, 13 to 15\,\% for the ellipsoid with $\kappa=10$, 47\,\% with $\kappa=1$ and $P=2$. The test \code{ph2_replay.model} permits 20\,\% for the ellipsoid with $\kappa=5$ and for 2 plates with $\kappa=25$, where some IDs have 2 rounds, and 10\,\% between model and measured time for $P=t=1$. Section~\ref{sec:scalingruns} compares the times for 4 cores.
 
 %======================================================================================
 \chapter{Data structures}
@@ -2367,10 +2367,10 @@ EFIE sphere, $N=12\,000$, $\varepsilon=10^{-4}$: the residual is 4.0, 3.7, $3.6\
  xtick={0.0625,0.125,0.25,0.5,1},xticklabels={$\frac1{16}$,$\frac18$,$\frac14$,$\frac12$,1},xmin=0.05,xmax=1.2,ymin=0.5,ymax=200,ytick={1,10,100},yticklabels={1,10,100},
  legend pos=outer north east,legend style={font=\scriptsize,draw=none},legend cell align=left,tick label style={font=\footnotesize},title style={font=\small}]
 % MEASURE: mpirun --bind-to none -n 1 build/release/ph2_run case rwg_plate n 12 k 2 dense 1; n 16, 20, 32; k 6, 12; eps 1e-6 with n 12, 32 and k 2, 6
-\addplot[blue!70!black,only marks,mark=*] coordinates {(0.1667,14.8)(0.125,35.4)(0.1,64.5)(0.0625,127)};
-\addplot[orange!90!black,only marks,mark=square*] coordinates {(0.5,2.35)(0.375,4.28)(0.3,7.36)(0.1875,16.9)};
-\addplot[green!50!black,only marks,mark=triangle*] coordinates {(1,0.922)(0.75,1.5)(0.6,1.95)(0.375,4.5)};
-\addplot[black,only marks,mark=o,mark size=2.6pt] coordinates {(0.1667,12.4)(0.0625,129)(0.5,0.836)(0.1875,12.9)};
+\addplot[blue!70!black,only marks,mark=*] coordinates {(0.1667,9.42)(0.125,35.4)(0.1,64.5)(0.0625,127)};
+\addplot[orange!90!black,only marks,mark=square*] coordinates {(0.5,1.59)(0.375,4.28)(0.3,7.36)(0.1875,16.9)};
+\addplot[green!50!black,only marks,mark=triangle*] coordinates {(1,0.566)(0.75,1.5)(0.6,1.95)(0.375,4.5)};
+\addplot[black,only marks,mark=o,mark size=2.6pt] coordinates {(0.1667,12.3)(0.0625,129)(0.5,0.833)(0.1875,12.9)};
 \addplot[black,dashed,domain=0.0525:1] {0.5/x^2};
 \legend{$\kappa=2$,$\kappa=6$,$\kappa=12$,{$\kappa=2$, 6; $\varepsilon=10^{-6}$},{$1/(2(\kappa l)^2)$, \eqref{eq:efie-error}}}
 \end{loglogaxis}
@@ -2388,15 +2388,15 @@ Reference: dense LU of $A$ (option \code{dense} of \code{ph2_run}). Error: $\nor
 \toprule
 case & $N$ & $\kappa$ & $\varepsilon$ & error & residual & $n_0$ & $k_{\max}$ & skipped & rep.\\
 \midrule
-ellipsoid \eqref{eq:second} & 4000 & 5 & $10^{-3}$ & $5.2\cdot10^{-4}$ & $6.4\cdot10^{-4}$ & 43 & 16 & 8\,\% & 0\\
- & &  & $10^{-4}$ & $5.4\cdot10^{-5}$ & $6.4\cdot10^{-5}$ & 67 & 24 & 12\,\% & 27\\
- & &  & $10^{-5}$ & $4.5\cdot10^{-6}$ & $4.9\cdot10^{-6}$ & 90 & 35 & 15\,\% & 91\\
- & &  & $10^{-6}$ & $4.5\cdot10^{-7}$ & $5.1\cdot10^{-7}$ & 125 & 49 & 21\,\% & 106\\
- & &  & $10^{-7}$ & $4.1\cdot10^{-8}$ & $4.3\cdot10^{-8}$ & 162 & 62 & 36\,\% & 136\\
-2 plates, gap 0.1\,m & 4050 & 5 & $10^{-4}$ & $3.4\cdot10^{-5}$ & $3.3\cdot10^{-5}$ & 62 & 27 & 44\,\% & 26\\
- & &  & $10^{-6}$ & $3.5\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 117 & 55 & 62\,\% & 72\\
-first kind \eqref{eq:first} & 4000 & 5 & $10^{-4}$ & $6.4\cdot10^{-4}$ & $2.9\cdot10^{-4}$ & 66 & 28 & 3\,\% & 14\\
- & &  & $10^{-6}$ & $7.6\cdot10^{-6}$ & $3.1\cdot10^{-6}$ & 116 & 50 & 10\,\% & 76\\
+ellipsoid \eqref{eq:second} & 4000 & 5 & $10^{-3}$ & $5.5\cdot10^{-4}$ & $7.3\cdot10^{-4}$ & 42 & 16 & 5\,\% & 0\\
+ & &  & $10^{-4}$ & $5.3\cdot10^{-5}$ & $5.7\cdot10^{-5}$ & 66 & 24 & 7\,\% & 6\\
+ & &  & $10^{-5}$ & $4.9\cdot10^{-6}$ & $5.2\cdot10^{-6}$ & 88 & 35 & 9\,\% & 60\\
+ & &  & $10^{-6}$ & $5.1\cdot10^{-7}$ & $5.1\cdot10^{-7}$ & 123 & 48 & 12\,\% & 98\\
+ & &  & $10^{-7}$ & $4.5\cdot10^{-8}$ & $4.9\cdot10^{-8}$ & 161 & 61 & 15\,\% & 135\\
+2 plates, gap 0.1\,m & 4050 & 5 & $10^{-4}$ & $3.3\cdot10^{-5}$ & $3.1\cdot10^{-5}$ & 62 & 27 & 9\,\% & 6\\
+ & &  & $10^{-6}$ & $3.5\cdot10^{-7}$ & $3.6\cdot10^{-7}$ & 117 & 55 & 9\,\% & 72\\
+first kind \eqref{eq:first} & 4000 & 5 & $10^{-4}$ & $6.1\cdot10^{-4}$ & $3.2\cdot10^{-4}$ & 62 & 26 & 2\,\% & 2\\
+ & &  & $10^{-6}$ & $7.6\cdot10^{-6}$ & $3.5\cdot10^{-6}$ & 114 & 49 & 6\,\% & 70\\
 % MEASURE (all RWG rows): mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 10 k 3 alpha 0.5 eps 1e-4 dense 1; eps 1e-6; alpha 1 and 0; case rwg_plate n 32 k 6, eps 1e-4 and 1e-6
 RWG CFIE, sphere & 3000 & 3 & $10^{-4}$ & $6.7\cdot10^{-5}$ & $6.8\cdot10^{-5}$ & 278 & 56 & 15\,\% & 85\\
  & &  & $10^{-6}$ & $3.2\cdot10^{-7}$ & $3.4\cdot10^{-7}$ & 525 & 88 & 63\,\% & 59\\
@@ -2414,7 +2414,7 @@ RWG MFIE, sphere & 3000 & 3 & $10^{-4}$ & $3.1\cdot10^{-5}$ & $3.0\cdot10^{-5}$ 
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item $\cond_2(A)$ is 7.6 for the second kind and 138 for the first kind (matrices of Table~\ref{tab:backward}).
-\item The smallest pivot ratio in the runs of the table is $9.8\cdot10^{-4}$: far above \code{guard}.
+\item The smallest pivot ratio in the runs of the table is $9.9\cdot10^{-4}$: far above \code{guard}.
 \item The ellipsoid with $\varepsilon=10^{-4}$ and \code{screen} 0 has the same error: the skipped updates do not matter.
 \end{itemize}
 
@@ -2427,7 +2427,7 @@ In all cases of Table~\ref{tab:conditionestimate} the error is below $\varepsilo
 \end{itemize}
 \begin{table}[htbp]
 \centering
-\caption{Condition estimate. Defaults of Table~\ref{tab:options}, $P=1$, $t=1$. $\sigma_{\min}$: least singular value of $A_D$ (dense). $\Delta$: diagonal matrix, entries $10^{-2}$ to $10^2$ in the last row but one; $10^3$ for 1 DoF, else 1, in the last row. Singular: second kind less a term of rank 1. Resonance: interior resonance of the sphere.}\label{tab:conditionestimate}
+\caption{Condition estimate. Defaults of Table~\ref{tab:options}, but $n_\text{leaf}=50$; $P=1$, $t=1$. $\sigma_{\min}$: least singular value of $A_D$ (dense). $\Delta$: diagonal matrix, entries $10^{-2}$ to $10^2$ in the last row but one; $10^3$ for 1 DoF, else 1, in the last row. Singular: second kind less a term of rank 1. Resonance: interior resonance of the sphere.}\label{tab:conditionestimate}
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lrrlrrrrr@{}}
 \toprule
@@ -2510,14 +2510,14 @@ The error follows $\varepsilon$ down to $10^{-12}$ (Table~\ref{tab:smalleps}). \
 \toprule
 kind & $\varepsilon$ & $10^{-7}$ & $10^{-8}$ & $5\cdot10^{-9}$ & $10^{-9}$ & $10^{-10}$ & $10^{-12}$\\
 \midrule
-second \eqref{eq:second} & error & $3.7\cdot10^{-8}$ & $3.9\cdot10^{-9}$ & $5.6\cdot10^{-10}$ & $1.4\cdot10^{-10}$ & $1.5\cdot10^{-11}$ & $7.8\cdot10^{-14}$\\
+second \eqref{eq:second} & error & $4.5\cdot10^{-8}$ & $3.9\cdot10^{-9}$ & $8.3\cdot10^{-10}$ & $1.5\cdot10^{-10}$ & $1.5\cdot10^{-11}$ & $8.5\cdot10^{-14}$\\
  & largest $k^U_X$ & 43 & 53 & 66 & 73 & 82 & 102\\
- & $k_{\max}$ & 48 & 58 & 73 & 81 & 106 & 207\\
- & $n_0$ & 161 & 205 & 269 & 301 & 372 & 715\\
+ & $k_{\max}$ & 47 & 58 & 72 & 80 & 101 & 207\\
+ & $n_0$ & 158 & 200 & 264 & 295 & 360 & 712\\
 \midrule
-first \eqref{eq:first} & error & $5.3\cdot10^{-7}$ & $4.8\cdot10^{-8}$ & $7.0\cdot10^{-9}$ & $1.7\cdot10^{-9}$ & $2.0\cdot10^{-10}$ & $1.3\cdot10^{-12}$\\
- & $k_{\max}$ & 48 & 58 & 70 & 77 & 111 & 199\\
- & $n_0$ & 143 & 190 & 248 & 284 & 397 & 671\\
+first \eqref{eq:first} & error & $5.0\cdot10^{-7}$ & $4.9\cdot10^{-8}$ & $7.8\cdot10^{-9}$ & $1.8\cdot10^{-9}$ & $2.4\cdot10^{-10}$ & $1.6\cdot10^{-12}$\\
+ & $k_{\max}$ & 48 & 59 & 70 & 77 & 108 & 199\\
+ & $n_0$ & 142 & 191 & 245 & 283 & 387 & 671\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2623,20 +2623,23 @@ $\eta$ & flops ($10^9$) & factors (MB) & $n_0$ & $k_{\max}$ & colours, all level
 \end{tabular}
 \end{table}
 \paragraph{Leaf size.}
-The tree cuts each box into halves, so the mean leaf has $N/2^L$ DoFs: 25 to 50 for $n_\text{leaf}=50$. RWG functions prefer larger leaves (Table~\ref{tab:leaf}): with \code{nleaf} 90 the build is 10 to 20\,\% faster at equal memory if the mean leaf has less than 40 DoFs. The point kernel then needs 45\,\% more memory, so the default stays at 50.
+The tree cuts each box into halves, so the mean leaf has $N/2^L$ DoFs: 32 to 64 for $n_\text{leaf}=64$. The best size follows the rank $r$ of the far field of a leaf (Table~\ref{tab:leaf}). If $r$ is above about half of the leaf, a further cut removes few DoFs and saves no memory. If $r$ is far below, it saves much. The number of entries changes little down to 32 DoFs, because a parent takes entries from the samples of its children (Section~\ref{sec:reuse}). So 64 fits RWG functions and small $\varepsilon$. The point kernel with $\varepsilon=10^{-4}$ needs less memory with \code{nleaf} 32.
 \begin{table}[htbp]
 \centering
-\caption{Two leaf sizes, $\varepsilon=10^{-4}$, $1\times4$, machine of Table~\ref{tab:scaling}. RWG: CFIE on the sphere, $\alpha=0.5$.}\label{tab:leaf}
-\begin{tabular}{@{}lrrrrrrr@{}}
+\caption{Change of entries and factor memory if the leaves are 2 times as large, with $N/2^L$ DoFs. $r$: mean rank of these leaves. RWG: $\kappa=6$, CFIE with $\alpha=0.5$ on the sphere, EFIE on the plate; point kernel \eqref{eq:second}: $\kappa=5$ for $N=16\,000$, else 10.}\label{tab:leaf}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-entries & $N$ & $\kappa$ & $n_\text{leaf}$ & $N/2^L$ & build (s) & LU (s) & factors (MB)\\
+kernel & $\varepsilon$ & $N$ & $N/2^L$ & $r/(N/2^L)$ & entries (\%) & factors (\%)\\
 \midrule
-% MEASURE: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case rwg n 12 k 6 nleaf 50; the same with nleaf 90   (3 runs each, in turn)
-RWG & 4320 & 6 & 50 & 34 & 2.7 & 0.47 & 127\\
- & & & 90 & 68 & 2.4 & 0.39 & 126\\
-% MEASURE: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 32000 k 10 nleaf 50; the same with nleaf 90   (3 runs each, in turn)
-point \eqref{eq:second} & 32\,000 & 10 & 50 & 31 & 2.1 & 1.2 & 339\\
- & & & 90 & 63 & 1.4 & 1.2 & 492\\
+% MEASURE: build/release/ph2_run case rwg n 14 k 6 eps 1e-6 nleaf 100 against nleaf 50; the others in the same way (keys entries, MB_factor; sizes do not depend on the machine); r: H2::rank after recompress (no program prints it)
+RWG, sphere & $10^{-4}$ & 5880 & 46 & 0.73 & $-1$ & $-2$\\
+ & $10^{-4}$ & 4320 & 68 & 0.58 & $-1$ & 0\\
+ & $10^{-4}$ & 5880 & 92 & 0.44 & $-1$ & $+5$\\
+ & $10^{-6}$ & 5880 & 92 & 0.78 & 0 & $-3$\\
+RWG, open plate & $10^{-4}$ & 3008 & 94 & 0.28 & $+11$ & $+27$\\
+point, ellipsoid & $10^{-6}$ & 16\,000 & 62 & 0.46 & $-2$ & $+8$\\
+ & $10^{-4}$ & 16\,000 & 62 & 0.24 & $+6$ & $+50$\\
+ & $10^{-4}$ & 32\,000 & 125 & 0.13 & $+46$ & $+81$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2654,10 +2657,10 @@ Table~\ref{tab:distributed} counts what the processes send and store. The factor
 $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \midrule
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n $P build/release/ph2_run n 4000 k 5   (P = 1, 2, 3, 4; keys MB_msg_*, msgs_factor, MB_factor, MB_peak_max)
-1 & 0 & 0 & 0 & 0 & 43.2 & 59.0\\
-2 & 7.9 & 13.1 & 0.15 & 285 & 43.2 & 30.8\\
-3 & 19.4 & 32.3 & 0.45 & 733 & 43.2 & 27.1\\
-4 & 19.7 & 34.6 & 0.40 & 1094 & 43.2 & 17.1\\
+1 & 0 & 0 & 0 & 0 & 62.6 & 84.8\\
+2 & 6.1 & 17.6 & 0.12 & 205 & 62.6 & 43.8\\
+3 & 12.8 & 46.4 & 0.37 & 511 & 62.6 & 33.0\\
+4 & 14.0 & 49.6 & 0.35 & 756 & 62.6 & 22.2\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2665,64 +2668,64 @@ $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \section{Scaling}
 \label{sec:scalingruns}
 \paragraph{Processes or threads?}
-Both work: on 4 cores build + LU are 2.8 to 3.9 times faster than on 1 core (Table~\ref{tab:scaling}). Which pair is the fastest depends on the problem: $1\times4$ needs up to 40\,\% more time than $4\times1$ for the point kernel, but 7\,\% less for the RWG sphere. So try the pairs with \code{make bench}. On many cores use 1 process for each socket and threads on its cores: the largest process has about $1/P$ of the factors, but each process repeats $80N$ bytes \eqref{eq:replicated} and the serial work on the tree, and in the model the LU is up to 2.2 times faster with threads (Table~\ref{tab:replaypairs}).
+Both work: on 4 cores build + LU are 2.8 to 3.9 times faster than on 1 core (Table~\ref{tab:scaling}). Which pair is the fastest depends on the problem: $1\times4$ needs up to 40\,\% more time than $4\times1$ for the point kernel, but 7\,\% less for the RWG sphere. So try the pairs with \code{make bench}. On many cores use 1 process for each socket and threads on its cores: the largest process has about $1/P$ of the factors, but each process repeats $70N$ bytes \eqref{eq:replicated} and the serial work on the tree, and in the model the LU is up to 2.2 times faster with threads (Table~\ref{tab:replaypairs}).
 \begin{table}[htbp]
 \centering
-\caption{\textbf{Measured} runs on 4 cores, $\varepsilon=10^{-4}$. Time (s): the run with the least build + LU of 3 to 6; solve: the least. RSS: memory of the largest process as the system reports it. Res.: residual$/\varepsilon$ on 200 rows. Factors, residual and all bits of the solution are equal for all pairs. Point kernel: \eqref{eq:second} on the ellipsoid. RWG: CFIE on the sphere, $\alpha=0.5$. Machine: virtual Xeon, 2.1\,GHz.}\label{tab:scaling}
+\caption{\textbf{Measured} runs on 4 cores, $\varepsilon=10^{-4}$. Time (s): the run with the least build + LU of 3 to 6; solve: the least. RSS: memory of the largest process as the system reports it. Res.: residual$/\varepsilon$ on 200 rows. Factors, residual and all bits of the solution are equal for all pairs. Point kernel: \eqref{eq:second} on the ellipsoid. RWG: CFIE on the sphere, $\alpha=0.5$. Machine: virtual Xeon, 2.1\,GHz. Program: commit 7cc4bd4, $n_\text{leaf}=50$.}\label{tab:scaling}
 \begin{tabular}{@{}lrrcrrrrrrr@{}}
 \toprule
  & & & & \multicolumn{4}{c}{time (s)} & \multicolumn{2}{c}{memory (MB)} & \\
 \cmidrule(lr){5-8}\cmidrule(lr){9-10}
 entries & $N$ & $\kappa$ & $P\times t$ & build & LU & both & solve & factors & RSS & res.\\
 \midrule
-% MEASURE: make bench N=32000 K=10 RUNS="1x1 1x4 2x2 4x1"
+% MEASURE: make bench N=32000 K=10 RUNS="1x1 1x4 2x2 4x1" EPS="1e-4 nleaf 50"
 point & 32\,000 & 10 & $1\times1$ & 6.53 & 2.73 & 9.26 & 0.092 & 339 & 509 & 0.9\\
  & & & $1\times4$ & 2.12 & 1.18 & 3.30 & 0.048 & & 512 & \\
  & & & $2\times2$ & 1.81 & 1.03 & 2.83 & 0.041 & & 271 & \\
  & & & $4\times1$ & 1.76 & 0.844 & 2.60 & 0.029 & & 151 & \\
 \addlinespace
-% MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 2x2 4x1"
+% MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 2x2 4x1" EPS="1e-4 nleaf 50"
  & 128\,000 & 10 & $1\times1$ & 25.6 & 10.2 & 35.8 & 0.44 & 1\,236 & 1\,710 & 0.8\\
  & & & $1\times4$ & 7.88 & 4.51 & 12.4 & 0.20 & & 1\,719 & \\
  & & & $2\times2$ & 7.30 & 3.75 & 11.0 & 0.16 & & 882 & \\
  & & & $4\times1$ & 6.50 & 2.72 & 9.22 & 0.13 & & 461 & \\
 \addlinespace
-% MEASURE: make bench N=512000 K=10 RUNS="1x4 4x1"
+% MEASURE: make bench N=512000 K=10 RUNS="1x4 4x1" EPS="1e-4 nleaf 50"
  & 512\,000 & 10 & $1\times4$ & 33.8 & 17.7 & 51.4 & 0.81 & 4\,597 & 6\,162 & 0.6\\
  & & & $4\times1$ & 26.8 & 9.92 & 36.7 & 0.54 & & 1\,601 & \\
 \addlinespace
-% MEASURE: make bench N=32000 K=22 RUNS="1x4 4x1"
+% MEASURE: make bench N=32000 K=22 RUNS="1x4 4x1" EPS="1e-4 nleaf 50"
  & 32\,000 & 22 & $1\times4$ & 2.37 & 1.60 & 3.97 & 0.053 & 434 & 642 & 0.8\\
  & & & $4\times1$ & 2.09 & 1.34 & 3.44 & 0.034 & & 184 & \\
 \addlinespace
-% MEASURE: make bench N=128000 K=44 RUNS="1x4 4x1"
+% MEASURE: make bench N=128000 K=44 RUNS="1x4 4x1" EPS="1e-4 nleaf 50"
  & 128\,000 & 44 & $1\times4$ & 10.9 & 8.55 & 19.5 & 0.23 & 1\,950 & 2\,714 & 0.9\\
  & & & $4\times1$ & 9.75 & 7.83 & 17.6 & 0.16 & & 721 & \\
 \midrule
-% MEASURE: make bench CASE=rwg N=14 K=6 RUNS="1x1 1x4 2x2 4x1"
+% MEASURE: make bench CASE=rwg N=14 K=6 RUNS="1x1 1x4 2x2 4x1" EPS="1e-4 nleaf 50"
 RWG & 5\,880 & 6 & $1\times1$ & 14.5 & 2.07 & 16.5 & 0.026 & 177 & 308 & 0.6\\
  & & & $1\times4$ & 3.76 & 0.639 & 4.40 & 0.014 & & 315 & \\
  & & & $2\times2$ & 3.89 & 0.829 & 4.72 & 0.017 & & 170 & \\
  & & & $4\times1$ & 3.85 & 0.863 & 4.71 & 0.016 & & 97 & \\
 \addlinespace
-% MEASURE: make bench CASE=rwg N=20 K=10 RUNS="1x4"
+% MEASURE: make bench CASE=rwg N=20 K=10 RUNS="1x4" EPS="1e-4 nleaf 50"
  & 12\,000 & 10 & $1\times4$ & 9.12 & 2.04 & 11.2 & 0.036 & 451 & 757 & 0.6\\
-% MEASURE: make bench CASE=rwg N=40 K=10 RUNS="1x4"
+% MEASURE: make bench CASE=rwg N=40 K=10 RUNS="1x4" EPS="1e-4 nleaf 50"
  & 48\,000 & 10 & $1\times4$ & 36.6 & 8.75 & 45.3 & 0.11 & 1\,695 & 2\,429 & 1.1\\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
-% MEASURE: 4 copies at the same time of: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 32000 k 10   (t_build against that of a single copy)
+% MEASURE: 4 copies at the same time of: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 32000 k 10 nleaf 50   (t_build against that of a single copy)
 \item 4 independent copies of a run at the same time need 1.03 times the build time of a single copy: in this case the memory bandwidth of the node does not limit 4 processes.
-% MEASURE: make bench N=32000 K=44 RUNS="1x1 1x2 1x4"
+% MEASURE: make bench N=32000 K=44 RUNS="1x1 1x2 1x4" EPS="1e-4 nleaf 50"
 \item Large boxes keep the threads busy through the split of Section~\ref{sec:boxthreads}: for $N=32\,000$, $\kappa=44$ the LU needs 11.1, 5.9, 3.2\,s with 1, 2, 4 threads.
 \item The machine is virtual: times of equal runs differ by up to 36\,\%, those of the solve by up to 71\,\% (in 1 case by a factor of 4).
 \end{itemize}
 
 \paragraph{Growth with $N$.}
 Time and memory grow like $N$ for a fixed $\kappa$ (Figure~\ref{fig:cost}). From $N=4000$ to $512\,000$, 128 times more unknowns, the build time grows by a factor of 129, the LU time by 94, the factors by 91.
-% MEASURE (both panels): for n in 4000 8000 16000 32000 64000 128000 256000 512000: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n $n k 10 eps 1e-4
+% MEASURE (both panels): for n in 4000 8000 16000 32000 64000 128000 256000 512000: OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n $n k 10 eps 1e-4 nleaf 50
 % MEASURE (dense LU), n 4000 8000 12000: time of the same command with dense 1, less its time with dense 0
 \begin{figure}[htbp]
 \centering
@@ -2744,12 +2747,12 @@ Time and memory grow like $N$ for a fixed $\kappa$ (Figure~\ref{fig:cost}). From
 \legend{factors,RSS,{dense matrix, $16N^2$ bytes}}
 \end{loglogaxis}
 \end{tikzpicture}
-\caption{\textbf{Measured} time and memory against $N$. Point kernel, $\kappa=10$, $\varepsilon=10^{-4}$, machine of Table~\ref{tab:scaling}.}
+\caption{\textbf{Measured} time and memory against $N$. Point kernel, $\kappa=10$, $\varepsilon=10^{-4}$, machine, program and leaf size of Table~\ref{tab:scaling}.}
 \label{fig:cost}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item An RWG unknown needs 30 to 38\,kB of factors, an unknown of the point kernel at $\kappa=10$ only 9 to 11\,kB. The skeletons are larger: $k_{\max}=144$ for RWG with $N=48\,000$, 49 for the point kernel with $N=128\,000$.
-% MEASURE: make bench CASE=rwg N=14 K=6 RUNS="1x1"   (t_build / entries)
+\item An RWG unknown needs 30 to 38\,kB of factors, an unknown of the point kernel at $\kappa=10$ with $n_\text{leaf}=50$ only 9 to 11\,kB. The skeletons are larger: $k_{\max}=144$ for RWG with $N=48\,000$, 49 for the point kernel with $N=128\,000$.
+% MEASURE: make bench CASE=rwg N=14 K=6 RUNS="1x1" EPS="1e-4 nleaf 50"   (t_build / entries)
 \item With RWG entries the build needs 81 to 87\,\% of the time, 0.65\,$\mu$s for each entry on 1 core. From $N=12\,000$ to $48\,000$ the build time grows by a factor of 4.0, the LU time by 4.3, the factors by 3.8.
 \item The largest process needs 1.3 to 1.8 times its part $1/P$ of the factors ($N\ge12\,000$): work blocks of the build, heap (Section~\ref{sec:cost}), libraries and replicated data.
 \item At a constant number of points per wavelength ($N=32\,000$, $\kappa=22$; $N=128\,000$, $\kappa=44$) the root grows from $n_0=175$ to 374 and the factors from 13.5 to 15.2\,kB for each unknown (Section~\ref{sec:highfreq}).
@@ -2759,9 +2762,9 @@ Time and memory grow like $N$ for a fixed $\kappa$ (Figure~\ref{fig:cost}). From
 The values for more than 4 cores are \textbf{model values} (Section~\ref{sec:replay}): no run on more than 4 cores or on more than 1 node exists. Table~\ref{tab:replaypairs} compares the pairs $P\times t$ of a fixed number of cores, Figure~\ref{fig:replay} the problem sizes for $t=1$.
 \begin{table}[htbp]
 \centering
-\caption{\textbf{Model}: speedup against $1\times1$ on $P\,t$ cores with $t$ threads for each process. Point kernel, $N=128\,000$, $\kappa=10$: \code{ph2_replay n 128000 k 10 pmax 1024 threads 64}, rates of the machine of Table~\ref{tab:scaling}.}\label{tab:replaypairs}
+\caption{\textbf{Model}: speedup against $1\times1$ on $P\,t$ cores with $t$ threads for each process. Point kernel, $N=128\,000$, $\kappa=10$: \code{ph2_replay n 128000 k 10 pmax 1024 threads 64}, rates of the machine, program and leaf size of Table~\ref{tab:scaling}.}\label{tab:replaypairs}
 \setlength{\tabcolsep}{4.2pt}
-% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay n 128000 k 10 pmax 1024 threads 64
+% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay n 128000 k 10 nleaf 50 pmax 1024 threads 64
 \begin{tabular}{@{}rrrrrrrrrrrrrrrr@{}}
 \toprule
  & \multicolumn{5}{c}{build, $P\,t=$} & \multicolumn{5}{c}{LU, $P\,t=$} & \multicolumn{5}{c@{}}{solve, $P\,t=$}\\
@@ -2775,7 +2778,7 @@ $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 
 \bottomrule
 \end{tabular}
 \end{table}
-% MEASURE: for "n 32000 k 10", "n 128000 k 10", "n 512000 k 10", "n 128000 k 44": OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay <n k> pmax 1024   (speedup / P)
+% MEASURE: for "n 32000 k 10", "n 128000 k 10", "n 512000 k 10", "n 128000 k 44": OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_replay <n k> nleaf 50 pmax 1024   (speedup / P)
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
@@ -2793,14 +2796,14 @@ $t$ & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 1024 & 4 & 16 & 64 & 256 & 
 \legend{$N=32\,000$,$N=128\,000$,$N=512\,000$,{$N=128\,000$, $\kappa=44$}}
 \end{axis}
 \end{tikzpicture}
-\caption{\textbf{Model}: parallel efficiency $T_1/(P\,T_P)$ with $t=1$. Point kernel, $\varepsilon=10^{-4}$, $\kappa=10$ if not given, rates of the machine of Table~\ref{tab:scaling}, $t_\text{lat}=2$\,$\mu$s, 10\,GB/s.}
+\caption{\textbf{Model}: parallel efficiency $T_1/(P\,T_P)$ with $t=1$. Point kernel, $\varepsilon=10^{-4}$, $\kappa=10$ if not given, rates of the machine, program and leaf size of Table~\ref{tab:scaling}, $t_\text{lat}=2$\,$\mu$s, 10\,GB/s.}
 \label{fig:replay}
 \end{figure}
 \begin{itemize}\setlength{\itemsep}{0pt}
-% MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 4x1"   (build and LU 6 runs, solve 3 runs; model time / least measured time)
+% MEASURE: make bench N=128000 K=10 RUNS="1x1 1x4 4x1" EPS="1e-4 nleaf 50"   (build and LU 6 runs, solve 3 runs; model time / least measured time)
 \item Model against measurement, $N=128\,000$, model time divided by the least measured time: 1.08 (build), 1.08 (LU), 0.99 (solve) for $4\times1$, but 0.88, 0.57, 0.58 for $1\times4$. So the model is too good for threads; it does not contain the memory bandwidth. A run on a large node must confirm the rows with $t>1$.
-% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 128000 k 10; the same with OMP_NUM_THREADS=4   (key symbolic / N)
-% MEASURE (last sentence): ph2_replay n 32000 k 10 pmax 256 entry 1e-6   (speedup_build / P)
+% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 128000 k 10 nleaf 50; the same with OMP_NUM_THREADS=4   (key symbolic / N)
+% MEASURE (last sentence): ph2_replay n 32000 k 10 nleaf 50 pmax 256 entry 1e-6   (speedup_build / P)
 \item \emph{Build.} Tree, lists and owner map are the same work on each process: for $N=128\,000$ about $0.44\,\mu$s$\,\times N$ with 1 thread, $0.21\,\mu$s$\,\times N$ with 4. For $P=256$ this is 23\,\% of the build time of the point kernel. RWG entries cost more: with 1.0\,$\mu$s for each entry the efficiency for $N=32\,000$ is 0.91, 0.78, 0.60 for $P=16$, 64, 256.
 \item \emph{LU.} A coarse level has fewer boxes than $P\,n_\text{col}$, so the speedup for $N=128\,000$ stays below 66. Threads help because they share the work in a box; the QR and the eigenvalue solver of K1 stay serial.
 \item \emph{Solve.} It runs the same rounds as the LU in both sweeps, so its speedup stops at about 40. Give many right-hand sides in 1 call: the number of messages does not change.
@@ -2883,7 +2886,7 @@ coarse levels & fewer boxes than $P\,n_\text{col}$; they limit the LU (Table~\re
 solve & the same rounds as the LU limit the speedup (Section~\ref{sec:scalingruns}) & many right-hand sides in 1 call\\
 thread stack & PEAKMOM needs 1\,MB for each thread: with less the process can end without a message & \code{OMP_STACKSIZE} of 1M or more\\
 serial work & each process computes the full tree, the lists, the colours, the spread points and the owner map (Section~\ref{sec:scalingruns}) & threads; \emph{lists of the own boxes only}\\
-replicated data & $80\,N$ bytes for each process, \eqref{eq:replicated}: more than its factors for $P$ above about 110 (point kernel) or 450 (RWG) & threads; \emph{distributed mesh and tree}\\
+replicated data & $70\,N$ bytes for each process, \eqref{eq:replicated}: more than its factors for $P$ above about 200 (point kernel) or 500 (RWG) & threads; \emph{distributed mesh and tree}\\
 root & 1D column tiles; the panel is serial; each step waits & \emph{2D block-cyclic LU}\\
 fault on 1 process after the checks of the input & ends the MPI job for $P>1$ (Section~\ref{sec:errors}) & \\
 \end{longtable}}

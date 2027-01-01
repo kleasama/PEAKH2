@@ -59,7 +59,7 @@ P <= 2, so give `--bind-to none`: `OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 
 
 | case | setting |
 |---|---|
-| large node, several nodes | 1 process for each CPU socket, threads on its cores: each process keeps 80 bytes x N of geometry and tree |
+| large node, several nodes | 1 process for each CPU socket, threads on its cores: each process keeps 70 bytes x N of geometry and tree |
 | cores shared with other programs | `GOMP_SPINCOUNT=1000` (GCC): without it the LU can be 10 times slower; no cost on a quiet node |
 | more processes x threads than cores (tests only) | `--oversubscribe` and `OMP_WAIT_POLICY=passive` |
 
@@ -111,7 +111,7 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 | edges | at most 0.1 wavelengths; the error of the mesh comes on top of `eps`. More than 10 (EFIE) or about 20 (CFIE) edges for each wavelength, or small elements near large ones (`residual` and `condition` do not show it): the error of x is above `eps`. Use the CFIE on closed bodies, or a smaller `eps` (handbook, "Accuracy") |
 | thin body, 2 close sheets | parallel to an axis: `gap` 0.3 cuts between the sides; a leaf can then be larger than `nleaf`. Not parallel: turn the coordinates, else the number of rounds of the LU grows with N |
 | RWG cells of very different widths, body not thin | `gap` 0 (always at the median) is more accurate |
-| leaf size | RWG: `nleaf` 90 can make the build 10 to 20 % faster |
+| leaf size | `nleaf` 64 fits RWG functions and small `eps`. Smooth point kernel at `eps` 1e-4: 32 needs up to 33 % less memory |
 | your `block` | threads call it at the same time: it writes to `out` only; an entry has the same bits in each call; entries finite, relative noise below `eps` / 20, else the build is slow |
 | all processes | equal options, points and entries; the points can differ by rounding; no check of the entries |
 | wrong input on 1 of several processes; options or points that differ | exception on all |
@@ -121,8 +121,8 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 
 ## Results
 
-<!-- MEASURE again: make bench N=128000 K=10 RUNS="1x4 4x1"; N=512000 K=10 RUNS="4x1"; CASE=rwg N=20 K=10 RUNS="1x4"; CASE=rwg N=40 K=10 RUNS="1x4" -->
-4 cores of a virtual machine at 2.1 GHz, `eps` 1e-4. P processes, t threads. The largest process has the given memory.
+<!-- MEASURE again: make bench N=128000 K=10 RUNS="1x4 4x1" EPS="1e-4 nleaf 50"; N=512000 K=10 RUNS="4x1" EPS="1e-4 nleaf 50"; CASE=rwg N=20 K=10 RUNS="1x4" EPS="1e-4 nleaf 50"; CASE=rwg N=40 K=10 RUNS="1x4" EPS="1e-4 nleaf 50" -->
+4 cores of a virtual machine at 2.1 GHz, `eps` 1e-4, `nleaf` 50, commit 7cc4bd4. P processes, t threads. The largest process has the given memory.
 
 | kernel | N | k (1/m) | P x t | build (s) | LU (s) | solve (s) | residual | memory (MB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

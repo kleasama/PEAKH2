@@ -101,7 +101,7 @@ if(PEAKH2_BENCH)
   # 2 leaves; the largest int does not stop the powers of 2, nor the order of the pairs.
   ph2_bench_test(ph2_replay.no_far_field
                  "\"P\":1,\"t\":2147483647,.*\"P\":2,\"t\":2147483647,.*\"msgs_factor\":2,\"msgs_solve\":2}"
-                 $<TARGET_FILE:ph2_replay> n 60 pmax 2147483647 threads 2147483647)
+                 $<TARGET_FILE:ph2_replay> n 60 nleaf 50 pmax 2147483647 threads 2147483647)
   set(large "[1-9][0-9][0-9][0-9][0-9][0-9]")  # above 10^5
   set(c1 "\"c1\":[1-9][0-9]?[0-9]?[0-9]?}")  # rate of K1, about 130
   # Key n_root: 63; 36 for the default k 1.  1 s for each byte: large time of the LU.
@@ -116,11 +116,11 @@ if(PEAKH2_BENCH)
   set(speedups "\"speedup_build\":3[.]9[0-9],\"speedup_factor\":[23][.][0-9]+,\"speedup_solve\":2[.]7")
   ph2_bench_test(ph2_replay.pairs
     "\"P\":1,\"t\":1,.*\"P\":1,\"t\":2,.*\"P\":2,\"t\":1,.*\"P\":2,\"t\":2,.*${speedups}"
-    $<TARGET_FILE:ph2_replay> n 2000 k 5 pmax 2 threads 2 entry 1 alpha 0 beta 0)
+    $<TARGET_FILE:ph2_replay> n 2000 k 5 nleaf 50 pmax 2 threads 2 entry 1 alpha 0 beta 0)
   # 1 s for each message and each entry: with 4 processes the messages need 428 s in the LU, 205 s in the solve.
   ph2_bench_test(ph2_replay.machine
     "\"P\":4,\"t\":1,\"t_build\":${large}[.][0-9]+,\"t_factor\":42[89][.][0-9]+,\"t_solve\":205[.]"
-    $<TARGET_FILE:ph2_replay> n 2000 k 5 pmax 4 entry 1 alpha 1)
+    $<TARGET_FILE:ph2_replay> n 2000 k 5 nleaf 50 pmax 4 entry 1 alpha 1)
   ph2_bench_test(ph2_run.error "\"error\":[1-9].[0-9]*e-0[5-9],.*\"condition\":1[.][0-9]e[+]00"
                  $<TARGET_FILE:ph2_run> n 600 dense 1)
   ph2_bench_error(ph2_run.wrong_option "unknown option foo" $<TARGET_FILE:ph2_run> foo 1)

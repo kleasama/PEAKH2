@@ -17,7 +17,7 @@ namespace ph2 {
 struct Options {
   double eps = 1e-4;       // target tolerance
   double eta = 2;          // admissibility: far if max diameter <= eta * distance
-  int nleaf = 50;          // largest leaf size with gap 0; each cut at a gap can make a leaf up to 5/4 larger
+  int nleaf = 64;          // largest leaf size with gap 0; each cut at a gap can make a leaf up to 5/4 larger
   double id_factor = 20;   // ID tolerance = eps / id_factor
   double sample = 1;       // scale of the first far-field sample
   int test_columns = 16;   // near and random test columns (each) of the ID, and 1 in each far box; 0: no test
