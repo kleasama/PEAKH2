@@ -9,6 +9,7 @@
 #include <memory>
 #include <vector>
 
+#include "far_pairs.hpp"
 #include "kernel.hpp"
 #include "mesh.hpp"
 
@@ -39,6 +40,7 @@ class RwgKernel final : public Kernel {
   // DoFs in ascending order of the triangle minus, then of its vertex opposite the edge.  (eq:rwg)
   Edge edge(int dof) const;
   void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override;
+  void both(const Request& there, const Request& back) const override;  // 1 set of integrals for (T, T') and (T', T)
   std::unique_ptr<Kernel> with_memory() const override;  // keeps the pairs with a common vertex (alg:nearpairs)
   // Tested plane wave E = pol exp(i k dir.r) with the same combination; unit vector dir, pol normal to it.  The source
   // is outside: an error for alpha < 1 and a body with inward normals.  dofs: only these rows.  (eq:planewave)
@@ -53,14 +55,13 @@ class RwgKernel final : public Kernel {
                  const std::vector<int>& dofs) const;
 
  private:
-  using Pair = std::array<cplx, 9>;  // [a + 3 b]: local functions a, b of a test and a source triangle
   struct Memory;
   struct Moments;
   bool common_vertex(int t, int s) const;
   // 1 PEAKMOM call, more for a vertex inside an edge of the other triangle; MFIE, 2 triangles in 1 plane: 0, no call.
-  Pair pair(int t, int s) const;
-  Pair near_pair(int t, int s, const Memory* memory) const;
-  void fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const;
+  Both pair(int t, int s) const;
+  Both near_pair(int t, int s, const Memory* memory) const;
+  void fill(const Request& there, const Request& back, const Memory* memory) const;
   Moments moments(const std::array<double, 3>& d, const std::vector<int>& dofs) const;
   cplx tested(int i, const Moments& mom, const std::array<double, 3>& u, bool rot) const;
   Mesh m_;

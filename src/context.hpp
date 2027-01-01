@@ -2,6 +2,7 @@
 #pragma once
 #include <mpi.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -44,6 +45,10 @@ struct Stats {
   double min_pivot = 1;                             // smallest pivot ratio of the boxes
 };
 
+struct Where {  // a block of the matrix: tree positions
+  std::vector<int> rows, cols;
+};
+
 // Data that every module shares.  The tree, the lists and the owner map are equal on all processes.
 struct Context {
   MPI_Comm comm = MPI_COMM_NULL;  // own copy of the communicator of the caller
@@ -69,6 +74,9 @@ struct Context {
   // Entries at tree positions: of D A D, and of A.  An entry that is not finite is an error.
   Mat entries(const std::vector<int>& rows, const std::vector<int>& cols) const;
   Mat raw_entries(const std::vector<int>& rows, const std::vector<int>& cols) const;
+  // The same for 2 blocks in 1 call of Kernel::both.
+  std::array<Mat, 2> entries(const Where& there, const Where& back) const;
+  std::array<Mat, 2> raw_entries(const Where& there, const Where& back) const;
   std::pair<int, int> local_range() const;          // tree positions of the local vector part
   // Absolute cut of the ID and of the truncation at the relative tolerance tol: the result does not need a far
   // field that is weaker.  (eq:rank, eq:trunc)

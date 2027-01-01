@@ -561,6 +561,47 @@ TEST(block_entries_do_not_depend_on_the_request) {
   }
 }
 
+// A(rows, cols) and A(back_rows, back_cols) in 1 call: the values of 2 calls, and bits that do not depend on the other
+// block, on the memory or on the DoFs beside an entry.
+TEST(both_directions_in_one_call) {
+  const Mesh ball = icosphere(4, {1, 0.6, 0.35});  // touching and near pairs, the 3 rules for far pairs
+  const Mesh cubes = joined(box(1), mapped(box(3), [](V3 x) { return x + V3{1, 1, 0}; }));  // cells of 2 sizes
+  const auto some = [](int first, int step, int count) {
+    std::vector<int> v(count);
+    for (int i = 0; i < count; i++) v[i] = first + step * i;
+    return v;
+  };
+  Mat none;
+  for (const Mesh* m : {&ball, &cubes})
+    for (const cplx k : {cplx(4), cplx(4, 0.5)})
+      for (double alpha : {0.0, 0.3, 1.0}) {
+        const RwgKernel a(*m, k, alpha);
+        const int step = a.size() / 60;
+        // The lists of the 2 blocks share a part of their DoFs.
+        const auto rows = some(0, step, 40), cols = some(5, step, 45), back_rows = some(5, step, 50),
+                   back_cols = some(step, step, 42);
+        const auto pair = [&](const Kernel& q) {
+          std::array<Mat, 2> z = {Mat(40, 45), Mat(50, 42)};
+          for (Mat& x : z) x(1, 2) = 7;  // old content must vanish
+          q.both({rows, cols, z[0]}, {back_rows, back_cols, z[1]});
+          return z;
+        };
+        const auto z = pair(a), kept = pair(*a.with_memory());
+        CHECK(max_diff(kept[0], z[0]) == 0 && max_diff(kept[1], z[1]) == 0);
+        Mat there(40, 45), back(50, 42), alone(50, 42), part(7, 9);
+        a.block(rows, cols, there);
+        a.block(back_rows, back_cols, back);
+        CHECK(max_diff(there, z[0]) == 0);
+        CHECK_LE(max_diff(back, z[1]), 1e-12 * max_abs(back));
+        a.both({{}, {}, none}, {back_rows, back_cols, alone});
+        CHECK(max_diff(alone, z[1]) == 0);
+        const std::vector<int> r(back_rows.begin() + 11, back_rows.begin() + 18),
+            c(back_cols.begin() + 20, back_cols.begin() + 29);
+        a.both({{}, {}, none}, {r, c, part});
+        CHECK(max_diff(part, z[1].block(11, 20, 7, 9)) == 0);
+      }
+}
+
 namespace {
 // Random triangle with the centroid near o, size h, height / longest edge about 1 / thin.
 std::array<double, 9> random_triangle(std::mt19937& g, const V3& o, double h, double thin) {
@@ -698,14 +739,18 @@ TEST(far_pairs_have_the_bits_of_their_rule) {
         for (int i = 0; i < kLanes; i++) set_lane(src, i, tri[first + i]);
         const auto points = far_rule(tri[t], src, k);
         const int n = 1 + first / kLanes % kLanes;
-        std::array<cplx, 9> z[kLanes];
-        const auto done = far_pairs(tri[t], src, n, k, 0.3, z);
+        Both z[kLanes];
+        const auto done = far_pairs(tri[t], src, n, k, 0.3, true, z);
         for (int i = 0; i < kLanes; i++) {
           wrong += done[i] != (i < n && points[i] != 0);
           if (!done[i]) continue;
-          FarBlock f;
+          FarBlock f, g, h;
           far_block(tri[t], src, k, 0.3, points[i], f);
-          for (int e = 0; e < 9; e++) wrong += z[i][e] != cplx(f.re[e][i], f.im[e][i]);
+          far_block(tri[t], src, k, 0.3, points[i], h, &g);
+          for (int e = 0; e < 9; e++) {
+            wrong += z[i].there[e] != cplx(f.re[e][i], f.im[e][i]) || z[i].there[e] != cplx(h.re[e][i], h.im[e][i]);
+            wrong += z[i].back[e] != cplx(g.re[e][i], g.im[e][i]);
+          }
           pairs[points[i]]++;
         }
       }
@@ -887,7 +932,7 @@ TEST(waves_call_peakmom_once_for_each_triangle) {
 
 // The EFIE needs only the L integrals, the MFIE only the n x K integrals.
 TEST(entries_ask_only_for_their_operators) {
-  for (const auto& [alpha, want] : {std::pair(1.0, int(PEAKMOM_OP_L)), {0.0, int(PEAKMOM_OP_NK)}}) {
+  for (const auto& [alpha, want] : {std::pair(1.0, int(PEAKMOM_OP_L)), {0.0, PEAKMOM_OP_K | PEAKMOM_OP_NK}}) {
     const RwgKernel a(icosphere(2, {1, 1, 1}), 2, alpha);
     operators = 0;
     full(a);
@@ -1005,13 +1050,12 @@ TEST(memory_computes_each_touching_pair_once) {
       Mat y[2];
       auto seen = touching_calls([&] { for (Mat& v : y) v = in_parts(*memory); });
       CHECK(max_diff(y[0], z) == 0 && max_diff(y[1], z) == 0);
-      // The EFIE operator is symmetric: 1 call for (t, s) and (s, t).
-      const int once = alpha == 1 ? (pairs + nt) / 2 : pairs;
+      const int once = (pairs + nt) / 2, kept = alpha == 1 ? once : pairs;  // 1 call for (t, s) and (s, t)
       CHECK(int(seen.size()) == once);
       std::sort(seen.begin(), seen.end());
       CHECK(std::unique(seen.begin(), seen.end()) == seen.end());
       // 9 values, the key and 2 pointers.
-      CHECK(mem::current() - base == once * 168LL + 2 * z.size() * std::int64_t(sizeof(cplx)));
+      CHECK(mem::current() - base == kept * 168LL + 2 * z.size() * std::int64_t(sizeof(cplx)));
       CHECK(int(touching_calls([&] { in_parts(a); }).size()) > 2 * once);  // without memory
     }
     CHECK(mem::current() == base);
@@ -1021,7 +1065,8 @@ TEST(memory_computes_each_touching_pair_once) {
 // Triangles in 1 plane, parallel to the axes or not: no operator K, and no call for the MFIE.
 TEST(triangles_in_one_plane_need_no_operator_k) {
   const Mesh m = box(2);
-  const int pairs = touching_pairs(m), flat = 6 * (touching_pairs(plate(2, 2, 1, 1)) - 8);  // 8 triangles on a face
+  // Calls: 1 for (t, s) and (s, t).  8 triangles on a face.
+  const int calls = (touching_pairs(m) + 48) / 2, flat = 6 * (touching_pairs(plate(2, 2, 1, 1)) - 8) / 2;
   for (const Mesh& c : {m, turned(m)})
     for (double alpha : {0.0, 0.5}) {
       const RwgKernel a(c, 3, alpha);
@@ -1029,7 +1074,7 @@ TEST(triangles_in_one_plane_need_no_operator_k) {
       const auto seen = touching_calls([&] { full(*memory); });
       int with_k = 0;
       for (const Call& q : seen) with_k += (q.ops & PEAKMOM_OP_NK) != 0;
-      CHECK(with_k == pairs - flat && int(seen.size()) == (alpha == 0 ? with_k : pairs));
+      CHECK(with_k == calls - flat && int(seen.size()) == (alpha == 0 ? with_k : calls));
     }
 }
 
@@ -1128,6 +1173,20 @@ TEST(small_tilt_of_a_small_triangle_keeps_the_operator_k) {
   CHECK_LE(std::abs(z - r), 1e-3 * std::abs(r));
 }
 
+// Height of a triangle 1e-3 to 1e-9 of its edge.
+TEST(cfie_of_a_body_with_a_very_thin_triangle) {
+  for (double h : {1e-3, 1e-6, 1e-9}) {
+    const Mesh m = turned({{0, 0, 0, 1, 0, 0, 0.4, -h, 0, 0.3, 0.8, -0.5, 0.6, 0.7, 0.6},
+                           {0, 2, 1, 0, 3, 2, 2, 3, 1, 0, 1, 4, 0, 4, 3, 1, 3, 4}});
+    const auto r = direct(m, 2, 0);
+    for (int op : {0, 1}) {
+      const Mat z = full(RwgKernel(m, 2, 1 - op));
+      CHECK(z.rows() == 9);
+      CHECK_LE(max_diff(z, r[op]), 1e-6 * max_abs(r[op]));
+    }
+  }
+}
+
 TEST(memory_does_not_block_other_pairs) {
   const RwgKernel a(double_cone(12), 1, 0.5);
   const auto memory = a.with_memory();
@@ -1158,13 +1217,17 @@ TEST(memory_has_a_limit) {
   const Mat z = full(a);
   const auto base = mem::current();
   const auto memory = a.with_memory();
-  for (int twice = 0; twice < 2; twice++) {
+  std::int64_t calls[2];
+  for (auto& n : calls) {
     Mat y;
-    const int seen = int(touching_calls([&] { y = full(*memory); }).size());
-    CHECK(seen == (twice ? pairs - kept : pairs));
+    n = std::int64_t(touching_calls([&] { y = full(*memory); }).size());
     CHECK(max_diff(y, z) == 0);
   }
-  CHECK(mem::current() - base == kept * 168);
+  const auto stored = (mem::current() - base) / 168;
+  CHECK(stored == kept || stored == kept + 1);  // the last call can add (t, s) and (s, t)
+  CHECK(calls[1] == pairs - stored);
+  const auto same = 2 * (calls[0] - calls[1]) - stored;  // pairs (t, t) in the memory: 1 call for 1 pair
+  CHECK(same > 0 && same <= 80);
 }
 
 // Right angles and flat faces: order 32, both operators.

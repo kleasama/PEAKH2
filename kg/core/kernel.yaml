@@ -1,6 +1,6 @@
 # Matrix entry providers and test geometries.
 - id: kernel.interface
-  is: "abstract Kernel: size, 1 point per DoF, block(rows, cols), with_memory; reentrant, no owner"
+  is: "abstract Kernel: size, 1 point per DoF, block(rows, cols), both, with_memory; reentrant"
   doc: [sec:use, eq:noise]
   src: [src/kernel.hpp#Kernel]
   uses: [dense.mat]
@@ -35,7 +35,7 @@
   uses: [int.efie, int.mfie]
   tests: [test.farpairs]
 - id: kernel.nearpairs
-  is: "build: 1 PEAKMOM call per touching pair and process; EFIE: 1 for (t, s), (s, t)"
+  is: "build: 1 PEAKMOM call for (t, s) and (s, t) of 2 touching triangles, once per process"
   doc: [sec:nearpairs, alg:nearpairs]
   src: [src/kernel.hpp#with_memory, src/kernel_rwg.cpp#RwgKernel::Memory, src/kernel_rwg.cpp#RwgKernel::near_pair,
         src/context.hpp#memory]

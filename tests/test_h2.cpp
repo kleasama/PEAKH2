@@ -584,14 +584,15 @@ TEST(build_uses_the_kernel_with_memory) {
   CHECK(a.alive == 0);
 }
 
-// Each near entry is computed 1 time; up to 6 blocks with the same rows are 1 kernel call.
+// Each near entry is computed 1 time; the blocks (x, y) and (y, x), x < y, of up to 6 boxes y are 1 kernel call.
 TEST(near_blocks_are_computed_once_in_groups) {
   struct Counts : Derived {
     using Derived::Derived;
     mutable std::atomic<int> calls{0};
-    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override {
+    void block(const std::vector<int>& r, const std::vector<int>& c, Mat& m) const override { g_->block(r, c, m); }
+    void both(const Request& there, const Request& back) const override {
       calls++;
-      g_->block(r, c, m);
+      Kernel::both(there, back);
     }
   } a(body(1000));
   Context c(a, options(1e-4), MPI_COMM_WORLD);
@@ -601,10 +602,14 @@ TEST(near_blocks_are_computed_once_in_groups) {
   build_near(c, h);
   std::int64_t entries = 0;
   int calls = 0;
-  for (int x : c.homes(c.tree.depth)) {
-    for (int y : c.lists.near[x])
-      if (y != x) entries += std::int64_t(c.tree.size(x)) * c.tree.size(y);  // the diagonal blocks are in build_h2
-    calls += (int(c.lists.near[x].size()) - 1 + 5) / 6;
+  for (int x = c.tree.first(c.tree.depth); x < 2 * c.tree.first(c.tree.depth); x++) {
+    int pairs = 0;  // with a block on this process
+    for (int y : c.lists.near[x]) {
+      if (y == x) continue;  // the diagonal blocks are in build_h2
+      if (c.mine(x)) entries += std::int64_t(c.tree.size(x)) * c.tree.size(y);
+      pairs += x < y && (c.mine(x) || c.mine(y));
+    }
+    calls += (pairs + 5) / 6;
   }
   CHECK(c.st.entries - before == entries);
   CHECK(a.calls == calls);

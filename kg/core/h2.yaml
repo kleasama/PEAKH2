@@ -46,7 +46,7 @@
 - id: h2.id
   is: "nested ID, 1 level: group members form the new sample tiles, the home does the row ID and its test"
   doc: [alg:id, eq:id-nested]
-  src: [src/h2_build.cpp#id_level, src/h2_build.cpp#IdSide, src/h2_build.cpp#sample_tiles, src/h2_build.cpp#find_basis]
+  src: [src/h2_build.cpp#id_level, src/h2_build.cpp#IdBox, src/h2_build.cpp#sample_tiles, src/h2_build.cpp#find_basis]
   uses: [tree.sample, dense.row_id, h2.floor, h2.id_test, h2.entries, par.exchange]
   tests: [test.h2]
 - id: h2.id_test

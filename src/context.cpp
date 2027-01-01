@@ -69,6 +69,13 @@ std::vector<double> common_points(const Kernel& a, const Options& o, MPI_Comm c)
   agree(same_points(points, own));
   return points;
 }
+void need_finite(const Mat& m, const std::vector<int>& rows, const std::vector<int>& cols) {
+  for (int j = 0; j < m.cols(); j++)
+    for (int i = 0; i < m.rows(); i++)
+      if (!std::isfinite(m(i, j).real()) || !std::isfinite(m(i, j).imag()))
+        throw std::runtime_error("entry (" + std::to_string(rows[i]) + ", " + std::to_string(cols[j]) +
+                                 ") is not finite");
+}
 }  // namespace
 
 Context::Context(const Kernel& k, const Options& o, MPI_Comm user) : a(k), opt(o) {
@@ -105,23 +112,29 @@ std::pair<int, int> Context::local_range() const {
   return {tree.beg[h.front()], tree.end[h.back()]};
 }
 Mat Context::entries(const std::vector<int>& rows, const std::vector<int>& cols) const {
-  Mat m = raw_entries(rows, cols);
-  for (int j = 0; j < m.cols(); j++)
-    for (int i = 0; i < m.rows(); i++) m(i, j) *= d[rows[i]] * d[cols[j]];
-  return m;
+  return std::move(entries({rows, cols}, {})[0]);
 }
 Mat Context::raw_entries(const std::vector<int>& rows, const std::vector<int>& cols) const {
-  std::vector<int> r(rows.size()), q(cols.size());
-  for (std::size_t i = 0; i < r.size(); i++) r[i] = tree.perm[rows[i]];
-  for (std::size_t i = 0; i < q.size(); i++) q[i] = tree.perm[cols[i]];
-  Mat m(int(r.size()), int(q.size()));
-  if (m.empty()) return m;
-  (memory ? *memory : a).block(r, q, m);
-  for (int j = 0; j < m.cols(); j++)
-    for (int i = 0; i < m.rows(); i++)
-      if (!std::isfinite(m(i, j).real()) || !std::isfinite(m(i, j).imag()))
-        throw std::runtime_error("entry (" + std::to_string(r[i]) + ", " + std::to_string(q[j]) + ") is not finite");
-  return m;
+  return std::move(raw_entries({rows, cols}, {})[0]);
+}
+std::array<Mat, 2> Context::entries(const Where& there, const Where& back) const {
+  std::array<Mat, 2> z = raw_entries(there, back);
+  for (const auto& [w, m] : {std::pair(&there, &z[0]), std::pair(&back, &z[1])})
+    for (int j = 0; j < m->cols(); j++)
+      for (int i = 0; i < m->rows(); i++) (*m)(i, j) *= d[w->rows[i]] * d[w->cols[j]];
+  return z;
+}
+std::array<Mat, 2> Context::raw_entries(const Where& there, const Where& back) const {
+  const auto dofs = [&](std::vector<int> v) {
+    for (int& i : v) i = tree.perm[i];
+    return v;
+  };
+  const Where r{dofs(there.rows), dofs(there.cols)}, q{dofs(back.rows), dofs(back.cols)};
+  std::array<Mat, 2> z = {Mat(int(r.rows.size()), int(r.cols.size())), Mat(int(q.rows.size()), int(q.cols.size()))};
+  if (z[0].empty() && z[1].empty()) return z;
+  (memory ? *memory : a).both({r.rows, r.cols, z[0]}, {q.rows, q.cols, z[1]});
+  need_finite(z[0], r.rows, r.cols), need_finite(z[1], q.rows, q.cols);
+  return z;
 }
 
 void stack_children(Context& c, int level, std::vector<Mat>& x) {

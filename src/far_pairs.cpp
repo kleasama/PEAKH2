@@ -98,7 +98,7 @@ Triangle triangle(const double* v) {
 
 void set_lane(Triangles& s, int lane, const Triangle& t) {
   for (int c = 0; c < 3; c++) {
-    s.c[c][lane] = t.c[c], s.len[c][lane] = t.len[c];
+    s.c[c][lane] = t.c[c], s.n[c][lane] = t.n[c], s.len[c][lane] = t.len[c];
     for (int a = 0; a < 3; a++) s.p[a][c][lane] = t.p[a][c];
   }
   s.diam[lane] = t.diam, s.rad[lane] = t.rad;
@@ -119,21 +119,28 @@ std::array<int, kLanes> far_rule(const Triangle& t, const Triangles& s, double k
   return out;
 }
 
-void far_block(const Triangle& t, const Triangles& s, double k, double alpha, int points, FarBlock& out) {
+void far_block(const Triangle& t, const Triangles& s, double k, double alpha, int points, FarBlock& out,
+               FarBlock* back) {
   const Rule& ru = rule(points);
   const bool mfie = alpha != 1;  // else the sums of h stay 0
-  const Vec d = vec(t.c) - vec(s.c), n = vec(t.n), sp[3] = {vec(s.p[0]), vec(s.p[1]), vec(s.p[2])};
+  const bool turned = mfie && back;  // the moments of eq:farback
+  const Vec d = vec(t.c) - vec(s.c), n = vec(t.n), ns = vec(s.n), sp[3] = {vec(s.p[0]), vec(s.p[1]), vec(s.p[2])};
   Vec y[kMaxPoints];
-  Lanes ri[kMaxPoints], ph[kMaxPoints], sn[kMaxPoints], cs[kMaxPoints];  // 1 / R, k R
-  for (int j = 0; j < points; j++) y[j] = ru[j][0] * sp[0] + ru[j][1] * sp[1] + ru[j][2] * sp[2];
+  Lanes ri[kMaxPoints], ph[kMaxPoints], sn[kMaxPoints], cs[kMaxPoints], yy[kMaxPoints];  // 1 / R, k R; |y|^2
+  for (int j = 0; j < points; j++) {
+    y[j] = ru[j][0] * sp[0] + ru[j][1] * sp[1] + ru[j][2] * sp[2];
+    yy[j] = dot(y[j], y[j]);
+  }
   // Moments over both triangles of g and of h = (ikR - 1) g / R^2, grad g = h (x - y); [0]: real, [1]: imaginary part.
   const Lanes o(0.0);
   const Vec v0 = {o, o, o};
   Lanes a0[2] = {o, o}, a3[2] = {o, o}, b0[2] = {o, o};
   Vec a1[2] = {v0, v0}, a2[2] = {v0, v0}, b1[2] = {v0, v0}, b2[2] = {v0, v0}, b3[2] = {v0, v0};
+  Lanes c0[2] = {o, o}, c2[2] = {o, o}, c3[2] = {o, o};
+  Vec c1[2] = {v0, v0};
   for (int i = 0; i < points; i++) {
     const Vec x = ru[i][0] * vec(t.p[0]) + ru[i][1] * vec(t.p[1]) + ru[i][2] * vec(t.p[2]), z = d + x, nx = cross(n, x);
-    Lanes g[2] = {o, o}, h[2] = {o, o};
+    Lanes g[2] = {o, o}, h[2] = {o, o}, hyy[2] = {o, o};
     Vec gy[2] = {v0, v0}, hy[2] = {v0, v0};
     // Short loops: only then the square roots and the sines of several points overlap in the processor.
     for (int j = 0; j < points; j++) {
@@ -148,17 +155,21 @@ void far_block(const Triangle& t, const Triangles& s, double k, double alpha, in
       if (!mfie) continue;
       const Lanes v = ri[j] * ri[j], hr = -v * (gr + ph[j] * gi), hi = v * (ph[j] * gr - gi);
       h[0] += hr, h[1] += hi, add(hy[0], hr, y[j]), add(hy[1], hi, y[j]);
+      if (turned) hyy[0] += hr * yy[j], hyy[1] += hi * yy[j];
     }
-    const Lanes w(ru[i][3]);
+    const Lanes w(ru[i][3]), wz = w * dot(ns, z);
     for (int q = 0; q < 2; q++) {
       a0[q] += w * g[q], add(a1[q], w, gy[q]), add(a2[q], w * g[q], x), a3[q] += w * dot(x, gy[q]);
       if (!mfie) continue;
       const Vec p = cross(z, hy[q]), e = h[q] * z - hy[q];
       b0[q] += w * dot(nx, p), add(b1[q], w, p), add(b2[q], w, cross(e, nx)), add(b3[q], w, e);
+      if (!turned) continue;
+      c0[q] += wz * hyy[q], add(c1[q], wz, hy[q]), c2[q] += wz * h[q], c3[q] += w * (dot(hy[q], z) - hyy[q]);
     }
   }
   for (int a = 0; a < 3; a++) {
-    const Vec pa = vec(t.p[a]), na = cross(n, pa);
+    const Vec pa = vec(t.p[a]), na = cross(n, pa), da = d + pa;
+    const Lanes height = dot(ns, da);  // of the vertex a above the plane of the source triangle
     for (int b = 0; b < 3; b++) {
       const Lanes f = t.len[a] / (16 * std::numbers::pi) * s.len[b], pp = dot(pa, sp[b]) - 4 / (k * k);
       const Vec m = cross(na, sp[b]);
@@ -169,22 +180,29 @@ void far_block(const Triangle& t, const Triangles& s, double k, double alpha, in
       }
       out.re[a + 3 * b] = f * (alpha * k * l[1] + (1 - alpha) * nk[0]);  // L has the factor -ik
       out.im[a + 3 * b] = f * ((1 - alpha) * nk[1] - alpha * k * l[0]);
+      if (!back) continue;
+      if (turned)
+        for (int q = 0; q < 2; q++)
+          nk[q] = dot(da + sp[b], c1[q]) - c0[q] - dot(da, sp[b]) * c2[q] - height * (c3[q] - dot(sp[b], b3[q]));
+      back->re[b + 3 * a] = f * (alpha * k * l[1] + (1 - alpha) * nk[0]);
+      back->im[b + 3 * a] = f * ((1 - alpha) * nk[1] - alpha * k * l[0]);
     }
   }
 }
 
-std::array<bool, kLanes> far_pairs(const Triangle& t, const Triangles& s, int n, double k, double alpha,
-                                   std::array<std::complex<double>, 9>* z) {
+std::array<bool, kLanes> far_pairs(const Triangle& t, const Triangles& s, int n, double k, double alpha, bool back,
+                                   Both* z) {
   std::array<bool, kLanes> done{};
   const auto points = far_rule(t, s, k);
   for (int q : {7, 12, 16}) {
     if (std::count(points.begin(), points.begin() + n, q) == 0) continue;
-    FarBlock f;
-    far_block(t, s, k, alpha, q, f);
+    FarBlock f, g;
+    far_block(t, s, k, alpha, q, f, back ? &g : nullptr);
     for (int i = 0; i < n; i++) {
       if (points[i] != q) continue;
       done[i] = true;
-      for (int e = 0; e < 9; e++) z[i][e] = {f.re[e][i], f.im[e][i]};
+      for (int e = 0; e < 9; e++) z[i].there[e] = {f.re[e][i], f.im[e][i]};
+      for (int e = 0; back && e < 9; e++) z[i].back[e] = {g.re[e][i], g.im[e][i]};
     }
   }
   return done;

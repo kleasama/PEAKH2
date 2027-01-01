@@ -80,6 +80,57 @@ std::vector<Part> parts(const std::array<V3, 3>& v, const std::array<V3, 3>& oth
       }
   return all;
 }
+using Corners = std::array<V3, 3>;
+Pair transpose(const Pair& z) { return {z[0], z[3], z[6], z[1], z[4], z[7], z[2], z[5], z[8]}; }
+// alpha z^L + (1 - alpha) (z^nK + i4^nK / 2) of (t, s) with order `order`; nk false: without the second term.
+Pair one_direction(const Corners& t, const Corners& s, cplx k, double alpha, bool nk, int order, int* status) {
+  Pair zl = {}, znk = {};  // an output that is not in ops stays 0
+  double i4[9] = {};
+  const int ops = (alpha != 0 ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
+  *status = peakmom_rwg_pair(t[0].data(), s[0].data(), k.real(), k.imag(), ops, order, zl.data(), nullptr, nullptr,
+                             znk.data(), nullptr, i4);
+  for (int e = 0; e < 9; e++) zl[e] = alpha * zl[e] + (1 - alpha) * (znk[e] + 0.5 * i4[e]);
+  return zl;
+}
+// The same of (t, s) and of (s, t), 1 PEAKMOM call.  z^L and i4^nK are symmetric.  K also: <n' x f_b, K f_a> =
+// <f_a, K (n' x f_b)>, so the call has the 6 source functions f_b and n' x f_b.  (eq:turned)
+Both both_directions(const Corners& t, const Corners& s, cplx k, double alpha, bool nk, int order, int* status) {
+  if (!nk) {
+    const Pair z = one_direction(t, s, k, alpha, nk, order, status);
+    return {z, transpose(z)};
+  }
+  double f[6][3][3], div[6][3] = {}, div_turned[6][3] = {};  // at the vertices of s: function, div f, div (n' x f)
+  V3 n = cross(s[1] - s[0], s[2] - s[0]);
+  const double a2 = length(n);
+  for (double& x : n) x /= a2;
+  for (int b = 0; b < 3; b++) {
+    const double w = length(s[(b + 1) % 3] - s[(b + 2) % 3]) / a2;
+    for (int j = 0; j < 3; j++) {
+      const V3 r = s[j] - s[b], q = cross(n, r);
+      for (int c = 0; c < 3; c++) f[b][j][c] = w * r[c], f[3 + b][j][c] = w * q[c];
+      div[b][j] = 2 * w, div_turned[3 + b][j] = -2 * w;
+    }
+  }
+  cplx zl[18] = {}, zk[18], znk[18];  // [a + 3 b]
+  double i4k[18], i4nk[18];
+  const int ops = (alpha != 0 ? PEAKMOM_OP_L : 0) | PEAKMOM_OP_K | PEAKMOM_OP_NK;
+  *status = peakmom_eval_tested_pair(t[0].data(), s[0].data(), k.real(), k.imag(), PEAKMOM_RWG, PEAKMOM_TABLES, 1, 3, 6,
+                                     nullptr, nullptr, nullptr, f[0][0], div[0], div_turned[0], ops, order, zl, nullptr,
+                                     zk, znk, i4k, i4nk);
+  Both z = {};
+  if (*status == PEAKMOM_INVALID_ARGUMENT) {  // height below 1e-7 edges: for PEAKMOM f is not in the plane of s
+    z.there = one_direction(t, s, k, alpha, nk, order, status);
+    if (*status == PEAKMOM_OK) z.back = one_direction(s, t, k, alpha, nk, order, status);
+  } else if (*status == PEAKMOM_OK) {
+    for (int b = 0; b < 3; b++)
+      for (int a = 0; a < 3; a++) {
+        const int e = a + 3 * b;
+        z.there[e] = alpha * zl[e] + (1 - alpha) * (znk[e] + 0.5 * i4nk[e]);
+        z.back[b + 3 * a] = alpha * zl[e] + (1 - alpha) * (zk[9 + e] + 0.5 * i4nk[e]);
+      }
+  }
+  return z;
+}
 // f(0) to f(n - 1) on all threads, 256 in each task: 1 call of f needs only about 1 us.
 template <class F>
 void short_tasks(int n, const F& f) {
@@ -93,16 +144,23 @@ struct Use {  // of a triangle by a DoF: position in the DoF list, local functio
   int pos, loc;
   double sign;
 };
-using Uses = std::vector<std::pair<int, std::vector<Use>>>;  // by triangle number
-// Each triangle 1 time: its integrals serve all its DoFs in the list.
-Uses triangle_uses(const std::vector<std::array<int, 2>>& half, const std::vector<int>& dofs) {
-  std::map<int, std::vector<Use>> u;
-  for (int pos = 0; pos < int(dofs.size()); pos++)
-    for (int side : {0, 1}) {
-      const int h = half[dofs[pos]][side];
-      u[h / 3].push_back({pos, h % 3, side ? -1.0 : 1.0});
-    }
-  return Uses(u.begin(), u.end());
+struct Uses {  // of a triangle by 2 lists of DoFs
+  int triangle;
+  std::vector<Use> there, back;
+};
+// Each triangle 1 time, in ascending order: its integrals serve all its DoFs in the lists.
+std::vector<Uses> triangle_uses(const std::vector<std::array<int, 2>>& half, const std::vector<int>& there,
+                                const std::vector<int>& back) {
+  std::map<int, Uses> u;
+  for (auto [dofs, list] : {std::pair(&there, &Uses::there), std::pair(&back, &Uses::back)})
+    for (int pos = 0; pos < int(dofs->size()); pos++)
+      for (int side : {0, 1}) {
+        const int h = half[(*dofs)[pos]][side];
+        (u[h / 3].*list).push_back({pos, h % 3, side ? -1.0 : 1.0});
+      }
+  std::vector<Uses> v;
+  for (auto& [t, uses] : u) uses.triangle = t, v.push_back(std::move(uses));
+  return v;
 }
 std::vector<int> all(int n) {  // 0 to n - 1
   std::vector<int> v(n);
@@ -122,7 +180,7 @@ V3 vertex(const Mesh& m, int v) {
   const double* x = &m.v[3 * std::size_t(v)];
   return {x[0], x[1], x[2]};
 }
-std::array<V3, 3> corners(const Mesh& m, int t) {
+Corners corners(const Mesh& m, int t) {
   const int* v = &m.t[3 * std::size_t(t)];
   return {vertex(m, v[0]), vertex(m, v[1]), vertex(m, v[2])};
 }
@@ -262,26 +320,23 @@ bool RwgKernel::common_vertex(int t, int s) const {
   return std::find_first_of(a, a + 3, b, b + 3) != a + 3;
 }
 
-RwgKernel::Pair RwgKernel::pair(int t, int s) const {
+Both RwgKernel::pair(int t, int s) const {
   const auto vt = corners(m_, t), vs = corners(m_, s);
-  const bool l = alpha_ != 0;
   const bool nk = alpha_ != 1 && (t == s || !coplanar(triangle(vt[0].data()), triangle(vs[0].data())));
-  if (!l && !nk) return {};
-  const int ops = (l ? PEAKMOM_OP_L : 0) | (nk ? PEAKMOM_OP_NK : 0);
-  Pair z = {};
+  Both z = {};
+  if (alpha_ == 0 && !nk) return z;
   for (const Part& a : parts(vt, vs))
     for (const Part& b : parts(vs, vt)) {
-      Pair zl = {}, znk = {};  // an output that is not in ops stays 0
-      double i4[9] = {};
-      check(peakmom_rwg_pair(a.v[0].data(), b.v[0].data(), k_.real(), k_.imag(), ops, order_, zl.data(), nullptr,
-                             nullptr, znk.data(), nullptr, i4), t, s);
+      int status = PEAKMOM_OK;
+      const Both y = both_directions(a.v, b.v, k_, alpha_, nk, order_, &status);
+      check(status, t, s);
       for (int j = 0; j < 3; j++)
-        for (int i = 0; i < 3; i++) {
-          const int e = i + 3 * j;
-          const cplx y = alpha_ * zl[e] + (1 - alpha_) * (znk[e] + 0.5 * i4[e]);
+        for (int i = 0; i < 3; i++)
           for (int g = 0; g < 3; g++)
-            for (int f = 0; f < 3; f++) z[f + 3 * g] += a.f[f][i] * b.f[g][j] * y;
-        }
+            for (int f = 0; f < 3; f++) {
+              const double w = a.f[f][i] * b.f[g][j];
+              z.there[f + 3 * g] += w * y.there[i + 3 * j], z.back[g + 3 * f] += w * y.back[j + 3 * i];
+            }
     }
   return z;
 }
@@ -294,20 +349,25 @@ struct RwgKernel::Memory : Kernel {
   int size() const override { return a.size(); }
   std::vector<double> points() const override { return a.points(); }
   void block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const override {
-    a.fill(rows, cols, out, this);
+    Mat none;
+    a.fill({rows, cols, out}, {{}, {}, none}, this);
   }
-  Pair pair(int t, int s) const {
-    const std::uint64_t key = std::uint64_t(t) << 32 | std::uint64_t(s);
-    Shard& q = shards[key * 0x9E3779B97F4A7C15u >> 54];
+  void both(const Request& there, const Request& back) const override { a.fill(there, back, this); }
+  Both pair(int t, int s) const {  // t <= s
+    const auto key = [](int x, int y) { return std::uint64_t(x) << 32 | std::uint64_t(y); };
+    const bool symmetric = a.alpha_ == 1 || t == s;  // (s, t) is the transpose: not in the memory
+    Shard& q = shards[key(t, s) * 0x9E3779B97F4A7C15u >> 54];
     {
       const std::lock_guard<std::mutex> lock(q.mutex);
-      const auto it = q.pairs.find(key);
-      if (it != q.pairs.end()) return it->second;
+      const auto it = q.pairs.find(key(t, s));
+      if (it != q.pairs.end()) return {it->second, symmetric ? transpose(it->second) : q.pairs.at(key(s, t))};
       if (stored < kMost * std::int64_t(a.m_.t.size() / 3)) {
-        const Pair p = a.pair(t, s);
-        q.pairs.emplace(key, p);
-        stored++;
-        mem::account(kBytes);
+        const Both p = a.pair(t, s);
+        if (!symmetric) q.pairs.emplace(key(s, t), p.back);
+        q.pairs.emplace(key(t, s), p.there);
+        const int added = symmetric ? 1 : 2;
+        stored += added;
+        mem::account(added * kBytes);
         return p;
       }
     }
@@ -327,47 +387,59 @@ struct RwgKernel::Memory : Kernel {
 std::unique_ptr<Kernel> RwgKernel::with_memory() const { return std::make_unique<Memory>(*this); }
 
 void RwgKernel::block(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out) const {
-  fill(rows, cols, out, nullptr);
+  Mat none;
+  fill({rows, cols, out}, {{}, {}, none}, nullptr);
 }
+void RwgKernel::both(const Request& there, const Request& back) const { fill(there, back, nullptr); }
 
-// A pair that far_pairs leaves.  The memory has only pairs with a common vertex.  (alg:nearpairs)
-RwgKernel::Pair RwgKernel::near_pair(int t, int s, const Memory* memory) const {
-  if (!common_vertex(t, s)) return pair(t, s);
-  if (alpha_ == 1 && t > s) {  // z^L(t, s) = z^L(s, t)^T: 1 call for both
-    const Pair p = near_pair(s, t, memory);
-    return {p[0], p[3], p[6], p[1], p[4], p[7], p[2], p[5], p[8]};
+// A pair that far_pairs leaves: 1 set of integrals for (t, s) and (s, t).  The memory has only pairs with a common
+// vertex.  (alg:nearpairs)
+Both RwgKernel::near_pair(int t, int s, const Memory* memory) const {
+  if (t > s) {
+    const Both p = near_pair(s, t, memory);
+    return {p.back, p.there};
   }
-  return memory ? memory->pair(t, s) : pair(t, s);
+  return memory && common_vertex(t, s) ? memory->pair(t, s) : pair(t, s);
 }
 
-// kLanes source triangles at a time: far pairs together, 1 PEAKMOM call for each other pair.  (alg:farpairs)
-void RwgKernel::fill(const std::vector<int>& rows, const std::vector<int>& cols, Mat& out, const Memory* memory) const {
-  const Uses ur = triangle_uses(half_, rows), uc = triangle_uses(half_, cols);
-  const int nr = int(ur.size()), nc = int(uc.size());
+// kLanes source triangles at a time: far pairs together, 1 PEAKMOM call for each other pair.  Test and source: roles
+// in `there`; in `back` they are exchanged.  (alg:farpairs)
+void RwgKernel::fill(const Request& there, const Request& back, const Memory* memory) const {
+  const auto ut = triangle_uses(half_, there.rows, back.cols), us = triangle_uses(half_, there.cols, back.rows);
+  const int nt = int(ut.size()), ns = int(us.size());
   std::vector<Triangle> test;
-  for (const auto& u : ur) test.push_back(triangle(corners(m_, u.first)[0].data()));
+  for (const auto& u : ut) test.push_back(triangle(corners(m_, u.triangle)[0].data()));
   const bool simd = order_ == 0 && k_.imag() == 0 && k_.real() > 1e-150;  // 1 / k^2 must be finite
-  std::vector<Pair> z(kLanes * std::size_t(nr));  // [kLanes r + i]: test triangle r, lane i
-  for (int j = 0; j < out.cols(); j++) std::fill_n(out.col(j), out.rows(), cplx(0));
-  for (int first = 0; first < nc; first += kLanes) {
-    const int n = std::min(kLanes, nc - first);
+  std::vector<Both> z(kLanes * std::size_t(nt));  // [kLanes r + i]: test triangle r, lane i
+  for (const Request* q : {&there, &back})
+    for (int j = 0; j < q->out.cols(); j++) std::fill_n(q->out.col(j), q->out.rows(), cplx(0));
+  for (int first = 0; first < ns; first += kLanes) {
+    const int n = std::min(kLanes, ns - first);
+    const Uses* source = &us[first];
     Triangles src;  // the last triangle fills the free lanes
-    for (int i = 0; i < kLanes; i++) {
-      const int t = uc[first + std::min(i, n - 1)].first;
-      set_lane(src, i, triangle(corners(m_, t)[0].data()));
-    }
-    for (int r = 0; r < nr; r++) {
-      Pair* zr = &z[kLanes * std::size_t(r)];
-      const auto done = simd ? far_pairs(test[r], src, n, k_.real(), alpha_, zr) : std::array<bool, kLanes>{};
+    for (int i = 0; i < kLanes; i++)
+      set_lane(src, i, triangle(corners(m_, source[std::min(i, n - 1)].triangle)[0].data()));
+    for (int r = 0; r < nt; r++) {
+      const auto in_there = [&](const Uses& s) { return !ut[r].there.empty() && !s.there.empty(); };
+      const auto in_back = [&](const Uses& s) { return !ut[r].back.empty() && !s.back.empty(); };
+      const bool any_back = std::any_of(source, source + n, in_back);
+      if (!any_back && std::none_of(source, source + n, in_there)) continue;
+      Both* zr = &z[kLanes * std::size_t(r)];
+      const auto done =
+          simd ? far_pairs(test[r], src, n, k_.real(), alpha_, any_back, zr) : std::array<bool, kLanes>{};
       for (int i = 0; i < n; i++)
-        if (!done[i]) zr[i] = near_pair(ur[r].first, uc[first + i].first, memory);
+        if (!done[i] && (in_there(source[i]) || in_back(source[i])))
+          zr[i] = near_pair(ut[r].triangle, source[i].triangle, memory);
     }
     // Signed scatter, source triangle first: the order of the 4 terms of an entry does not depend on the block.
     for (int i = 0; i < n; i++)
-      for (int r = 0; r < nr; r++)
-        for (const Use& b : uc[first + i].second)
-          for (const Use& a : ur[r].second)
-            out(a.pos, b.pos) += a.sign * b.sign * z[kLanes * std::size_t(r) + i][a.loc + 3 * b.loc];
+      for (int r = 0; r < nt; r++) {
+        const Both& p = z[kLanes * std::size_t(r) + i];
+        for (const Use& b : source[i].there)
+          for (const Use& a : ut[r].there) there.out(a.pos, b.pos) += a.sign * b.sign * p.there[a.loc + 3 * b.loc];
+        for (const Use& b : source[i].back)
+          for (const Use& a : ut[r].back) back.out(b.pos, a.pos) += a.sign * b.sign * p.back[b.loc + 3 * a.loc];
+      }
   }
 }
 

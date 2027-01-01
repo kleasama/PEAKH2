@@ -28,9 +28,11 @@ open_plate)  # has no MFIE: alpha has no effect
   hash() { "$program" case rwg_plate n 4 alpha $1 | sed -n 's/.*"x_hash":"\([0-9a-f]*\)".*/\1/p'; }
   one=$(hash 1)
   [ ${#one} = 16 ] && [ "$(hash 0)" = "$one" ] || fault "alpha changes x" ;;
-same_hash)  # equal bits of x and equal factors for each P and t
+same_hash|rwg_hash)  # equal bits of x and equal factors for each P and t
+  problem="n 1500 k 5 nrhs 2"
+  [ $check = same_hash ] || problem="case rwg n 7 k 5"
   hash() {  # P t
-    OMP_NUM_THREADS=$2 $mpirun $1 "$program" n 1500 k 5 nrhs 2 |
+    OMP_NUM_THREADS=$2 $mpirun $1 "$program" $problem |
       sed -n 's/.*"x_hash":"\([0-9a-f]\{16\}\)".*"MB_factor":\([0-9.]*\).*/\1 \2/p'
   }
   one=$(hash 1 1)

@@ -204,7 +204,7 @@ v_{i+1}=A_D^{-1}\frac{v_i}{\norm{v_i}_2},\qquad \text{estimate}=s\max_{i=1,2,3}\
 By \eqref{eq:normD} the error in the norm $\norm\cdot_D$ can be up to about $\varepsilon\norm{A_D}_2/s$ times this value. $\norm{A_D}_2/s$ is 1 to 2 for RWG functions and 3.3 for the point kernel \eqref{eq:second} (Table~\ref{tab:backward}); for the first kind it grows with $N$ (Table~\ref{tab:limits}). If $\varepsilon$ times the value is 1 or more, no digit of $\hat x$ is safe (Table~\ref{tab:conditionestimate}). With exact factors the value is a lower limit; the factors are not exact, so it can also be too high.
 
 \paragraph{New kernel.}
-Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contract of \code{block}: reentrant; the value of an entry has the same bits in each block that contains it; no state; all entries finite. The noise of the entries has the limit \eqref{eq:noise}. A kernel with costly integrals can also give \code{with_memory}: a second kernel with the same bits that can keep data. \code{build} takes all entries from it.
+Derive from \code{ph2::Kernel}: \code{size}, \code{points}, \code{block}. Contract of \code{block}: reentrant; the value of an entry has the same bits in each block that contains it; no state; all entries finite. The noise of the entries has the limit \eqref{eq:noise}. A kernel with costly integrals can also give \code{with_memory}: a second kernel with the same bits that can keep data. \code{build} takes all entries from it. \code{both} is optional: $A(I,J)$ and $A(J',I')$ in 1 call, $I'$ almost $I$ and $J'$ almost $J$. The bits of a block must not depend on the other block, which can be empty; they can differ from those of \code{block}.
 
 \section{Options}
 \label{sec:options}
@@ -499,10 +499,10 @@ An entry is a sum over the pairs of triangles of the 2 edges. PEAKMOM gives, for
 A_{mn}=\sum_{i=0}^{1}\sum_{j=0}^{1}(-1)^{i+j}\Big[\alpha\,z^{L}+(1-\alpha)\big(z^{nK}+\tfrac12\,i_4^{nK}\big)\Big]_{a_i,\,b_j}(T_i,T'_j).
 \label{eq:entry}
 \end{equation}
-Table~\ref{tab:moments} defines the 3 moments.
+Table~\ref{tab:moments} defines the moments.
 \begin{table}[H]
 \centering
-\caption{Moments of \code{peakmom_rwg_pair} (order 0; entry contract $10^{-6}$ of the block maximum, \code{znk} of far pairs: Section~\ref{sec:farpairs}).}\label{tab:moments}
+\caption{Moments of \code{peakmom_rwg_pair}; \code{zk}: of \code{peakmom_eval_tested_pair} (order 0; entry contract $10^{-6}$ of the block maximum, \code{znk} of far pairs: Section~\ref{sec:farpairs}).}\label{tab:moments}
 \begin{tabular}{@{}lllL{70mm}@{}}
 \toprule
 output & operator bit & quantity & note\\
@@ -510,15 +510,16 @@ output & operator bit & quantity & note\\
 \code{zl} & \code{PEAKMOM_OP_L} & \eqref{eq:zl} & the line term is dropped; it cancels in \eqref{eq:entry}\\
 \code{znk} & \code{PEAKMOM_OP_NK} & $\langle\nrm\times\vc f_a,\mathcal K\vc f_b\rangle$ & principal value; 0 if $T\ne T'$ are in 1 plane\\
 \code{i4nk} & \code{PEAKMOM_OP_NK} & $\langle\vc f_a,\vc f_b\rangle$ & 0 if $T\ne T'$\\
+\code{zk} & \code{PEAKMOM_OP_K} & $\langle\vc f_a,\mathcal K(\nrm'\times\vc f_b)\rangle$ & $z^{nK}$ of $(T',T)$, see \eqref{eq:turned}\\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item \code{RwgKernel::block} collects the uses of each triangle. It computes each triangle pair of the block once and adds it with signs: far pairs in SIMD blocks (Section~\ref{sec:farpairs}), each other pair with a call of PEAKMOM. A pair with a common vertex is computed once for each process (Section~\ref{sec:nearpairs}).
+\item \code{RwgKernel::fill} (for \code{block} and \code{both}) collects the uses of each triangle. It computes each triangle pair of the block once and adds it with signs: far pairs in SIMD blocks (Section~\ref{sec:farpairs}), each other pair with a call of PEAKMOM. A pair with a common vertex is computed once for each process (Section~\ref{sec:nearpairs}).
 \item 2 different triangles in 1 plane: $\nabla g$ and $\vc f_b$ are in this plane, so $\nabla g\times\vc f_b$ is parallel to $\nrm$ and $z^{nK}=0$. The code (\code{coplanar}) does not ask PEAKMOM for it; for $\alpha=0$ there is no call. Limit: the vertices of $T'$ are at most $10^{-10}$ times the smaller longest edge from the plane of $T$. A fold of the angle $\varphi$ gives $z^{nK}$ of about $0.1\,\varphi\,\langle\vc f,\vc f\rangle$, so the limit leaves out less than $10^{-10}$ of the block maximum. For 2 thin triangles with a common long edge it is $3\cdot10^{-10}$ (longest edge / height 10), $10^{-8}$ (100) and $6\cdot10^{-7}$ (1000).
 \item PEAKMOM has rules for 2 triangles that are apart or have 1 vertex, 1 edge or all 3 vertices in common, but not for a vertex inside an edge of the other triangle. Such pairs occur where 2 plates or bodies with cells of different sizes touch along a line. The code (\code{parts}) cuts the triangle from this vertex to the opposite one and adds the blocks of the parts with \eqref{eq:trianglecut}. Limit for ``inside'': nearer to the edge than $10^{-10}$ of its length.
 \item A compact set of $n$ DoFs of a closed mesh has about $2n/3$ triangles. A block $|I|\times|J|$ then needs about $\frac49|I||J|$ pairs.
-\item The order of the 4 terms of \eqref{eq:entry} depends on the triangle numbers only. So an entry has equal bits in each block that contains it.
+\item The order of the 4 terms of \eqref{eq:entry} depends on the triangle numbers only. So an entry has equal bits in each block of \code{block}, and the same bits in the first block of \code{both}. In the second block of \code{both} its rounding can differ.
 \item The point of a DoF for the cluster tree is the midpoint of its edge.
 \item Use order 0: the fast preset \code{PEAKMOM_FAST} (order $-1$) has 3 points for pairs beyond 2 wavelengths and 10 triangle radii, and its error of about $4\cdot10^{-4}$ in a far $z^{nK}$ block is above $\varepsilon$.
 \end{itemize}
@@ -853,7 +854,7 @@ Let $|Y|=2^\beta$. The first $2^j$ positions are the multiples of $2^{\beta-j}$:
 \begin{proof}
 $i<2^j$ has $i_q=0$ for $q\ge j$. Then \eqref{eq:bitrev} is a sum of $2^{\beta-1-q}$ with $q<j$, a multiple of $2^{\beta-j}$. The map is one-to-one, so the $2^j$ values are all multiples of $2^{\beta-j}$ below $2^\beta$.
 \end{proof}
-In a tree without a cut at a gap a sub-range is a descendant $j$ levels lower \eqref{eq:sizes}, so each prefix covers the box evenly. A longer prefix contains the shorter one. With $c=|\mathcal C_X|$ candidates the sample size is
+In a tree without a cut at a gap a sub-range is a descendant $j$ levels lower \eqref{eq:sizes}, so each prefix covers the box evenly. A longer prefix contains the shorter one. With $c$ candidates (the larger number of the 2 sides, Section~\ref{sec:id}) the sample size is
 \begin{equation}
 m=\code{sample}\cdot\max(2c,\ c+64),
 \label{eq:samplesize}
@@ -935,7 +936,7 @@ Reason: the cut limits the norm of a row over the $m_\text{QR}$ columns of the s
 % MEASURE: |(A_D - A_ID) x| / |x| over 256 rows, x = 1; test error_for_a_smooth_vector_grows_slowly of test_h2 has N = 64 000, no program prints N = 128 000
 Error of $A_\text{ID}$ for $x_j=1$ (ellipsoid, $\kappa=5$, $\varepsilon=10^{-4}$, 256 rows): $0.46\,\varepsilon$ for $N=64\,000$, $0.57\,\varepsilon$ for $N=128\,000$; with $\varphi_X=0.02$ it is 0.74 and $1.71\,\varepsilon$.
 \paragraph{Column side.}
-Let $\mathcal C'_X=X$ (leaf) or $\check X_1\cup\check X_2$ (parent), and let $J'_X$ be the sample \eqref{eq:samplesize} for $c=|\mathcal C'_X|$. Apply the same steps to $M=A(J'_X,\mathcal C'_X)^{*}$. Equation \eqref{eq:id} gives $A(J'_X,\mathcal C'_X)\approx A(J'_X,\check X)\,\Xi'^{*}_X$. So $V_X=\Xi'_X$, and $V_X^*$ is in \eqref{eq:h2}.
+Let $\mathcal C'_X=X$ (leaf) or $\check X_1\cup\check X_2$ (parent). Both sides take the same columns: $J'_X=J_X$. Only a side that fails the test (Section~\ref{sec:idtest}) gets more columns. Apply the same steps to $M=A(J'_X,\mathcal C'_X)^{*}$. Equation \eqref{eq:id} gives $A(J'_X,\mathcal C'_X)\approx A(J'_X,\check X)\,\Xi'^{*}_X$. So $V_X=\Xi'_X$, and $V_X^*$ is in \eqref{eq:h2}.
 \paragraph{Error through the levels.}
 Let $e_X=\norm{A(X,J)-U_XA(\hat X,J)}_2$ for columns $J$. For a parent use \eqref{eq:h2}, add and subtract $U_{X_a}A(\hat X_a,J)$:
 \begin{equation}
@@ -960,7 +961,7 @@ set & columns & weight\\
 \midrule
 near, \code{far_nearest} & the \code{test_columns} boxes of $L_X$ with the smallest distance to $\mathcal B_X$; from each the column nearest to $\mathcal B_X$ that is not in $J_X$; if several DoFs are on this point, all their columns & 1\\
 each, \code{far_each} & from each box of $L_X$ 1 pseudo-random column that is not in $J_X$ and not near, if the box has one; the generator is a function of $X$, the box and the number of columns so far & 1\\
-random, \code{far_random} & \code{test_columns} uniform draws from $\mathcal F_X$; the generator is a function of $X$, the side and $m$ & $m_\text{QR}/m_\text{rnd}$\\
+random, \code{far_random} & \code{test_columns} uniform draws from $\mathcal F_X$; the generator is a function of $X$ and $m$: both sides have the same columns & $m_\text{QR}/m_\text{rnd}$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1051,12 +1052,13 @@ A coupling block is a small part of $A$ itself: the solver never forms a full fa
 A_{XY}\approx U_XA(\hat X,Y)\approx U_XA(\hat X,\check Y)V_Y^{*}\quad\Longrightarrow\quad C_{XY}=A(\hat X,\check Y).
 \label{eq:coupling}
 \end{equation}
-The owner of $(X,Y)$ evaluates $C_{XY}$ from the 2 index lists. The owner of a leaf near pair evaluates $A_{XY}$. A kernel call takes up to 6 blocks with the same row box: \code{RwgKernel} then computes a triangle pair that these blocks share only once.
+The owner of $(X,Y)$ evaluates $C_{XY}$ from the 2 index lists. The owner of a leaf near pair evaluates $A_{XY}$. A kernel call takes the blocks $(X,Y)$ and $(Y,X)$, $X\le Y$, for up to 6 boxes $Y$: \code{RwgKernel} then computes a triangle pair that these blocks share only once. A block without its partner goes the same way, so its bits do not depend on the owner map.
 \begin{algorithm}[H]
 \caption{Distributed nested ID, 1 level (\code{id_level})}\label{alg:id}
 \begin{algorithmic}[1]
 \State send the child skeletons $\hat X_a$, $\check X_a$ to the group of $X$ \Comment{index lists only}
-\State $\mathcal T\gets$ all pairs ($X$, side) of the level; $m$ by \eqref{eq:samplesize}
+\State $\mathcal T\gets$ all pairs ($X$, side) of the level; $m$ by \eqref{eq:samplesize}, $c$: the larger number of candidates of the 2 sides
+\State both sides of $X$ have the same columns $J_X$: 1 call gives $A(\mathcal C_X,J_X)$ and $A(J_X,\mathcal C'_X)$
 \While{$\mathcal T\ne\emptyset$}
 \For{each pair in $\mathcal T$, on the group of $X$}
 \State choose the near test columns of Table~\ref{tab:testcolumns}
@@ -1767,8 +1769,8 @@ step & reason for equal bits\\
 \midrule
 tree, lists, colours, samples & each process computes them from the coordinates of process 0; strict sort key\\
 scaling $D$ & $d_i$ of a step is a function of near entries of its leaf and of the $d$ of the step before, computed by 1 task; the sum over the processes adds 1 value and zeros: exact; the flag of a weak leaf is a maximum\\
-sample matrix, near blocks & an entry does not depend on the tile or on the kernel call (Section~\ref{sec:peakmom})\\
-test of the sample & the test columns are a function of the tree, the coordinates, the box, the side, $m$ and \code{test_columns}; the failures are shared with the maximum\\
+sample matrix, near blocks & the tree and the samples decide in which of the 2 blocks of a kernel call an entry is; its bits do not depend on the other entries of the call (Section~\ref{sec:peakmom})\\
+test of the sample & the test columns are a function of the tree, the coordinates, the box, $m$ and \code{test_columns}; the failures are shared with the maximum\\
 sums of Grams and weights & 1 process adds complete blocks in ascending order of the partner box\\
 Schur updates & at most 1 product for each target and round (Proposition~\ref{prop:writer}); rounds are ordered\\
 scale $s$, sizes $k_X$ & reduction with the maximum: exact\\
@@ -2122,19 +2124,31 @@ For $z^{nK}$ use $(\vc z_i-\vc y_j)\times(\vc y_j-\vc s_b)=(\vc z_i-\vc s_b)\tim
 z^{nK}_{ab}=\frac{l_al'_b}4\sum_iw_i\,\nrm\times(\vc x_i-\vc p_a)\cdot\big[\vc P_i+\vc s_b\times\vc Q_i\big],\qquad\vc P_i=\vc z_i\times\vc h_i,\quad\vc Q_i=h_i\vc z_i-\vc h_i .
 \label{eq:farnk}
 \end{equation}
+\paragraph{Second direction.}
+A build reads $a_{ij}$ and $a_{ji}$ of most pairs $(i,j)$ (samples, couplings, near blocks). $z^L$ is symmetric. For $z^{nK}$ with the test function on $T'$ (normal $\nrm'$) use $\nabla_yg=-\nabla_xg$, $(\vc z-\vc y)\times(\vc x-\vc p_a)=(\vc x-\vc p_a)\times(\vc y+\vc c'-\vc c-\vc p_a)$ and the rule for the product of 2 cross products. $\nrm'\cdot\vc y=\nrm'\cdot\vc s_b=0$, so with $\vc d_a=\vc c-\vc c'+\vc p_a$ and the heights $\zeta_i=\nrm'\cdot\vc z_i$, $q_a=\nrm'\cdot\vc d_a$ over the plane of $T'$
+\begin{equation}
+\begin{gathered}
+z^{nK}_{ba}(T',T)=\frac{l_al'_b}4\big[(\vc d_a+\vc s_b)\cdot\vc C_1-C_0-(\vc d_a\cdot\vc s_b)\,C_2-q_a(C_3-\vc s_b\cdot\textstyle\sum_iw_i\vc Q_i)\big],\\
+C_0=\sum_iw_i\zeta_ie_i,\quad\vc C_1=\sum_iw_i\zeta_i\vc h_i,\quad C_2=\sum_iw_i\zeta_ih_i,\\
+C_3=\sum_iw_i(\vc h_i\cdot\vc z_i-e_i),\quad e_i=\sum_jw_jh\,|\vc y_j|^2 .
+\end{gathered}
+\label{eq:farback}
+\end{equation}
+These are 6 complex numbers and the inner sum $e_i$ more; $g$ and $h$ are in use 2 times. \code{Kernel::both} asks for the 2 blocks in 1 call.
+
 The products with $\vc p_a$ and $\vc s_b$ leave the sum over $i$: 8 complex numbers for \eqref{eq:farl} and 10 for \eqref{eq:farnk} are enough for the 9 entries. The EFIE ($\alpha=1$) does not need \eqref{eq:farnk}: the code leaves out these sums, and a pair takes 10 to 23\,\% less time.
 % MEASURE: time of far_pairs with alpha 0.5 and alpha 1, 32 x 128 pairs, least of 300 calls, 1 thread (no program of the repository)
 \begin{algorithm}[H]
-\caption{RWG block (\code{RwgKernel::block}), \code{order} 0 and real $\kappa>0$}\label{alg:farpairs}
+\caption{RWG blocks (\code{RwgKernel::fill}), \code{order} 0 and real $\kappa>0$}\label{alg:farpairs}
 \begin{algorithmic}[1]
 \State find the triangles of $I$ and of $J$
 \For{each 8 source triangles}
 \For{each test triangle}
 \State find the rule of each pair (Table~\ref{tab:farrule})
-\State for each rule in use: \eqref{eq:farinner} to \eqref{eq:farnk} for the 8 pairs; keep the pairs of this rule
+\State for each rule in use: \eqref{eq:farinner} to \eqref{eq:farnk}, with a second block also \eqref{eq:farback}, for the 8 pairs; keep the pairs of this rule
 \State for each pair without a rule: a call of PEAKMOM; for a touching pair Algorithm~\ref{alg:nearpairs}
 \EndFor
-\State add the $3\times3$ blocks with signs, source triangle first \Comment{equal bits in each block}
+\State add the $3\times3$ blocks with signs, source triangle first
 \EndFor
 \end{algorithmic}
 \end{algorithm}
@@ -2171,9 +2185,9 @@ On a sphere PEAKMOM needs 47\,$\mu$s for a pair with a common edge and 80\,$\mu$
 % MEASURE: calls of near_pair / number of touching pairs of a build, case rwg n 20 k 10 (no program prints it)
 1.64 times on average for $N=12\,000$. \code{RwgKernel::with_memory} gives a kernel that keeps the $3\times3$ blocks of the pairs with a common mesh vertex. \code{Solver::build} makes it at the start and frees it at the end.
 \begin{algorithm}[H]
-\caption{Touching pair $(T,T')$ (step 1: \code{near_pair}, then \code{Memory::pair})}\label{alg:nearpairs}
+\caption{Touching pairs $(T,T')$ and $(T',T)$ (step 1: \code{near_pair}, then \code{Memory::pair})}\label{alg:nearpairs}
 \begin{algorithmic}[1]
-\If{$\alpha=1$ and $T$ has the higher number} \Return the transpose of the pair $(T',T)$
+\If{$T$ has the higher number} exchange $T$ and $T'$
 \EndIf
 \State lock the shard of $(T,T')$, 1 of 1024
 \If{the shard has $(T,T')$} \Return it
@@ -2186,7 +2200,13 @@ On a sphere PEAKMOM needs 47\,$\mu$s for a pair with a common edge and 80\,$\mu$
 \end{algorithm}
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item PEAKMOM gives equal bits for equal input. So the memory changes no bit, and the result does not depend on the order of the requests.
-\item Step 1: $Z^{\mathcal L}$ of \eqref{eq:zl} is symmetric, so $z^L_{ab}(T,T')=z^L_{ba}(T',T)$; it is also in use without memory. The transpose has the same error as the direct value, measured against order 32 for orders 0, 4, 8 and the fast preset, real and complex $\kappa$, edges up to 20:1.
+\item 1 call of PEAKMOM gives $(T,T')$ and $(T',T)$, also without memory and without a common vertex. The operator $\mathcal K$ is symmetric, so for $\vc f_a$ on $T$ and $\vc f'_b$ on $T'$
+\begin{equation}
+\langle\nrm'\times\vc f'_b,\mathcal K\vc f_a\rangle=\langle\vc f_a,\mathcal K(\nrm'\times\vc f'_b)\rangle .
+\label{eq:turned}
+\end{equation}
+The call has the 6 source functions $\vc f'_b$ and $\nrm'\times\vc f'_b$ (\code{peakmom_eval_tested_pair}). PEAKMOM needs them in the plane of $T'$ to $10^{-9}$; if it refuses a triangle with a height below $10^{-7}$ of its edge, 2 calls follow.
+\item $Z^{\mathcal L}$ of \eqref{eq:zl} is symmetric, so $z^L_{ab}(T,T')=z^L_{ba}(T',T)$. The transpose has the same error as the direct value, measured against order 32 for orders 0, 4, 8 and the fast preset, real and complex $\kappa$, edges up to 20:1.
 \item A pair needs 168 bytes, also the zero block of 2 triangles in 1 plane for $\alpha=0$. A regular closed mesh has 13 pairs for each triangle ($1.5$\,kB for each DoF); the EFIE has 7. The limit of 32 is for vertices with many triangles.
 % MEASURE: 60 random pairs of each kind, both operators, k 1, 1 thread, mean and largest time of a pair (PEAKMOM; no program of the repository)
 \item Slender triangles, longest edge 5 to 100 times the height: PEAKMOM needs 0.08 to 0.4\,ms on average for a pair with a common vertex or edge, 0.8\,ms at most. The number of pairs in the memory does not change.
