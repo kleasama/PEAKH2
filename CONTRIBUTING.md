@@ -57,9 +57,11 @@ P x t at most the number of cores, no other load. 3 runs or more: give the least
 |---|---|
 | all | `make gates` (graph, lint, build, test, coverage) |
 | memory or index code | also `make asan` |
+| `threads.*`, `Timer`, a parallel loop | also `make tsan` |
 | handbook | also `make docs` |
 
 5. Push to `main` as a fast-forward. The CI runs `make ci` only: no RWG kernel, the suites on 1 or 2 cores only, no lint, coverage or PDF. Correct a red CI at once.
 
 Tools of the gates: those of `README.md`, and
-`apt install pipx latexmk lmodern poppler-utils texlive-latex-extra texlive-pictures texlive-science`, `pipx install ruff`.
+`apt install pipx latexmk lmodern poppler-utils texlive-latex-extra texlive-pictures texlive-science`, `pipx install ruff`,
+`apt install clang libclang-rt-18-dev libomp-dev` (`make tsan`).

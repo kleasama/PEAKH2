@@ -3,6 +3,7 @@
 # ci         all that the CI does: graph, build without PEAKMOM, suites on 1 or 2 cores, checks of the programs
 # coverage   line coverage of src/ >= 95 % -> reports/coverage.md
 # asan       all suites with address and undefined-behaviour checks
+# tsan       races between 4 threads in 1 run of build, LU and solve (clang)
 # bench      strong scaling and replay model -> reports/ (CASE, N, K, EPS; RUNS: pairs P x t; REPEAT)
 # docs       docs/peakh2.pdf; fails on an undefined label
 # graph lint knowledge graph check and its tests; ruff, lines above 120 characters
@@ -29,7 +30,7 @@ SHELL := bash
 export OMPI_ALLOW_RUN_AS_ROOT := 1
 export OMPI_ALLOW_RUN_AS_ROOT_CONFIRM := 1
 
-.PHONY: deps build test ci coverage asan bench docs graph lint gates clean
+.PHONY: deps build test ci coverage asan tsan bench docs graph lint gates clean
 # "make build test" is a sequence; JOBS gives the parallel work.
 .NOTPARALLEL:
 
@@ -66,6 +67,15 @@ coverage: | reports
 # The leak check is off: Open MPI keeps memory at exit.
 asan:
 	ASAN_OPTIONS=detect_leaks=0 $(MAKE) build test PRESET=asan
+
+# libarcher tells the sanitizer the order of OpenMP tasks.  It sees no memory accesses of BLAS.
+# setarch: the sanitizer of clang 18 needs fixed addresses; PMIX: then Open MPI cannot use its shared memory.
+tsan:
+	cmake --preset tsan -B $(D)/tsan
+	cmake --build $(D)/tsan -j $(JOBS) --target ph2_run
+	OMP_NUM_THREADS=4 OMP_TOOL_LIBRARIES=$$(clang++ -print-file-name=libarcher.so) \
+	  TSAN_OPTIONS=ignore_noninstrumented_modules=1 PMIX_MCA_gds=hash \
+	  setarch -R $(D)/tsan/ph2_run n 1500 k 5 eps 1e-3 nrhs 2
 
 # The pairs P x t alternate: a change of the machine speed falls on all of them.
 bench: PROBLEM := case $(CASE) n $(N) k $(K) eps $(EPS)

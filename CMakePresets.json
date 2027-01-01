@@ -6,6 +6,9 @@
     {"name": "coverage", "inherits": "release", "binaryDir": "${sourceDir}/build/coverage",
      "cacheVariables": {"PEAKH2_COVERAGE": "ON", "PEAKH2_BENCH": "OFF"}},
     {"name": "asan", "inherits": "release", "binaryDir": "${sourceDir}/build/asan",
-     "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo", "PEAKH2_SANITIZE": "ON", "PEAKH2_BENCH": "OFF"}}
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo", "PEAKH2_SANITIZE": "ON", "PEAKH2_BENCH": "OFF"}},
+    {"name": "tsan", "inherits": "release", "binaryDir": "${sourceDir}/build/tsan",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo", "CMAKE_CXX_COMPILER": "clang++",
+                        "CMAKE_CXX_FLAGS": "-fsanitize=thread", "PEAKH2_PEAKMOM": "OFF", "PEAKH2_TESTS": "OFF"}}
   ]
 }

@@ -43,7 +43,7 @@ void pfor(std::int64_t n, const std::function<void(std::int64_t)>& f) {
     // libgomp runs all tasks on 1 thread if more than 64 per thread are open.
     const std::int64_t tasks = std::min<std::int64_t>(n, 8 * omp_get_num_threads());
 #pragma omp taskloop num_tasks(tasks) shared(run)
-    for (std::int64_t i = 0; i < n; i++) run(i);
+    for (std::uint64_t i = 0; i < std::uint64_t(n); i++) run(i);  // unsigned: clang compares its own counter with n
   } else {
 #pragma omp parallel for schedule(dynamic, 1)
     for (std::int64_t i = 0; i < n; i++) run(i);
