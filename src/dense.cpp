@@ -196,13 +196,11 @@ Mat sum_herm(int n, const std::vector<const Mat*>& v) {
   Mat a(n, n);
   const int count = parts(n, kTile);
   pfor(count, [&](std::int64_t q) {
-    for (const Mat* m : v) {
-      const bool full = m->rows() == n && m->cols() == n;
+    for (const Mat* m : v)
       for (int j = part(n, count, int(q)); j < part(n, count, int(q) + 1); j++) {
-        const cplx* p = full ? m->col(j) : m->data() + std::int64_t(j) * (2 * n - j - 1) / 2;
+        const cplx* p = m->data() + std::int64_t(j) * (2 * n - j - 1) / 2;
         for (int i = j; i < n; i++) a(i, j) += p[i];
       }
-    }
   });
   hermitise(a);
   return a;

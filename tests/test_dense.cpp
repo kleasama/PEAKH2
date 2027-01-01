@@ -276,18 +276,15 @@ TEST(qr_and_complement) {
   CHECK_LE(off_unitary(q), 1e-13);
 }
 
-// Full and packed parts; the upper triangle of a full part is not read.
 TEST(sum_of_hermitian_matrices) {
   for (int n : {1, 31, 200}) {
     Mat a = random(n, n, 1), b = random(n, n, 2), c = random(n, n, 3);
     hermitise(a), hermitise(b), hermitise(c);
     Mat ref = a;
     ref.add(0, 0, b), ref.add(0, 0, c);
-    const Mat p = pack_herm(b);
-    for (int j = 0; j < n; j++)
-      for (int i = 0; i < j; i++) a(i, j) = 1e300;
-    CHECK(abs_diff(sum_herm(n, {&a, &p, &c}), ref) == 0);
-    same_for_any_threads([&] { return sum_herm(n, {&a, &p, &c}); });
+    const Mat p = pack_herm(a), q = pack_herm(b), r = pack_herm(c);
+    CHECK(abs_diff(sum_herm(n, {&p, &q, &r}), ref) == 0);
+    same_for_any_threads([&] { return sum_herm(n, {&p, &q, &r}); });
   }
   CHECK(sum_herm(3, {}).norm() == 0);
 }

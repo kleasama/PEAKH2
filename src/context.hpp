@@ -19,12 +19,13 @@ struct Options {
   double eta = 2;          // admissibility: far if max diameter <= eta * distance
   int nleaf = 64;          // largest leaf size with gap 0; each cut at a gap can make a leaf up to 5/4 larger
   double id_factor = 20;   // ID tolerance = eps / id_factor
+  double lu_factor = 10;   // LU tolerance = eps / lu_factor  (eq:lutol)
   double sample = 1;       // scale of the first far-field sample
   int test_columns = 16;   // near and random test columns (each) of the ID, and 1 in each far box; 0: no test
   double gap = 0.3;        // cut at a gap above gap x side; 0: at the median, better for cells of very different widths
   bool equilibrate = true; // scale A to D A D: the tolerance holds on small and large mesh elements
   double guard = 2e-5;     // smallest pivot ratio of A_RR, 1e-8 or more; weaker directions go to the skeleton
-  double screen = 200;     // skip a Schur update with |G| |H| <= eps * s / screen (0: never skip)
+  double screen = 20;      // skip a Schur update with |G| |H| <= LU tolerance * s / screen (0: never skip)
   int root_tile = 96;      // column tile of the distributed root LU
   bool keep_h2 = false;    // keep near and coupling blocks for products after the LU
   bool trace = false;      // record the tiles of the ID and the Schur updates for the replay model

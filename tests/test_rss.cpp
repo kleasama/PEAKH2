@@ -39,12 +39,13 @@ void check_lost(Kind kind, const std::string& name, int x, int y, const Kernel& 
   check_fault<std::logic_error>(
       a, o, lose, "block " + name + " (" + std::to_string(x) + ", " + std::to_string(y) + ") is missing");
 }
-// Error of the LU alone: tolerance eps for the H2 matrix, tau / s for the LU; reference: dense LU of the H2 matrix.
-double lu_error(const Kernel& a, double eps, double tau) {
+// Error of the LU alone: tolerance eps for the H2 matrix, lu for the LU; reference: dense LU of the H2 matrix.
+double lu_error(const Kernel& a, double eps, double lu) {
   Solver s(a, options(eps));
   s.build();
   const Mat h = s.gather(s.apply(s.scatter(Mat::identity(a.size())))), b = rhs(a.size(), 1);
-  const_cast<Context&>(s.context()).opt.eps = tau;
+  Options& o = const_cast<Context&>(s.context()).opt;
+  o.eps = lu, o.lu_factor = 1;
   s.factor();
   return rel_diff(s.gather(s.solve(s.scatter(b))), dense_solve(h, b));
 }
@@ -59,10 +60,10 @@ TEST(error_against_dense_lu) {
   // The first-kind matrix has the larger condition number.
   const auto s2 = body(1000), s1 = body(1000, 5, true);
   const Mat x2 = reference(*s2), x1 = reference(*s1), none;
-  for (const Case& c : {Case{"second kind, eta 1", s2, 1e-4, 1, 2}, Case{"second kind, eta 3", s2, 1e-6, 3, 2},
-                        Case{"first kind, eta 1", s1, 1e-4, 1, 8}, Case{"first kind, eta 3", s1, 1e-6, 3, 8},
-                        Case{"plates, second kind", plates(1152), 1e-5, 2, 2},
-                        Case{"plates, first kind", plates(1152, true), 1e-5, 2, 8}}) {
+  for (const Case& c : {Case{"second kind, eta 1", s2, 1e-4, 1, 0.15}, Case{"second kind, eta 3", s2, 1e-6, 3, 0.5},
+                        Case{"first kind, eta 1", s1, 1e-4, 1, 0.9}, Case{"first kind, eta 3", s1, 1e-6, 3, 5},
+                        Case{"plates, second kind", plates(1152), 1e-5, 2, 0.3},
+                        Case{"plates, first kind", plates(1152, true), 1e-5, 2, 4}}) {
     const Mat& ref = c.a == s2 ? x2 : c.a == s1 ? x1 : none;
     const Result r = check_solve(c.name, *c.a, options(c.eps, 32, c.eta), c.factor, ref);
     if (r.lists.top >= r.tree.depth) check::fail(c.name, 0, "the case has only 1 level");
@@ -73,7 +74,7 @@ TEST(error_against_dense_lu) {
 
 // 3 points per wavelength and the default sample.
 TEST(two_plates_at_a_high_wave_number) {
-  check_solve("k 40", PointKernel(two_plates(1152, 0.3), 40), options(1e-6, 50), 2);
+  check_solve("k 40", PointKernel(two_plates(1152, 0.3), 40), options(1e-6, 50), 1);
 }
 
 // The error of the smallest cells is relative to their own solution.
@@ -96,26 +97,23 @@ TEST(small_elements_of_a_graded_mesh) {
 // 1 diagonal entry of rounding size in a matrix of small condition.
 TEST(tiny_diagonal_entry) {
   const auto g = body(n2);
-  for (double v : {1e-14, 1e-6, 0.0}) check_solve("diagonal " + sci(v), Spoiled(g, 7, 7, v), options(1e-4), 3);
+  for (double v : {1e-14, 1e-6, 0.0}) check_solve("diagonal " + sci(v), Spoiled(g, 7, 7, v), options(1e-4), 0.4);
 }
 
 // Leaves of the second field only have a diagonal block of size q; the large entries are in other near blocks.
-// The pivot ratio must see the matrix scale: 66 eps and more with the size of the block alone.
+// The pivot ratio must see the matrix scale: with the size of the block alone 190 eps and more for q = 1e-14, and the
+// root has 390 DoFs or more.
 TEST(tiny_diagonal_blocks) {
-  struct Case {
-    bool scaled;
-    double guard, factor;
-  };
   for (double q : {1e-14, 1e-8}) {
     const auto a = two_fields(700, q);
     const Mat ref = reference(*a);
-    for (const auto& [scaled, guard, factor] : {Case{false, 2e-5, 1}, {true, 2e-5, 10}, {false, 1e-8, 10}}) {
+    for (const auto& [scaled, guard] : {std::pair{false, 2e-5}, {true, 2e-5}, {false, 1e-8}}) {
       if (guard < 2e-5 && q != 1e-14) continue;
       Options o = options(1e-4, 10, 0.3);
       o.equilibrate = scaled, o.guard = guard;
       const std::string name = "q " + sci(q) + ", guard " + sci(guard) + (scaled ? ", scaled" : "");
-      const Result r = check_solve(name, *a, o, factor, ref);
-      CHECK_LE(r.st.root_size, 250);
+      const Result r = check_solve(name, *a, o, 0.05, ref);
+      CHECK_LE(r.st.root_size, 150);
       std::vector<int> leaf(r.tree.n);
       for (int x = r.tree.first(r.tree.depth); x < r.tree.nodes(); x++)
         for (int k = r.tree.beg[x]; k < r.tree.end[x]; k++) leaf[r.tree.perm[k]] = x;
@@ -143,7 +141,7 @@ TEST(all_diagonal_blocks_are_tiny) {
     const cplx g = std::polar(w / (4 * std::numbers::pi * std::sqrt(r * r + w)), 5 * r);
     return (leaf[i] == leaf[j] ? 1e-14 : 1) * (double(j == twin[i]) + g);
   });
-  CHECK_LE(check_solve("siblings", a, o, 0.5).st.root_size, 200);
+  CHECK_LE(check_solve("siblings", a, o, 0.04).st.root_size, 150);
 }
 
 // Without D the scale s is that of the matrix.  With s = 1 all pivots are weak, and the root is the whole matrix.
@@ -155,15 +153,16 @@ TEST(small_matrix_without_scaling) {
   });
   Options o = options(1e-4);
   o.equilibrate = false;
-  CHECK_LE(check_solve("1e-6 (I + G)", a, o, 1).st.root_size, 100);
+  CHECK_LE(check_solve("1e-6 (I + G)", a, o, 0.04).st.root_size, 100);
 }
 
 // N = 800: the smallest eigenvalues of the fill Grams are noise of both signs.  With lambda in place of |lambda|:
-// 60 eps at 1e-12 (threshold), 2.4 eps at 3e-11 (order).  Correct: at most 0.9 eps.
+// 67 eps at 1e-12 (threshold), 0.3 eps at 2e-10 (order).  Correct: at most 0.07 eps.
 TEST(small_tolerances_are_reached) {
   const auto a = body(800, 5, true);
   const Mat ref = reference(*a);
-  for (double eps : {1e-9, 1e-10, 3e-11, 1e-12}) check_solve("first kind, eps " + sci(eps), *a, options(eps), 1, ref);
+  for (double eps : {1e-9, 2e-10, 3e-11, 1e-12})
+    check_solve("first kind, eps " + sci(eps), *a, options(eps), 0.15, ref);
 }
 
 // The condition number is 1.4, but A_RR of some boxes is weak or only rounding noise (its pivots have equal size).
@@ -182,14 +181,30 @@ TEST(weak_pivots_go_to_the_skeleton) {
   }
 }
 
+// The LU has the tolerance eps / lu_factor at each place, and lu_factor is 10.  (eq:lutol)
+TEST(lu_tolerance_is_a_tenth_of_eps) {
+  const auto a = body(n2);
+  const auto solve = [&](double eps, double factor) {
+    Solver s(*a, options(1e-3));
+    s.build();
+    Options& o = const_cast<Context&>(s.context()).opt;
+    o.eps = eps, o.lu_factor = factor;
+    s.factor();
+    return s.gather(s.solve(s.scatter(rhs(n2, 1))));
+  };
+  const Mat x = solve(1e-3, Options().lu_factor);
+  CHECK(rel_diff(x, solve(1e-4, 1)) == 0);
+  CHECK(rel_diff(x, solve(1e-3, 1)) > 1e-4);
+}
+
 // Fill threshold far below the H2 error: the LU must solve the H2 system itself.
 // Measured on 3 CPU types: at most 3e-12.  Without |lambda| in the extension: at least 8e-11.
 TEST(lu_without_truncation_solves_the_h2_system) {
   for (bool first : {false, true}) within("solve", lu_error(*body(1000, 5, first), 1e-2, 1e-12), 3e-11);
 }
 
-// Fill threshold tau far above the H2 error: the fill that the LU drops gives 0.5 tau.  If the Grams omit blocks up
-// to 20 tau in place of tau / 20: 2.3 and 2.6 tau.  (eq:fillgram, eq:dropped)
+// Fill threshold tau far above the H2 error: the fill that the LU drops gives 0.6 tau.  If the Grams omit blocks up
+// to 20 tau in place of tau / 20: 2.3 and 1.8 tau.  (eq:fillgram, eq:dropped)
 TEST(dropped_fill_is_below_the_tolerance) {
   within("ellipsoid", lu_error(*body(1000, 5, true), 1e-6, 1e-3), 1e-3);
   within("plates", lu_error(*plates(1152, true), 1e-8, 1e-5), 1e-5);
@@ -221,7 +236,7 @@ TEST(leaves_of_few_dofs) {
   Options o = options(1e-4, 1);
   for (int n : {3, 5, 33, 100}) check_solve("1 DoF, n = " + std::to_string(n), *body(n), o, 1);
   o.nleaf = 4, o.gap = 0.02;
-  check_solve("gap split", *body(400), o, 2);
+  check_solve("gap split", *body(400), o, 0.5);
 }
 
 // Only block of a matrix without levels, leaf, near block, coupling block of each level.
@@ -249,7 +264,7 @@ TEST(a_block_that_is_not_finite_is_an_error_with_its_box) {
 }
 
 TEST(lu_with_more_processes_than_boxes) {
-  const Result r = check_solve("4 leaves", *needle(128), options(1e-6), 5);
+  const Result r = check_solve("4 leaves", *needle(128), options(1e-6), 2);
   CHECK(r.tree.depth == 2 && r.lists.top == 2);
   // Processes without a box report the missing H2 matrix too.
   const auto a = needle(128);
@@ -264,9 +279,9 @@ TEST(lu_with_far_blocks_of_rank_0) {
   const auto g = body(1000);
   const Options o = options(1e-4);
   const std::vector<double> half = lower_half(*g, o), one(1000, 1.0);
-  check_solve("no rows", Masked(g, half, one), o, 5);
-  check_solve("no columns", Masked(g, one, half), o, 5);
-  const Result r = check_solve("no far block", Short(g, 0.15), o, 2);
+  check_solve("no rows", Masked(g, half, one), o, 0.25);
+  check_solve("no columns", Masked(g, one, half), o, 0.25);
+  const Result r = check_solve("no far block", Short(g, 0.15), o, 0.05);
   CHECK(*std::max_element(r.rank[kRow].begin(), r.rank[kRow].end()) == 0);
 }
 
@@ -274,12 +289,12 @@ TEST(guard_keeps_the_pivots_and_the_error) {
   const auto a = body(n2);
   Options o = levels2(1e-4);
   o.guard = 0.3;  // some boxes need the common space, some keep all DoFs
-  const Result r = check_solve("guard 0.3", *a, o, 2);
+  const Result r = check_solve("guard 0.3", *a, o, 0.3);
   CHECK(r.st.weak_pivots > 0);
   CHECK(r.st.min_pivot >= 0.3);
   CHECK(r.st.root_size < n2);
   o.guard = 1;  // no pivot passes: the root is the whole matrix
-  const Result all = check_solve("guard 1", *a, o, 2);
+  const Result all = check_solve("guard 1", *a, o, 0.3);
   CHECK(all.st.root_size == n2 && all.st.updates == 0);
 }
 
@@ -294,7 +309,7 @@ TEST(singular_leaf_blocks) {
   const int x = t.first(t.depth) + 4;
   CHECK(t.size(x) <= t.size(x + 1));
   for (int i = 0; i < t.size(x); i++) std::swap(p[t.perm[t.beg[x] + i]], p[t.perm[t.beg[x + 1] + i]]);
-  const Result r = check_solve("swap", Permuted(std::make_shared<Short>(g, 0.15), p), o, 2);
+  const Result r = check_solve("swap", Permuted(std::make_shared<Short>(g, 0.15), p), o, 0.05);
   CHECK(r.st.weak_pivots >= 2);
   for (int y : {x, x + 1}) CHECK(r.kept[y] < t.size(y));  // the remedy keeps the elimination of the other directions
 }
@@ -303,13 +318,13 @@ TEST(screen_drops_updates_and_keeps_the_error) {
   const auto a = body(1000);
   const Mat ref = reference(*a);
   Options o = options(1e-5);
-  const Result on = check_solve("screen 200", *a, o, 2, ref);
+  const Result on = check_solve("screen 20", *a, o, 0.4, ref);
   o.screen = 0;
-  const Result off = check_solve("screen off", *a, o, 2, ref);
+  const Result off = check_solve("screen off", *a, o, 0.4, ref);
   CHECK(sum(double(off.st.skipped)) == 0);
   CHECK(sum(double(on.st.skipped)) > 0.1 * sum(double(off.st.updates)));
   CHECK(sum(double(on.st.updates + on.st.skipped)) == sum(double(off.st.updates)));
-  CHECK_LE(rel_diff(on.x, off.x) / o.eps, 0.01);  // a screen at tau (not tau / 200) gives 0.3
+  CHECK_LE(rel_diff(on.x, off.x) / o.eps, 0.004);  // 0.0014; a screen at tau (not tau / 20) gives 0.04
 }
 
 // Each tile of the root is 1 message; narrow tiles also have more receivers.
@@ -364,7 +379,7 @@ TEST(trace_lists_each_update_once) {
 }
 
 // Plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
-// P = 1, 3, 6: 1.22, 1.31, 1.48.  If a process keeps the panels of all rounds: 1.61, 2.21 for P = 3, 6.
+// P = 1, 3, 6: 1.17, 1.28, 1.45.  If a process keeps the panels of all rounds: 1.70, 2.18 for P = 3, 6.
 TEST(memory_of_the_factorisation) {
   const int p = check::procs();
   const auto a = plates(1152);
@@ -381,7 +396,7 @@ TEST(memory_of_the_factorisation) {
       const auto lu = s.context().st.b_factor;
       CHECK(mem::current() - base == h2 + lu);
       CHECK(s.context().st.b_peak == mem::peak());
-      CHECK_LE(double(mem::peak() - base - h2) / double(lu), p == 1 ? 1.26 : p == 3 ? 1.37 : 1.5);
+      CHECK_LE(double(mem::peak() - base - h2) / double(lu), p == 1 ? 1.2 : p == 3 ? 1.32 : 1.5);
     }
   }
   if (p > 1) return;
@@ -406,12 +421,15 @@ TEST(rounds_have_only_the_boxes_that_touch_the_process) {
   CHECK_LE(double(boxes) / c.tree.count(c.tree.depth), check::procs() > 1 ? 0.6 : 1);  // 0.31 to 0.59
 }
 
-// Only packed Grams, records and panels travel.  With full Grams: 10.30 MB (P = 3), 21.38 MB (P = 6).
+// Only packed Grams, records and panels travel.  With full Grams: 12.11 MB (P = 3), 24.32 MB (P = 6).
+// A Gram below tau / 20 travels as an empty block.  With the limit tau: 9.28, 20.94 MB.  (eq:fillgram)
 TEST(volume_of_the_lu_messages) {
   const int p = check::procs();
   if (p != 3 && p != 6) return;
   const Stats st = run(*body(1000), options(1e-4), rhs(1000, 1)).st;
-  CHECK_LE(sum(double(st.c_factor.bytes)), 1.03 * (p == 3 ? 8.958e6 : 19.75e6));
+  const double bytes = sum(double(st.c_factor.bytes)), want = p == 3 ? 10.14e6 : 21.94e6;
+  CHECK_LE(bytes, 1.03 * want);
+  CHECK_LE(0.97 * want, bytes);
 }
 
 // P processes against 1 process; then the counters of the 1 process.
@@ -468,15 +486,15 @@ TEST(same_bits_for_any_thread_count) {
 // Not with the address sanitizer, which needs minutes for these meshes: there the Mie case has the RWG kernel.
 #if defined(PEAKH2_WITH_PEAKMOM) && !defined(__SANITIZE_ADDRESS__)
 TEST(rwg_systems_against_dense_lu) {
-  const Result r = check_solve("cfie", *cfie_sphere(5, 2), options(1e-3, 30), 1);
+  const Result r = check_solve("cfie", *cfie_sphere(5, 2), options(1e-3, 30), 0.15);
   CHECK(r.lists.top < r.tree.depth);
   double rank = 0, size = 0;
   for (int x = r.tree.first(r.lists.top); x < r.tree.nodes(); x++)
     if (r.rank[kRow][x] > 0) rank += r.rank[kRow][x], size += r.tree.size(x);  // boxes with a far field
   CHECK_LE(rank / size, 0.8);  // 0.7; at 1 the case is only a dense LU
   if (check::procs() > 1) return;  // the bits do not depend on the processes
-  check_solve("efie", RwgKernel(icosphere(5, {1, 1, 1}), 2, 1), options(1e-4, 30), 3);
-  check_solve("efie, open plate", RwgKernel(plate(12, 12, 1, 1), 6, 1), options(1e-3, 30), 6);
+  check_solve("efie", RwgKernel(icosphere(5, {1, 1, 1}), 2, 1), options(1e-4, 30), 0.8);
+  check_solve("efie, open plate", RwgKernel(plate(12, 12, 1, 1), 6, 1), options(1e-3, 30), 1.5);
 }
 #endif
 

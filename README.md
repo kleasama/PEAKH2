@@ -43,7 +43,7 @@ N = 18 n^2) and `rwg_plate` (EFIE, n x n cells). Output: 1 JSON line for each ru
 | key | value |
 |---|---|
 | `t_build`, `t_factor`, `t_solve` | times (s) |
-| `residual` | relative residual on 200 rows, largest value of the columns. CFIE, MFIE, second kind, elements of equal size: about `eps`; EFIE on a fine mesh: larger. Above 100 `eps`: do not use the solution |
+| `residual` | relative residual on 200 rows, largest value of the columns. CFIE, MFIE, second kind, elements of equal size: at most about `eps`; EFIE on a fine mesh: larger. Above 100 `eps`: do not use the solution |
 | `condition` | estimate of s \|(D A D)^-1\| (handbook, "Use"); limit of the error of x for RWG functions of equal size and for the second kind: `eps` x `condition`; first kind, own matrix: larger (handbook, "All limits"); at 1 or more no digit is safe |
 | `MB_factor`, `MB_rss_max` | factors of all processes; memory of the largest process |
 
@@ -108,10 +108,10 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 | mesh of `RwgKernel` | vertices in m, numbers from 0, each point once; edges at most 1 wavelength, with at most 2 triangles; alpha < 1: closed, normals outwards. A fault, also 2 vertices nearer than 1e-6 of the shortest edge, is an exception with the numbers of the triangle or the vertices. Alpha 1: no message for a gap in a closed body; check N = 1.5 x triangles |
 | radar cross section | 4 pi abs(F)^2 in m^2, F = `a.far_field(x, pol, dir)`, incident wave of 1 V/m |
 | current | `x[n]`: A/m across the edge `a.edge(n)`, from triangle plus to triangle minus |
-| edges | at most 0.1 wavelengths; the error of the mesh comes on top of `eps`. More than 10 (EFIE) or about 20 (CFIE) edges for each wavelength, or small elements near large ones (`residual` and `condition` do not show it): the error of x is above `eps`. Use the CFIE on closed bodies, or a smaller `eps` (handbook, "Accuracy") |
+| edges | at most 0.1 wavelengths; the error of the mesh comes on top of `eps`. EFIE with more than about 20 edges for each wavelength, or small elements near large ones (`residual` and `condition` do not show it): the error of x is above `eps`. Use the CFIE on closed bodies, or a smaller `eps` (handbook, "Accuracy") |
 | thin body, 2 close sheets | parallel to an axis: `gap` 0.3 cuts between the sides; a leaf can then be larger than `nleaf`. Not parallel: turn the coordinates, else the number of rounds of the LU grows with N |
 | RWG cells of very different widths, body not thin | `gap` 0 (always at the median) is more accurate |
-| leaf size | `nleaf` 64 fits RWG functions and small `eps`. Smooth point kernel at `eps` 1e-4: 32 needs up to 33 % less memory |
+| leaf size | `nleaf` 64 fits RWG functions and small `eps`. Smooth point kernel at `eps` 1e-4: 32 needs up to 29 % less memory |
 | your `block` | threads call it at the same time: it writes to `out` only; an entry has the same bits in each call; entries finite, relative noise below `eps` / 20, else the build is slow |
 | all processes | equal options, points and entries; the points can differ by rounding; no check of the entries |
 | wrong input on 1 of several processes; options or points that differ | exception on all |
@@ -122,7 +122,9 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 ## Results
 
 <!-- MEASURE again: make bench N=128000 K=10 RUNS="1x4 4x1" EPS="1e-4 nleaf 50"; N=512000 K=10 RUNS="4x1" EPS="1e-4 nleaf 50"; CASE=rwg N=20 K=10 RUNS="1x4" EPS="1e-4 nleaf 50"; CASE=rwg N=40 K=10 RUNS="1x4" EPS="1e-4 nleaf 50" -->
-4 cores of a virtual machine at 2.1 GHz, `eps` 1e-4, `nleaf` 50, commit 7cc4bd4. P processes, t threads. The largest process has the given memory.
+4 cores of a virtual machine at 2.1 GHz, `eps` 1e-4, `nleaf` 50, commit 7cc4bd4 with the LU tolerance `eps`. The default
+`eps` / 10 needs 19 % more memory for the factors and 30 to 35 % more LU time (point kernel, N = 32 000). P processes,
+t threads. The largest process has the given memory.
 
 | kernel | N | k (1/m) | P x t | build (s) | LU (s) | solve (s) | residual | memory (MB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -132,7 +134,7 @@ RWG functions on your mesh: `#include "kernel_rwg.hpp"`, `ph2::RwgKernel a(mesh,
 | RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 9.1 | 2.0 | 0.04 | 6e-5 | 757 |
 | RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 36.6 | 8.7 | 0.11 | 1e-4 | 2429 |
 
-Plan 50 to 65 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
+Plan 55 to 75 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
 with N = 12 000 agrees with the Mie series to 0.6 %. No run on more than 1 node or 4 cores exists: handbook, "All limits".
 
 Handbook: `make docs` builds `docs/peakh2.pdf`. Contributors: `CONTRIBUTING.md`. AI sessions: `CLAUDE.md`.

@@ -46,8 +46,9 @@ inline const Setting kSettings[] = {
     {"test_columns", &ph2::Options::test_columns, "near and random test columns of the ID (each); 0: none"},
     {"equilibrate", &ph2::Options::equilibrate, "1: scale A to D A D, for meshes with small and large elements"},
     {"id_factor", &ph2::Options::id_factor, "ID tolerance = eps / id_factor"},
+    {"lu_factor", &ph2::Options::lu_factor, "LU tolerance = eps / lu_factor"},
     {"guard", &ph2::Options::guard, "smallest pivot ratio (1e-8 or more); weaker directions go to the skeleton"},
-    {"screen", &ph2::Options::screen, "skip Schur updates below eps x scale / screen; 0: skip none"},
+    {"screen", &ph2::Options::screen, "skip Schur updates below LU tolerance x scale / screen; 0: skip none"},
     {"root_tile", &ph2::Options::root_tile, "column tile of the root LU"},
 };
 

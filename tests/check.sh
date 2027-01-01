@@ -17,12 +17,15 @@ every_option)  # changes the bits of x; alpha: ctest entry ph2_run.alpha
   line=$("$program" case plates n 600 k 5)
   [ "$(value "$line" condition)" != "$(value "$line" min_pivot)" ] || fault "condition is min_pivot"
   [ "$(hash case first)" != "$(hash case ellipsoid)" ] || fault "first is ellipsoid"
-  default=$(hash)
-  [ ${#default} = 16 ] || fault "no hash"
-  for a in "distance 0.2" "nrhs 2" "eps 1e-3" "eta 1" "nleaf 30" "gap 0.01" "sample 2" "test_columns 0" \
-    "equilibrate 0" "id_factor 5" "guard 0.5" "screen 1" "root_tile 20"; do
+  [ "$(value "$("$program" case plates n 600 k 5 lu_factor 5)" entries)" = "$(value "$line" entries)" ] ||
+    fault "lu_factor changes the build"
+  all=
+  for a in "" "distance 0.2" "nrhs 2" "eps 1e-3" "eta 1" "nleaf 30" "gap 0.01" "sample 2" "test_columns 0" \
+    "equilibrate 0" "id_factor 5" "lu_factor 5" "guard 0.5" "screen 1" "root_tile 20"; do
     x=$(hash $a)
-    [ ${#x} = 16 ] && [ "$x" != "$default" ] || fault "no effect: $a"
+    [ ${#x} = 16 ] || fault "no hash: $a"
+    case $all in *$x*) fault "no effect, or that of another option: $a" ;; esac
+    all="$all $x"
   done ;;
 open_plate)  # has no MFIE: alpha has no effect
   hash() { "$program" case rwg_plate n 4 alpha $1 | sed -n 's/.*"x_hash":"\([0-9a-f]*\)".*/\1/p'; }
@@ -58,7 +61,7 @@ model)  # ph2_replay against the counters of ph2_run, and against the times of i
     row=$("$replay" "$@" pmax $p | grep "\"model\":1,\"P\":$p,") run=$($mpirun $p "$program" "$@")
     # LU: the model does not know which Grams are below the limit and travel as empty blocks.
     for a in "msgs_build $least 1" "msgs_factor 1 1" "msgs_solve 1 1" "MB_msg_build 1 1" \
-      "MB_msg_factor 1 1.2" "MB_msg_solve 0.99 1.01"; do
+      "MB_msg_factor 1 1.05" "MB_msg_solve 0.99 1.01"; do
       agree $a "$row" "$run" || fault "$*, P = $p, ${a%% *}: model $m, run $r"
     done
   }

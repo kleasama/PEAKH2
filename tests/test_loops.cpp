@@ -57,7 +57,8 @@ TEST(each_loop_has_several_tasks) {
   std::vector<int> p;
   lu(f, p);
   lu_left_lower(f, p, left), lu_right_upper(f, right);
-  mul(f, f), sum_herm(n, {&f});
+  const Mat h = pack_herm(f);
+  mul(f, f), sum_herm(n, {&h});
   std::vector<std::pair<const char*, int>> loops = {
       {"gemm", 1}, {"sum_herm", 1}, {"lu_left_lower", 1}, {"lu_right_upper", 1},
       {"build_tree", 1}, {"for_runs", 1},

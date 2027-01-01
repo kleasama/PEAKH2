@@ -71,7 +71,7 @@ Mat mul(const Mat& a, const Mat& b, char ta = 'N', char tb = 'N');
 void hermitise(Mat& a);
 Mat pack_herm(const Mat& a);
 Mat unpack_herm(const Mat& v);
-// Sum of Hermitian n x n matrices in the given order; each one is full (lower triangle used) or packed.
+// Sum of packed Hermitian n x n matrices in the given order.
 Mat sum_herm(int n, const std::vector<const Mat*>& v);
 
 // Row interpolative decomposition a ~= p a(piv, :), |R_ii| > cut = max(tol |R_00|, floor).  (eq:rank, eq:id)

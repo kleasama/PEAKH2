@@ -106,7 +106,7 @@ class Elimination {
 
   Context& c_;
   H2& h_;
-  const double tau_;                       // absolute fill threshold eps * s
+  const double tau_;                       // absolute fill threshold: LU tolerance * s  (eq:lutol)
   const double screen_;                    // a product with |G| |H| <= screen_ is skipped  (eq:screen)
   std::array<std::vector<Mat>, 2> basis_;  // [side][box]: bases in active coordinates, at home
   BlockMap near_, fill_;                   // working blocks of the current level
@@ -116,7 +116,10 @@ class Elimination {
 };
 
 Elimination::Elimination(Context& c, H2& h)
-    : c_(c), h_(h), tau_(c.opt.eps * c.scale), screen_(c.opt.screen > 0 ? tau_ / c.opt.screen : -1) {
+    : c_(c),
+      h_(h),
+      tau_(c.opt.eps / c.opt.lu_factor * c.scale),
+      screen_(c.opt.screen > 0 ? tau_ / c.opt.screen : -1) {
   const Tree& t = c.tree;
   f_.active.assign(t.nodes(), 0);
   f_.kept.assign(t.nodes(), 0);
@@ -211,8 +214,8 @@ void Elimination::eliminate(const Round& r) {
   schur_update(r, send_panels(r));                    // W3, K3
 }
 
-// K0 at the owners of the fill blocks: 1 term of a fill Gram for each own ring slot (eq:fillgram), packed if it goes
-// to another process, empty if the block is below tau / 20.
+// K0 at the owners of the fill blocks: 1 packed term of a fill Gram for each own ring slot (eq:fillgram), empty if the
+// block is below tau / 20.
 std::vector<Mat> Elimination::form_grams(const Round& r) {
   const Timer timer{c_.st.t_gram};
   std::vector<Mat> gram(r.ring.size());
@@ -221,8 +224,7 @@ std::vector<Mat> Elimination::form_grams(const Round& r) {
     if (s.own != c_.rank) return;
     const Mat& f = at(fill_, s.key(Kind::Fill));
     if (f.empty() || f.norm() <= tau_ / 20) return;
-    Mat g = s.side == kRow ? mul(f, f, 'N', 'C') : mul(f, f, 'C', 'N');
-    gram[i] = c_.mine(s.b) ? std::move(g) : pack_herm(g);
+    gram[i] = pack_herm(s.side == kRow ? mul(f, f, 'N', 'C') : mul(f, f, 'C', 'N'));
   });
   return gram;
 }

@@ -3,7 +3,7 @@
   is: skeleton rank grows with the box size in wavelengths; low-rank LU stops near 50 to 100 wavelengths
   doc: [sec:highfreq, tab:highfreq]
 - id: limit.conditioning
-  is: "solution error is eps times the conditioning; EFIE: about eps / (2 (k l)^2), l: edge length"
+  is: "solution error is eps times the conditioning; EFIE: about 0.08 eps / (k l)^2, l: edge length"
   doc: [eq:solution-error, eq:efie-error, fig:efie]
   uses: [int.efie, int.nystrom]
 - id: limit.sizes

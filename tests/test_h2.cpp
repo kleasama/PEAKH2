@@ -829,6 +829,7 @@ TEST(options_are_checked) {
   bad("eta must be > 0", &Options::eta, 0, -1, nan);
   bad("nleaf must be >= 1", &Options::nleaf, 0, -1);
   bad("id_factor must be >= 1", &Options::id_factor, 0, 0.9, nan);
+  bad("lu_factor must be >= 1", &Options::lu_factor, 0, 0.9, nan);
   bad("sample must be > 0", &Options::sample, 0, -1, nan);
   bad("test_columns must be >= 0", &Options::test_columns, -1);
   bad("gap must be >= 0", &Options::gap, -0.1, nan);

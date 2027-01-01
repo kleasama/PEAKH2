@@ -1,9 +1,10 @@
 # RS-S LU of the H2-matrix.
 - id: rss.scale
-  is: absolute threshold tau = eps x s
-  doc: [alg:rss]
-  src: [src/rss_factor.cpp#tau_]
-  uses: [h2.scale]
+  is: "LU tolerance eps / lu_factor = eps / 10; absolute threshold tau = LU tolerance x s"
+  doc: [eq:lutol, alg:rss]
+  src: [src/context.hpp#lu_factor, src/rss_factor.cpp#tau_]
+  uses: [h2.scale, h2.options]
+  tests: [test.rss]
 - id: rss.fill
   is: fill block between distance-2 boxes; starts at 0; dense
   doc: [tab:state]
@@ -26,7 +27,7 @@
   uses: [rss.fill]
 - id: rss.extend
   is: "basis extension: eigenvectors of the fill Gram in the complement with |eigenvalue| > tau^2"
-  doc: [sec:extension, eq:fillgram, eq:dropped, tab:smalleps]
+  doc: [eq:fillgram, eq:dropped, tab:smalleps]
   src: [src/pivot.cpp#extend, src/rss_factor.cpp#Elimination::form_grams, src/rss_factor.cpp#take_sum,
         src/rss_factor.cpp#Elimination::extend_and_pivot]
   uses: [rss.scale, rss.fill, dense.eig, dense.qr]

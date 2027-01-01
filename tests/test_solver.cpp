@@ -43,8 +43,8 @@ TEST(factor_gives_the_free_memory_back) {
   s.build();
   s.factor();
   CHECK(s.h2().near.empty() && s.h2().coup.empty());
-  // 1 process: 14 MB; 24 MB with aligned_alloc in Mat: only this process count finds it.  32 MB without mem::release.
-  const double part = check::procs() == 1 ? 0.16 : 0.3, used = unexplained_memory() - before;
+  // 1 process: 10 MB; 15 MB with aligned_alloc in Mat: only this process count finds it.  36 MB without mem::release.
+  const double part = check::procs() == 1 ? 0.07 : 0.3, used = unexplained_memory() - before;
   CHECK(used > 0);
   CHECK_LE(used, 4e6 + part * double(s.context().st.b_factor));
 }
@@ -59,8 +59,7 @@ TEST(error_follows_the_tolerance) {
     Solver s(a, o);
     s.build();
     s.factor();
-    // 0.4 eps; a fill threshold of 10 eps gives 1.3 to 2.4 eps
-    CHECK_LE(rel_diff(s.gather(s.solve(s.scatter(b))), ref), eps);
+    CHECK_LE(rel_diff(s.gather(s.solve(s.scatter(b))), ref), 0.5 * eps);  // 0.23; with eps in the LU: 0.65 at 1e-3
   }
 }
 
@@ -490,7 +489,8 @@ TEST(options_and_points_that_differ_between_processes) {
   Options o;
   CHECK(!rejected(c, o));
   // Each option alone: a new option does not compile without a name here.
-  auto& [eps, eta, nleaf, id_factor, sample, near, gap, equilibrate, guard, screen, root_tile, keep_h2, trace] = o;
+  auto& [eps, eta, nleaf, id_factor, lu_factor, sample, near, gap, equilibrate, guard, screen, root_tile, keep_h2,
+         trace] = o;
   const auto found = [&](auto& option, auto value) {
     const auto old = option;
     if (other) option = value;
@@ -502,6 +502,7 @@ TEST(options_and_points_that_differ_between_processes) {
   CHECK(found(eta, std::nextafter(eta, 3)));
   CHECK(found(nleaf, nleaf - 1));
   CHECK(found(id_factor, 10));
+  CHECK(found(lu_factor, 5));
   CHECK(found(sample, 0.5));
   CHECK(found(near, 8));
   CHECK(found(gap, 100));

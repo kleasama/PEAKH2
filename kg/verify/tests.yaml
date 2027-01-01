@@ -8,7 +8,7 @@
   src: [tests/data.hpp, tests/solver_ref.hpp]
   uses: [test.harness]
 - id: test.accuracy
-  is: "error against dense LU: <= eps for eps = 1e-3, 1e-5, 1e-7 (test_solver); <= 1 to 8 eps (test_rss)"
+  is: "error against dense LU: <= 0.5 eps for 1e-3, 1e-5, 1e-7 (test_solver); <= 0.15 to 5 eps (test_rss)"
   doc: [tab:tests, sec:accuracy]
   src: [tests/test_solver.cpp#error_follows_the_tolerance, tests/test_rss.cpp#error_against_dense_lu,
         tests/test_rss.cpp#rwg_systems_against_dense_lu]
@@ -21,7 +21,7 @@
         tests/test_rss.cpp#same_bits_for_any_thread_count]
   uses: [test.harness]
 - id: test.heap
-  is: process memory after the LU <= 1.16 factors + 4 MB on 1 process, <= 1.3 factors + 4 MB on more
+  is: process memory after the LU <= 1.07 factors + 4 MB on 1 process, <= 1.3 factors + 4 MB on more
   doc: [tab:tests, sec:cost]
   src: [tests/test_solver.cpp#factor_gives_the_free_memory_back]
   uses: [test.harness]
@@ -102,7 +102,7 @@
   src: [tests/test_pivot.cpp]
   uses: [test.harness, test.reference]
 - id: test.rss
-  is: "RS-S LU: skeletons, guard, screen, trace, message volume, small systems, few boxes"
+  is: "RS-S LU: tolerance eps / 10, skeletons, guard, screen, trace, message volume, small systems"
   doc: [tab:tests]
   src: [tests/test_rss.cpp]
   uses: [test.harness, test.reference]
