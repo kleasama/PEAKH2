@@ -46,6 +46,7 @@ N = 18 n^2) and `rwg_plate` (EFIE, n x n cells). Output: 1 JSON line for each ru
 | `residual` | relative residual on 200 rows, largest value of the columns. CFIE, MFIE, second kind, elements of equal size: at most about `eps`; EFIE on a fine mesh: larger. Above 100 `eps`: do not use the solution |
 | `condition` | estimate of s \|(D A D)^-1\| (handbook, "Use"); limit of the error of x for RWG functions of equal size and for the second kind: `eps` x `condition`; first kind, own matrix: larger (handbook, "All limits"); at 1 or more no digit is safe |
 | `MB_factor`, `MB_rss_max` | factors of all processes; memory of the largest process |
+| `saved_build`, `saved_factor` | memory saved against the dense matrix: 100 (1 - peak memory of all processes / 16 N^2 bytes) %, until the end of the build and of the LU. The peak includes the libraries, MPI (about 19 MB for each process) and the data of the kernel: negative for small N (RWG, N = 2430: -12 and -53 %) |
 
 `python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table of these lines.
 
@@ -133,6 +134,22 @@ t threads. The largest process has the given memory.
 | point kernel | 512 000 | 10 | 4 x 1 | 26.8 | 9.9 | 0.54 | 6e-5 | 1601 |
 | RWG, CFIE sphere | 12 000 | 10 | 1 x 4 | 9.1 | 2.0 | 0.04 | 6e-5 | 757 |
 | RWG, CFIE sphere | 48 000 | 10 | 1 x 4 | 36.6 | 8.7 | 0.11 | 1e-4 | 2429 |
+
+<!-- MEASURE again: OMP_NUM_THREADS=1 mpirun -n P build/release/ph2_run case ellipsoid n N k 10; case rwg n 14 k 5; n 20 k 10; n 40 k 10 (keys saved_build, saved_factor) -->
+Memory saved against the dense matrix (16 N^2 bytes): peak memory of all processes until the end of the build and of the
+LU, default options, `eps` 1e-4, 1 thread.
+
+| kernel | N | k (1/m) | P | dense matrix (MB) | saved, build (%) | saved, LU (%) |
+|---|---:|---:|---:|---:|---:|---:|
+| point kernel | 8 000 | 10 | 1 | 1 024 | 83.4 | 80.0 |
+| point kernel | 32 000 | 10 | 1 | 16 384 | 96.6 | 95.8 |
+| point kernel | 32 000 | 10 | 4 | 16 384 | 96.1 | 95.2 |
+| point kernel | 128 000 | 10 | 1 | 262 144 | 99.2 | 99.0 |
+| RWG, CFIE sphere | 5 880 | 5 | 1 | 553 | 62.0 | 40.8 |
+| RWG, CFIE sphere | 5 880 | 5 | 4 | 553 | 43.7 | 26.8 |
+| RWG, CFIE sphere | 12 000 | 10 | 1 | 2 304 | 75.2 | 63.1 |
+| RWG, CFIE sphere | 12 000 | 10 | 4 | 2 304 | 69.5 | 60.0 |
+| RWG, CFIE sphere | 48 000 | 10 | 1 | 36 864 | 95.6 | 92.3 |
 
 Plan 55 to 75 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
 with N = 12 000 agrees with the Mie series to 0.6 %. No run on more than 1 node or 4 cores exists: handbook, "All limits".

@@ -129,9 +129,10 @@ if(PEAKH2_BENCH)
                   $<TARGET_FILE:ph2_run> n 600 : ${MPIEXEC_NUMPROC_FLAG} 1 $<TARGET_FILE:ph2_run> case foo)
   # x = 2 + 0 i: FNV-1a of the 16 bytes by another program.
   ph2_bench_test(ph2_run.hash "\"x_hash\":\"62b5771e87bce925\"" $<TARGET_FILE:ph2_run> n 1 equilibrate 0)
-  set(checks ph2_run.wrong_values ph2_run.every_option ph2_run.same_hash ph2_replay.model ph2_blocks.figure)
+  set(checks ph2_run.wrong_values ph2_run.every_option ph2_run.same_hash ph2_run.savings ph2_replay.model
+             ph2_blocks.figure)
   if(PEAKH2_PEAKMOM)
-    list(APPEND checks ph2_run.open_plate ph2_run.rwg_hash)
+    list(APPEND checks ph2_run.open_plate ph2_run.rwg_hash ph2_run.rwg_savings)
   endif()
   foreach(id ${checks})
     string(REGEX REPLACE ".*[.]" "" check ${id})

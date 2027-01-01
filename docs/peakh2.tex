@@ -335,7 +335,7 @@ $R$, $T$, $h$ & distance of 2 points; triangle; factor of $\nabla g$ & Chapters~
 $Q$, $R$, $M$ & factors of a QR; matrix of the ID & Sections~\ref{sec:id}, \ref{sec:recompress}, \ref{sec:boxthreads}\\
 $h_K$, $w_K$ & size of the near field and weight of a cut box $K$ & Section~\ref{sec:ownership}\\
 $E$, $E_t$ & perturbations of $A$ & Sections~\ref{sec:error}, \ref{sec:unscaled}\\
-$F$, $M$, $W$ & flops, messages, words of a process & Section~\ref{sec:cost}\\
+$F$, $M$, $W$; $H_p$ & flops, messages, words of a process; its largest memory & Section~\ref{sec:cost}\\
 $T$, $S$ & time; chain (inner tasks that must run in order) & Sections~\ref{sec:cost}, \ref{sec:replay}\\
 $\varphi$ & angle of a fold; exponent of the rank & Sections~\ref{sec:peakmom}, \ref{sec:highfreq}\\
 $t_\text{flop}$, $t_\text{lat}$, $t_\text{word}$, $t_\text{byte}$ & time of a flop, a message, a word, a byte & Sections~\ref{sec:cost}, \ref{sec:replay}\\
@@ -1975,6 +1975,17 @@ Process $p$ stores for each box $B$ with $\home(B)=p$ the records, and the panel
 \label{eq:memory}
 \end{equation}
 This sum does not contain $P$. With bounded $n_B$ it is $O(N)$. The working blocks (near, fill, coupling) also have 1 owner. The received blocks of a wave are temporary. Table~\ref{tab:memory} gives the peak.
+\paragraph{Saving.}
+A dense matrix needs $16N^2$ bytes, and a dense LU in place needs no more. The saving against it is
+\begin{equation}
+100\,\Big(1-\frac1{16N^2}\sum_{p=1}^{P}H_p\Big)\,\%,
+\label{eq:saving}
+\end{equation}
+$H_p$: the largest memory of process $p$ in bytes, as the system reports it (\code{VmHWM}), from the start to the end of the build (key \code{saved_build} of \code{ph2_run}) or to the end of the LU (\code{saved_factor}).
+% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n $P build/release/ph2_run n 1 (P = 1, 2, 4: (1 - saved_build / 100) 16e-6 MB); case rwg n 9 k 5 with P = 1
+$H_p$ also contains the libraries and MPI (19\,MB for $N=1$), the data of the kernel and all work arrays; memory that the processes share counts $P$ times. So the value falls with $P$, and it is negative for small $N$: $-12$ and $-53\,\%$ for the RWG sphere with $N=2430$, $P=1$.
+% MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 128000 k 10; case rwg n 14 k 5; case rwg n 40 k 10   (keys saved_build, saved_factor)
+Measured after the build and after the LU, $\varepsilon=10^{-4}$, $P=t=1$: 99.2 and 99.0\,\% for the point kernel with $N=128\,000$; 62 and 41\,\% for the RWG sphere with $N=5880$, 95.6 and 92.3\,\% with $N=48\,000$.
 \paragraph{Replicated data.}
 Each process holds the data of Table~\ref{tab:replicated}. The kernel rows are for \code{RwgKernel} on a closed mesh with $2N/3$ triangles and $N/3$ vertices.
 \begin{table}[H]

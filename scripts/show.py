@@ -11,7 +11,7 @@ RUN = ("case", "N", "k", "eps", "nodes", "P", "t", "x_hash", "model")
 
 
 def cell(lines, key):
-    values = [d[key] for d in lines if key in d]
+    values = [d[key] for d in lines if d.get(key) is not None]
     if not values:
         return "-"
     shown = [f"{v:.4g}" if isinstance(v, float) else str(v) for v in (min(values), max(values))]

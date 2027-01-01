@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -61,7 +62,8 @@ struct Run {
   int n = 0, procs = 1, kmax = 0;
   double t_build = 0, t_factor = 0, t_solve = 0;
   double residual = 0, condition = 0, error = -1, mie = -1;
-  double rss = 0, rss_after_lu = 0;  // bytes
+  double rss = 0, rss_after_lu = 0;        // bytes
+  double peak_build = 0, peak_factor = 0;  // bytes: largest memory until the end of the build, of the LU
   Stats st;
   std::uint64_t x_hash = 0;
 };
@@ -80,6 +82,8 @@ std::vector<Output> outputs(const Input& in, const Run& r) {
   char hash[17];
   std::snprintf(hash, sizeof hash, "%016llx", static_cast<unsigned long long>(r.x_hash));
   constexpr double MB = 1e6;
+  // Part of 1 process; the sum over the processes is the saving.  Peak 0: not known.  (eq:saving)
+  const auto saved = [&](double peak) { return peak > 0 ? 100 * (1.0 / r.procs - peak / (16.0 * r.n * r.n)) : NAN; };
   return {
       {"case", in.problem.name, "\"%s\"", "name of the problem"},
       {"N", double(r.n), "%.0f", "unknowns"},
@@ -107,6 +111,10 @@ std::vector<Output> outputs(const Input& in, const Run& r) {
       {"MB_peak_max", q.b_peak / MB, "%.1f", "largest matrix data of 1 process"},
       {"MB_rss_max", r.rss / MB, "%.1f", "largest memory of 1 process in the view of the system"},
       {"MB_rss_factor", r.rss_after_lu / MB, "%.1f", "the same memory after the LU"},
+      {"saved_build", saved(r.peak_build), "%.1f",
+       "100 (1 - peak memory of all processes, with libraries and MPI, until the end of the build / 16 N^2 bytes) (%)",
+       MPI_SUM},
+      {"saved_factor", saved(r.peak_factor), "%.1f", "the same until the end of the LU (%)", MPI_SUM},
       {"entries", double(q.entries), "%.3e", "evaluated matrix entries", MPI_SUM},
       {"MB_msg_build", q.c_build.bytes / MB, "%.2f", "messages of the build", MPI_SUM},
       {"MB_msg_factor", q.c_factor.bytes / MB, "%.2f", "messages of the LU", MPI_SUM},
@@ -145,7 +153,7 @@ void print_line(std::vector<Output> out, int rank) {
     char s[80];
     if (double* v = std::get_if<double>(&o.value)) {
       MPI_Allreduce(MPI_IN_PLACE, v, 1, MPI_DOUBLE, o.op, MPI_COMM_WORLD);
-      std::snprintf(s, sizeof s, o.form, *v);
+      std::snprintf(s, sizeof s, std::isfinite(*v) ? o.form : "null", *v);
     } else {
       std::snprintf(s, sizeof s, o.form, std::get<std::string>(o.value).c_str());
     }
@@ -207,8 +215,10 @@ Run measure(Solver& s, const Input& in, double t0, int rank) {
   MPI_Comm_size(MPI_COMM_WORLD, &r.procs);
   s.build();
   const double t1 = common_time();
+  r.peak_build = process_memory("VmHWM");
   s.factor();
   const double t2 = common_time();
+  r.peak_factor = process_memory("VmHWM");
   r.t_build = t1 - t0, r.t_factor = t2 - t1;
   r.rss_after_lu = process_memory("VmRSS");
   const Local b{right_hand_sides(s.dofs(), in.nrhs)};

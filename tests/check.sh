@@ -42,6 +42,26 @@ same_hash|rwg_hash)  # equal bits of x and equal factors for each P and t
   [ -n "$one" ] || fault "no hash"
   [ "$(hash 3 1)" = "$one" ] || fault "P = 3: other bits"
   [ "$(hash 2 2)" = "$one" ] || fault "P = 2, t = 2: other bits" ;;
+savings)  # P times the largest process: the least saving, equal for P = 1; the matrix data alone: the largest
+  for p in 1 3; do
+    line=$($mpirun $p "$program" n 6000 k 5)
+    awk -v n="$(value "$line" N)" -v p=$p -v data="$(value "$line" MB_peak_sum)" -v h2="$(value "$line" MB_h2)" \
+      -v rss="$(value "$line" MB_rss_max)" -v b="$(value "$line" saved_build)" -v f="$(value "$line" saved_factor)" '
+      function saved(MB) { return 100 * (1 - MB * 1e6 / (16 * n * n)) }
+      BEGIN {
+        most = saved(p == 1 ? rss : data) + 0.1
+        exit !(f >= saved(p * rss) - 0.1 && f <= most && b > f + 1 && b <= saved(h2))
+      }' ||
+      fault "P = $p: $line"
+  done
+  # Many columns: the solve has the largest memory (61 % saved).  It is not in the keys (77 %).
+  line=$("$program" n 6000 k 5 nrhs 200)
+  awk -v n="$(value "$line" N)" -v rss="$(value "$line" MB_rss_max)" -v f="$(value "$line" saved_factor)" \
+    'BEGIN { exit !(f > 100 * (1 - rss * 1e6 / (16 * n * n)) + 10) }' || fault "the solve is in saved_factor: $line" ;;
+rwg_savings)  # saved_build - saved_factor: 14 %; with the memory at the end of the build in place of its peak: 67 %
+  line=$($mpirun 3 "$program" case rwg n 7 k 5)
+  awk -v b="$(value "$line" saved_build)" -v f="$(value "$line" saved_factor)" \
+    'BEGIN { exit !(b > f + 5 && b < f + 35) }' || fault "P = 3: $line" ;;
 figure)  # docs/fig/blocks.tex: the blocks of ph2_blocks; another CPU can change a rank by 2
   new=$("${program%run}blocks") old=$(cat "$(dirname "$0")/../docs/fig/blocks.tex")
   places() { echo "$1" | sed '/farblk/s/{[0-9]*}$//'; }

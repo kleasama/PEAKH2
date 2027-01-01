@@ -29,6 +29,12 @@
   doc: [prop:bits]
   uses: [par.bits, bench.run]
   tests: [test.bench]
+- id: bench.saving
+  is: "memory saved against a dense matrix before and after the LU: 100 (1 - peak / 16 N^2 bytes) %"
+  src: [bench/run.cpp#saved_build, bench/run.cpp#saved_factor, bench/run.cpp#process_memory]
+  doc: [eq:saving]
+  uses: [bench.run]
+  tests: [test.bench]
 - id: bench.replay
   is: "ph2_replay: 1 run with P = 1, a rate for each phase, times and speedups for pairs P x t"
   src: [bench/replay.cpp#record, bench/replay.cpp#fit, bench/replay.cpp#pairs]
