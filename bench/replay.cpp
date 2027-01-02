@@ -276,7 +276,7 @@ void Replay::recompress() {
   const auto full = [&](int x, Side s) { return id(x, s) * id(x, s); };
   const auto packed = [&](int x, Side s) { return id(x, s) * (id(x, s) + 1) / 2; };
   const auto change = [&](int x, Side s) { return r_.rank[s][x] * id(x, s); };
-  for (int l = t_.depth; l >= ls_.top; l--) from_children(l, full);
+  for (int l = t_.depth; l >= ls_.top; l--) from_children(l, packed);
   for (int l = ls_.top; l <= t_.depth; l++) {
     add_to_owners(l, packed);
     clock_.deliver();

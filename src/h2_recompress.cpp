@@ -18,19 +18,16 @@ std::uint64_t side_key(int x, Side s) { return key(Kind::Aux, x, s); }
 const Mat& pick(const Context& c, const Sides& own, const BlockMap& got, int x, Side s) {
   return c.mine(x) ? own[s][x] : at(got, side_key(x, s));
 }
+// Basis of a leaf box x from the ID.
+Mat leaf_basis(const H2& h, int x, Side s) {
+  const std::vector<int>& order = h.order[s][x];
+  return id_rows(order, h.basis[s][x], 0, int(order.size()));
+}
 // Transfer matrix E or F of child number b of box x, with the ranks of the ID.
 Mat transfer(const H2& h, int x, int b, Side s) {
-  const Mat& stack = h.basis[s][x];
   const std::vector<int>& rank = h.rank[s];
-  return stack.block(b ? rank[2 * x] : 0, 0, rank[2 * x + b], stack.cols());
+  return id_rows(h.order[s][x], h.basis[s][x], b ? rank[2 * x] : 0, rank[2 * x + b]);
 }
-// Packed Hermitian blocks to full ones.
-void unpack(BlockMap& m) {
-  std::vector<Mat*> v;
-  for (auto& e : m) v.push_back(&e.second);
-  pfor_each(v, [](Mat* a) { *a = unpack_herm(*a); });
-}
-
 // Messages: the matrices of the children go to the homes of the boxes of a level.
 BlockMap from_children(Context& c, const Sides& m, int level) {
   BlockMap got;
@@ -43,22 +40,22 @@ BlockMap from_children(Context& c, const Sides& m, int level) {
   return got;
 }
 
-// Basis Grams Theta = U^* U and V^* V, bottom-up.  (eq:basisgram)
+// Basis Grams Theta = U^* U and V^* V, packed, bottom-up.  (eq:basisgram)
 Sides basis_grams(Context& c, const H2& h) {
   const int leaf = c.tree.depth;
   Sides gram = empty_sides(c.tree);
   for (int l = leaf; l >= c.lists.top; l--) {
     const BlockMap got = from_children(c, gram, l);
     for_sides(c, l, [&](int x, Side s) {
-      const Mat& u = h.basis[s][x];
-      Mat g = l == leaf ? mul(u, u, 'C') : Mat(u.cols(), u.cols());
+      const Mat u = l == leaf ? leaf_basis(h, x, s) : Mat();
+      Mat g = l == leaf ? mul(u, u, 'C') : Mat(h.rank[s][x], h.rank[s][x]);
       if (l < leaf)
         for (int b : {0, 1}) {
           const Mat e = transfer(h, x, b, s);
-          gemm('C', 'N', 1.0, e, mul(pick(c, gram, got, 2 * x + b, s), e), 1.0, g);
+          gemm('C', 'N', 1.0, e, mul(unpack_herm(pick(c, gram, got, 2 * x + b, s)), e), 1.0, g);
         }
       hermitise(g);
-      gram[s][x] = std::move(g);
+      gram[s][x] = pack_herm(g);
     });
   }
   return gram;
@@ -68,23 +65,20 @@ Sides basis_grams(Context& c, const H2& h) {
 BlockMap grams_at_owners(Context& c, const Sides& gram, int level) {
   BlockMap got;
   if (c.procs == 1) return got;
-  Sides half = empty_sides(c.tree);
-  for_sides(c, level, [&](int x, Side s) { half[s][x] = pack_herm(gram[s][x]); });
   Exchange ex(c.comm);
   add_to_owners(c, level, ex, side_key);
-  ex.run([&](std::uint64_t k) -> const Mat& { return half[y_of(k)][x_of(k)]; }, got, c.st.c_build);
-  unpack(got);
+  ex.run([&](std::uint64_t k) -> const Mat& { return gram[y_of(k)][x_of(k)]; }, got, c.st.c_build);
   return got;
 }
 // Term of C(x, y) in eq:weight: C Theta_y C^* for the rows of x, C^* Theta_x C for the columns of y.
 Mat weight_term(const Context& c, const H2& h, const Sides& gram, const BlockMap& got, int x, int y, Side s) {
   const Mat& m = at(h.coup, key(Kind::Coup, x, y));
-  Mat z = s == kRow ? mul(mul(m, pick(c, gram, got, y, kCol)), m, 'N', 'C')
-                    : mul(m, mul(pick(c, gram, got, x, kRow), m), 'C');
+  Mat z = s == kRow ? mul(mul(m, unpack_herm(pick(c, gram, got, y, kCol))), m, 'N', 'C')
+                    : mul(m, mul(unpack_herm(pick(c, gram, got, x, kRow)), m), 'C');
   hermitise(z);
   return z;
 }
-// Message: the terms from other owners at the homes, key (WorkR or WorkC, x, y).
+// Message: the terms from other owners at the homes, packed, key (WorkR or WorkC, x, y).
 BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap& got, int level) {
   const Owner& o = c.owner;
   struct Task { int x, y; Side s; Mat* out; };
@@ -106,7 +100,6 @@ BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap
     *m = pack_herm(weight_term(c, h, gram, got, x, y, s));
   });
   ex.run(std::move(out), in, c.st.c_build);
-  unpack(in);
   return in;
 }
 // Parent terms E Z E^* of the boxes of a level: formed at the home of the parent.
@@ -139,7 +132,7 @@ Mat far_weight(const Context& c, const H2& h, const Sides& gram, const BlockMap&
   for (int y : c.lists.far[x]) {
     const int i = s == kRow ? x : y, j = s == kRow ? y : x;  // coupling block C(i, j)
     if (c.owner.own(i, j) == c.rank) z.add(0, 0, weight_term(c, h, gram, got, i, j, s));
-    else z.add(0, 0, at(remote, key(s == kRow ? Kind::WorkR : Kind::WorkC, i, j)));
+    else z.add(0, 0, unpack_herm(at(remote, key(s == kRow ? Kind::WorkR : Kind::WorkC, i, j))));
   }
   return z;
 }
@@ -169,9 +162,9 @@ Sides truncate(Context& c, H2& h, Sides weight) {
     const BlockMap got = from_children(c, change, l);
     for_sides(c, l, [&](int x, Side s) {
       Mat& u = h.basis[s][x];
-      if (l < c.tree.depth)
-        u = vcat(mul(pick(c, change, got, 2 * x, s), transfer(h, x, 0, s)),
-                 mul(pick(c, change, got, 2 * x + 1, s), transfer(h, x, 1, s)));
+      u = l == c.tree.depth ? leaf_basis(h, x, s)
+                            : vcat(mul(pick(c, change, got, 2 * x, s), transfer(h, x, 0, s)),
+                                   mul(pick(c, change, got, 2 * x + 1, s), transfer(h, x, 1, s)));
       Mat q, r, w;
       qr_thin(u, q, r);
       std::vector<double> lam;  // ascending
@@ -186,6 +179,7 @@ Sides truncate(Context& c, H2& h, Sides weight) {
       weight[s][x] = Mat();
     });
   }
+  h.order = {};
   return change;
 }
 

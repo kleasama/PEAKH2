@@ -8,6 +8,7 @@
 #include <cstring>
 #include <fstream>
 #include <new>
+#include <numeric>
 #include <string>
 #ifdef __GLIBC__
 #include <malloc.h>  // malloc_trim
@@ -226,10 +227,10 @@ Mat sum_herm(int n, const std::vector<const Mat*>& v) {
 RowId row_id(const Mat& a, double tol, double floor) {
   const int m = a.rows(), n = a.cols(), k = std::min(m, n);
   RowId out;
-  if (k == 0) {
-    out.p = Mat(m, 0);
-    return out;
-  }
+  out.order.resize(m);
+  std::iota(out.order.begin(), out.order.end(), 0);
+  out.rest = Mat(m, 0);
+  if (k == 0) return out;
   // QR with column pivoting of a^H: the pivots are rows of a.
   Mat h = a.adjoint();
   std::vector<int> jp(m, 0);
@@ -252,15 +253,20 @@ RowId row_id(const Mat& a, double tol, double floor) {
     const cplx one = 1.0;
     ztrsm_("L", "U", "N", "N", &r, &nr, &one, r11.data(), &r, t.data(), &r);
   }
-  out.p = Mat(m, r);
-  out.piv.resize(r);
-  for (int i = 0; i < r; i++) {
-    out.piv[i] = jp[i] - 1;
-    out.p(jp[i] - 1, i) = 1.0;
-  }
-  for (int j = r; j < m; j++)
-    for (int i = 0; i < r; i++) out.p(jp[j] - 1, i) = std::conj(t(i, j - r));
+  for (int i = 0; i < m; i++) out.order[i] = jp[i] - 1;
+  out.piv.assign(out.order.begin(), out.order.begin() + r);
+  out.rest = t.adjoint();
   return out;
+}
+Mat id_rows(const std::vector<int>& order, const Mat& rest, int first, int m) {
+  const int k = rest.cols();
+  Mat p(m, k);
+  for (int j = 0; j < k; j++) {
+    const auto set = [&](int row, cplx v) { if (row >= first && row < first + m) p(row - first, j) = v; };
+    set(order[j], 1.0);
+    for (int i = k; i < int(order.size()); i++) set(order[i], rest(i - k, j));
+  }
+  return p;
 }
 
 void herm_eig(const Mat& a, std::vector<double>& lam, Mat& w) {

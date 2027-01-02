@@ -219,7 +219,7 @@ TEST(boxes_that_fail_the_test_get_a_larger_sample) {
   CHECK(check_product("k 50", a, o, 3).resampled > 0);
   o.test_columns = 0;
   Context c(a, o, MPI_COMM_WORLD);
-  const H2 h = build_blocks(c);
+  const H2 h = with_full_bases(build_blocks(c));
   CHECK(c.st.resampled == 0 && error(c, h, tree_order(c, dense(a))).far > 10 * o.eps);  // the case needs the test
 }
 
@@ -446,7 +446,7 @@ TEST(recompression_lowers_ranks_and_keeps_the_error) {
   const Mat d = tree_order(c, dense(*a));
   const int rows = total(h.rank[kRow]), cols = total(h.rank[kCol]);
   const double b = bytes(h);
-  CHECK_LE(error(c, h, d).far / c.opt.eps, 0.5);  // the ID uses eps / 20
+  CHECK_LE(error(c, with_full_bases(h), d).far / c.opt.eps, 0.5);  // the ID uses eps / 20
   recompress(c, h);
   CHECK_LE(total(h.rank[kRow]), 0.7 * rows);
   CHECK_LE(total(h.rank[kCol]), 0.7 * cols);
@@ -462,7 +462,7 @@ TEST(error_for_a_smooth_vector_grows_slowly) {
   const int n = 64000, rows = 256;
   const auto a = body(n);
   Context c(*a, options(1e-4, 50), MPI_COMM_WORLD);
-  const H2 h = build_blocks(c);
+  const H2 h = with_full_bases(build_blocks(c));
   CHECK_LE(total(h.rank[kRow]), 101400);  // 100765; with the factor 0.5 in the floor: 102500
   Mat x(n, 1);
   for (int i = 0; i < n; i++) x(i, 0) = 1.0;
@@ -480,7 +480,7 @@ TEST(error_for_a_smooth_vector_grows_slowly) {
 TEST(weak_far_field_has_rank_0) {
   const auto a = lossy(1000, 40);
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
-  H2 h = build_blocks(c);
+  const H2 h = with_full_bases(build_blocks(c));
   CHECK(c.lists.top < c.tree.depth && total(h.rank[kRow]) == 0 && total(h.rank[kCol]) == 0);
   const Mat d = tree_order(c, dense(*a));
   CHECK(error(c, h, d).far > 0);  // the far field is not 0
@@ -495,7 +495,7 @@ int check_ranks(const KernelPtr& a) {
   int floor = 0;
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
   H2 h = build_blocks(c);
-  const Mat d = as_dense(c, h);
+  const Mat d = as_dense(c, with_full_bases(h));
   recompress(c, h);
   const Tree& t = c.tree;
   CHECK(c.lists.top < t.depth);  // else no parent weight
@@ -546,19 +546,20 @@ TEST(recompression_sends_triangles) {
   CHECK_LE(sent, 1.2 * full);
 }
 
-// Work arrays of the recompression at a small tolerance: the bases, 2 Grams per box of 1 level, the weights.
+// Peak of the recompression at a small tolerance / bytes of its result: 1.56, 1.22; 1.89, 1.37 if the bases of the ID
+// have their identity rows and the Grams are not packed.
 TEST(memory_of_the_recompression) {
   if (check::procs() > 1) return;
   const auto a = body(1500);
-  // 1e-9: the ranks stay large, so each weight must be free after its box (else 0.43).
-  for (const auto& [eps, limit] : {std::pair(1e-6, 0.36), {1e-9, 0.39}}) {
+  // 1e-9: the ranks stay large, so each weight must be free after its box (else 1.43).
+  for (const auto& [eps, limit] : {std::pair(1e-6, 1.6), {1e-9, 1.25}}) {
     if (eps < 1e-8 && omp_get_max_threads() > 1) return;  // each thread has its own work arrays
     Context c(*a, options(eps, 32), MPI_COMM_WORLD);
+    const auto base = mem::current();
     H2 h = build_h2(c);
-    const double b = double(h.bytes()), base = double(mem::current());
     mem::reset_peak();
     recompress(c, h);
-    CHECK_LE((double(mem::peak()) - base) / b, limit);
+    CHECK_LE(double(mem::peak() - base) / double(h.bytes()), limit);
   }
 }
 
@@ -577,17 +578,17 @@ TEST(memory_of_the_build) {
     CHECK_LE(double(mem::peak() - base) / b, 1.1);
   }
 }
-// Peak of a process / mean bytes of the result.  P = 1, 3, 6: 1.41, 1.76, 2.19.  If the tiles of a side stay: 1.67,
-// 2.05, 2.50; the entries of the children: 1.54, 1.91, 2.34; their copies that have left (P = 3, 6): 1.83, 2.26.
+// Peak of a process / mean bytes of the result.  P = 1, 3, 6: 2.20, 3.06, 4.13.  If the tiles of a side stay: 2.90,
+// 3.60, 4.72; the entries of the children: 2.51, 3.23, 4.79; their copies that have left (P = 3, 6): 3.24, 4.47.
 TEST(tiles_live_for_1_level) {
   const int p = check::procs();
   if (omp_get_max_threads() > 1) return;  // each thread has its own work arrays
   const auto n = needle(4000);            // large ranks on each level
-  Context c(*n, options(1e-8, 32), MPI_COMM_WORLD);
+  Context c(*n, options(1e-10, 32), MPI_COMM_WORLD);
   const auto before = mem::current();
   mem::reset_peak();
   const H2 h = build_h2(c);
-  CHECK_LE(double(mem::peak() - before) * p / sum(double(h.bytes())), p == 1 ? 1.45 : p == 3 ? 1.8 : 2.23);
+  CHECK_LE(double(mem::peak() - before) * p / sum(double(h.bytes())), p == 1 ? 2.35 : p == 3 ? 3.15 : 4.3);
 }
 
 // Work arrays of a product and of a solve, in units of the vector: a sweep down frees the segments that it has read.

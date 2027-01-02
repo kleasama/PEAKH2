@@ -93,9 +93,9 @@
   uses: [h2.build, h2.recompress, h2.recomp_memory, h2.near, dense.mem]
   tests: [test.memory]
 - id: h2.recomp_memory
-  is: "recompression: received Grams of 1 level; a level frees its Grams after its weights"
+  is: "recompression: ID bases without identity rows; packed Grams, free after the weights of a level"
   doc: [sec:buildorder, alg:recompress]
-  src: [src/h2_recompress.cpp#grams_at_owners, src/h2_recompress.cpp#weights]
+  src: [src/dense.cpp#id_rows, src/h2_recompress.cpp#grams_at_owners, src/h2_recompress.cpp#weights]
   uses: [h2.gram, par.exchange, dense.mem]
   tests: [test.memory]
 - id: h2.gram

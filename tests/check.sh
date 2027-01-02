@@ -58,8 +58,8 @@ savings)  # P times the largest process: the least saving, equal for P = 1; the 
   line=$("$program" n 6000 k 5 nrhs 200)
   awk -v n="$(value "$line" N)" -v rss="$(value "$line" MB_rss_max)" -v f="$(value "$line" saved_factor)" \
     'BEGIN { exit !(f > 100 * (1 - rss * 1e6 / (16 * n * n)) + 10) }' || fault "the solve is in saved_factor: $line" ;;
-rwg_savings)  # saved_build - saved_factor: 14 %; with the memory at the end of the build in place of its peak: 67 %
-  line=$($mpirun 3 "$program" case rwg n 7 k 5)
+rwg_savings)  # saved_build - saved_factor: 25 to 30 %; with the memory at the end of the build for its peak: 60 to 63 %
+  line=$($mpirun 3 "$program" case rwg n 9 k 5)
   awk -v b="$(value "$line" saved_build)" -v f="$(value "$line" saved_factor)" \
     'BEGIN { exit !(b > f + 5 && b < f + 35) }' || fault "P = 3: $line" ;;
 figure)  # docs/fig/blocks.tex: the blocks of ph2_blocks; another CPU can change a rank by 2

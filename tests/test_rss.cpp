@@ -22,7 +22,7 @@ Result check_solve(const std::string& name, const Kernel& a, const Options& o, d
 template <class Error>
 void check_fault(const Kernel& a, const Options& o, const std::function<void(H2&)>& plant, const std::string& want) {
   Context c(a, o, MPI_COMM_SELF);
-  H2 h = build_h2(c);
+  H2 h = with_full_bases(build_h2(c));
   build_near(c, h);
   plant(h);
   std::string text = "no error";
@@ -430,7 +430,7 @@ TEST(memory_of_the_factorisation) {
 TEST(rounds_have_only_the_boxes_that_touch_the_process) {
   const auto a = needle(1000);
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
-  H2 h = build_h2(c);
+  H2 h = with_full_bases(build_h2(c));
   build_near(c, h);
   const Factors f = factorise(c, h);
   std::size_t boxes = 0;

@@ -1153,7 +1153,7 @@ C'_{XY}=\Gamma^U_X\,C_{XY}\,(\Gamma^V_Y)^{*}.
 \begin{algorithm}[H]
 \caption{Recompression (\code{recompress}); rows and columns in the same sweeps}\label{alg:recompress}
 \begin{algorithmic}[1]
-\For{$\ell=L,\dots,\ell_\text{top}$} $\Theta^U_X$, $\Theta^V_X$ at $\home(X)$ by \eqref{eq:basisgram} \EndFor
+\For{$\ell=L,\dots,\ell_\text{top}$} $\Theta^U_X$, $\Theta^V_X$ at $\home(X)$ by \eqref{eq:basisgram} \Comment{packed}\EndFor
 \For{$\ell=\ell_\text{top},\dots,L$}
 \State send $\Theta^U_X$ and $\Theta^V_Y$ of level $\ell$ to the owners of $(X,Y)$, $Y\in\Far(X)$ \Comment{packed}
 \State owner of $(X,Y)$: $C_{XY}\Theta^V_YC_{XY}^{*}$ to $\home(X)$, $C_{XY}^{*}\Theta^U_XC_{XY}$ to $\home(Y)$ \Comment{packed}
@@ -1224,12 +1224,12 @@ records and panels (factors) & & & & & $\bullet$ & $\bullet$ & $\bullet$\\
 root tiles & & & & & & $\bullet$ & $\bullet$\\
 \midrule
 % MEASURE: mem::current and mem::peak after each phase, ph2_run case ellipsoid n 4000 k 5 (keys MB_h2, MB_factor, MB_peak_max)
-MB at the end of the phase & \multicolumn{2}{c}{28.6} & 11.9 & 56.0 & \multicolumn{2}{c}{65.6} & 65.6\\
-MB, peak in the phase & \multicolumn{2}{c}{34.6} & 35.6 & 56.1 & \multicolumn{2}{c}{71.6} & --\\
+MB at the end of the phase & \multicolumn{2}{c}{25.5} & 11.9 & 56.0 & \multicolumn{2}{c}{65.6} & 65.6\\
+MB, peak in the phase & \multicolumn{2}{c}{32.7} & 31.5 & 56.1 & \multicolumn{2}{c}{71.6} & --\\
 \bottomrule
 \end{tabular}
 \end{table}
-In the LU the near blocks shrink from $n_X\times n_Y$ to $k_X\times k_Y$ while the panels grow. In this run the near blocks have 48.0\,MB, the new couplings 5.1\,MB, the new bases 2.8\,MB, the bases and couplings before the recompression 24.6\,MB. \code{Stats::b_peak} is the largest value of \code{mem::current}. With \code{keep_h2} the LU copies the near blocks and the bases, and the couplings stay.
+In the LU the near blocks shrink from $n_X\times n_Y$ to $k_X\times k_Y$ while the panels grow. Until the recompression \code{H2::basis} has only the rows $(R_{11}^{-1}R_{12})^{*}$ of \eqref{eq:id}, not the identity rows; \code{H2::order} has $\mathrm{piv}$. The Grams are packed. In this run the near blocks have 48.0\,MB, the new couplings 5.1\,MB, the new bases 2.8\,MB, the bases and couplings before the recompression 21.5\,MB. \code{Stats::b_peak} is the largest value of \code{mem::current}. With \code{keep_h2} the LU copies the near blocks and the bases, and the couplings stay.
 
 \section{Product}
 \label{sec:apply}
@@ -1791,7 +1791,7 @@ ID & $\hat X_a$; numbers $J_{X_a}\cap\mathcal F_X$ & $k$; $j_a$ & $\home(X_a)$ &
 couplings & $\hat X$ & $k$ & $\home(X)$ & $\own(X,Y)$\\
  & entries \eqref{eq:reuse} for $C_{XY}$ & $(k+1)\times|J_X\cap Y|$ & $\home(X)$ & $\own(X,Y)$\\
  & ranks $k^U_X$, $k^V_X$ & $2\cdot2^{L+1}$ integers & all & all (maximum)\\
-Gram & $\Theta_{X_a}$; $\Gamma_{X_a}$ & $k\times k$; $k'\times k$ & $\home(X_a)$ & $\home(X)$\\
+Gram & $\Theta_{X_a}$, packed; $\Gamma_{X_a}$ & $\frac12k(k+1)$; $k'\times k$ & $\home(X_a)$ & $\home(X)$\\
  & $\Theta_X$, packed, 1 level & $\frac12k(k+1)$ & $\home(X)$ & $\own(X,Y)$\\
  & weight term of $(X,Y)$, packed & $\frac12k(k+1)$ & $\own(X,Y)$ & $\home(X)$\\
  & $E_{X_a}Z_XE_{X_a}^{*}$ & $k\times k$ & $\home(X)$ & $\home(X_a)$\\
@@ -1875,8 +1875,8 @@ No key travels, because both sides know the list. The receiver compares the leng
 All MPI messages have the same tag. MPI matches those from 1 process in the order of their sends, if each receive names this process. The sender sends the large blocks in the order of the keys, and the receiver posts its receives in the same order. All processes run the exchanges in the same order, each one after the end of the one before. So the $i$-th receive from a process gets its $i$-th message, also if this process is already some waves ahead. A receive from any source would break this rule.
 \paragraph{Large blocks.}
 On the coarse levels a panel goes to most of the processes. So a block of 4096 entries (64\,KB) or more travels without a copy.
-% MEASURE: ph2_run case rwg n 9 k 5 with P 8 and 16 (key MB_peak_max); with copies: the same with commit 8886e7e
-For the RWG sphere with $N=2430$ the largest peak of 1 process is 15.1\,MB for $P=8$ and 8.9\,MB for $P=16$; with a copy for each destination it is 23.5 and 37.6\,MB. The packing of the smaller blocks keeps the number of messages small. Between processes of 1 computer limits of 512 to 8192 entries need about the same time.
+% MEASURE: ph2_run case rwg n 9 k 5 with P 8 and 16 (key MB_peak_max); with copies: the same with a very large kLarge in src/comm.cpp
+For the RWG sphere with $N=2430$ the largest peak of 1 process is 12.3\,MB for $P=8$ and 7.4\,MB for $P=16$; with a copy for each destination it is 25.7 and 41.7\,MB. The packing of the smaller blocks keeps the number of messages small. Between processes of 1 computer limits of 512 to 8192 entries need about the same time.
 % MEASURE: t_factor of ph2_run case rwg n 9 k 5 and case ellipsoid n 16000 k 5 nleaf 50 next to 2 endless loops, 4x1 and 8x1, medians of 12 runs in turn, machine of tab:scaling (derived datatype: no program of the repository)
 1 message with a derived datatype would also need no copy, but Open MPI moves it in small parts: on 4 cores, with 2 other busy programs, the LU for $4\times1$ and $8\times1$ is 2 to 3 times slower.
 % MEASURE: count of MPI_Waitall by a PMPI library, ph2_run case rwg n 9 k 5 with P 16; case ellipsoid n 32000 k 10 with P 4 to 16 (no program of the repository)
@@ -2018,9 +2018,9 @@ A dense matrix needs $16N^2$ bytes, and a dense LU in place needs no more. The s
 \end{equation}
 $H_p$: the largest memory of process $p$ in bytes, as the system reports it (\code{VmHWM}), from the start to the end of the build (key \code{saved_build} of \code{ph2_run}) or to the end of the LU (\code{saved_factor}).
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n $P build/release/ph2_run n 1 (P = 1, 2, 4: (1 - saved_build / 100) 16e-6 MB); case rwg n 9 k 5 with P = 1
-$H_p$ also contains the libraries and MPI (19\,MB for $N=1$), the data of the kernel and all work arrays; memory that the processes share counts $P$ times. So the value falls with $P$, and it is negative for small $N$: $-12$ and $-53\,\%$ for the RWG sphere with $N=2430$, $P=1$.
+$H_p$ also contains the libraries and MPI (19\,MB for $N=1$), the data of the kernel and all work arrays; memory that the processes share counts $P$ times. So the value falls with $P$, and it is negative for small $N$: 0\,\% after the build and $-46\,\%$ after the LU for the RWG sphere with $N=2430$, $P=1$.
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n 1 build/release/ph2_run case ellipsoid n 128000 k 10; case rwg n 14 k 5; case rwg n 40 k 10   (keys saved_build, saved_factor)
-Measured after the build and after the LU, $\varepsilon=10^{-4}$, $P=t=1$: 99.2 and 99.0\,\% for the point kernel with $N=128\,000$; 62 and 40\,\% for the RWG sphere with $N=5880$, 95.6 and 92.2\,\% with $N=48\,000$.
+Measured after the build and after the LU, $\varepsilon=10^{-4}$, $P=t=1$: 99.3 and 99.2\,\% for the point kernel with $N=128\,000$; 67 and 42\,\% for the RWG sphere with $N=5880$, 96.2 and 93.1\,\% with $N=48\,000$.
 \paragraph{Replicated data.}
 Each process holds the data of Table~\ref{tab:replicated}. The kernel rows are for \code{RwgKernel} on a closed mesh with $2N/3$ triangles and $N/3$ vertices.
 \begin{table}[H]
@@ -2125,7 +2125,8 @@ name & size & owner & lifetime\\
 \code{Lists::near,far,ring} & $\sum_X(|\Near|+|\Far|+|\Ring|)$ integers & all & solver\\
 \code{Owner::cut_rank} & $2^{\ell_\text{cut}}$ integers & all & solver\\
 \code{Context::d} & $d_i$: $N$ reals, tree order & all & build to end\\
-\code{H2::basis} & $|X|\times k_X$; parent: transfers & $\home(X)$ & build to level start\\
+\code{H2::basis} & $|X|\times k_X$; parent: transfers; before the recompression without the identity rows of \eqref{eq:id} & $\home(X)$ & build to level start\\
+\code{H2::order} & $\mathrm{piv}$ of \eqref{eq:id}: $|X|$ integers; parent: $k_{X_1}+k_{X_2}$ & $\home(X)$ & ID to recompression\\
 \code{H2::skeleton} & $k_X$ integers & $\home(X)$ & build to end\\
 \code{H2::rank} & $2^{L+1}$ integers & all & build to end\\
 \code{H2::near} & $|X|\times|Y|$ & $\own(X,Y)$ & build to LU\\

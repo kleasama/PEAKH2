@@ -116,7 +116,7 @@ TEST(each_loop_has_several_tasks) {
       {"Exchange::receive", 1},
       {"fill_near", 1}, {"couplings", 1}, {"scaling_step", 1}, {"equilibrate", 2}, {"diagonal_blocks", 1},
       {"spread_points", 1}, {"sample_tiles", 2}, {"id_level", 1},
-      {"basis_grams", 1}, {"grams_at_owners", 1}, {"unpack", 1}, {"remote_terms", 1}, {"parent_terms", 1},
+      {"basis_grams", 1}, {"remote_terms", 1}, {"parent_terms", 1},
       {"weights", 1}, {"truncate", 1}, {"project_couplings", 1},
       {"h2_apply", 1}, {"up_sweep", 1}, {"remote_products", 1}, {"down_sweep", 1}, {"add_near", 1},
       {"take_bases", 1}, {"eliminate_level", 1}, {"form_fill", 1}, {"form_grams", 1}, {"extend_and_pivot", 2},

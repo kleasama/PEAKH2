@@ -220,13 +220,13 @@ bool passes(const Mat& f, const RowId& id, int m, int single) {
   constexpr double margin = 10;  // permitted error in units of the cut
   const int n = f.rows(), h = f.cols() - m, r = int(id.piv.size());
   if (h == 0 || n == r) return true;
-  Mat e = f.block(0, m, n, h), sk(r, h, false);
+  Mat e(n - r, h, false), sk(r, h, false);
   for (int j = 0; j < h; j++)
-    for (int i = 0; i < r; i++) sk(i, j) = e(id.piv[i], j);
-  gemm('N', 'N', -1.0, id.p, sk, 1.0, e);
+    for (int i = 0; i < n; i++) (i < r ? sk(i, j) : e(i - r, j)) = f(id.order[i], m + j);
+  gemm('N', 'N', -1.0, id.rest, sk, 1.0, e);
   const double rest = h > single ? double(m) / (h - single) : 0;
   double worst = 0;
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; i < n - r; i++) {
     double v = 0;
     for (int j = 0; j < h; j++) v += (j < single ? 1 : rest) * std::norm(e(i, j));
     worst = std::max(worst, v);
@@ -266,7 +266,8 @@ bool find_basis(const Context& c, H2& h, Kept& kept, const IdBox& w, Side side, 
   for (int p : id.piv) skel.push_back(cand[p]);
   kept.far[side][w.x] = keep(c, w, f, id.piv, true);
   kept.upper[side][w.x] = keep(c, w, f, id.piv, false);
-  h.basis[side][w.x] = std::move(id.p);
+  h.order[side][w.x] = std::move(id.order);
+  h.basis[side][w.x] = std::move(id.rest);
   if (c.opt.trace) {
     h.columns[side][w.x] = w.smp;
     for (const Tile& tile : w.tiles) h.tiles[side][w.x].push_back(tile.rows[side] * int(tile.at.size()));

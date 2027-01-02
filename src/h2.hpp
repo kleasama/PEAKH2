@@ -17,6 +17,9 @@ enum Side { kRow, kCol };
 struct H2 {
   // [side][box]
   std::array<std::vector<Mat>, 2> basis;                  // at home: leaf basis, or stacked transfers of the 2 children
+  // At home, from the ID to recompress: the basis has no identity rows.  First these rows, 1 for each column, then the
+  // others.
+  std::array<std::vector<std::vector<int>>, 2> order;
   std::array<std::vector<std::vector<int>>, 2> skeleton;  // at home: tree positions
   std::array<std::vector<int>, 2> rank;                   // columns of the basis, on all processes
   std::array<std::vector<std::vector<int>>, 2> columns, tiles;  // at home: sample, sizes of its tiles (Options::trace)
@@ -37,7 +40,7 @@ void add_to_owners(const Context& c, int level, Exchange& ex, std::uint64_t (*ke
 
 constexpr int kScalingSteps = 6;  // (eq:maxscaling); the model of the build (bench/replay.cpp) reads it too
 
-H2 build_h2(Context& c);                 // nested bases, couplings, diagonal near blocks
+H2 build_h2(Context& c);                 // nested bases without identity rows, couplings, diagonal near blocks
 void recompress(Context& c, H2& h);      // orthonormal nested bases with the ranks of eps, couplings in these bases
 void build_near(Context& c, H2& h);      // the other near blocks: last, they are the largest part
 // y = A_H2 x for the local parts (rows = local_range).

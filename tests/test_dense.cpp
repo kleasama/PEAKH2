@@ -182,15 +182,16 @@ TEST(peak_has_the_matrices_of_all_threads) {
   CHECK(bad == 0);
 }
 
+Mat basis(const RowId& id) { return id_rows(id.order, id.rest, 0, int(id.order.size())); }
 TEST(row_id_error_follows_the_tolerance) {
   const Mat a = decaying(60, 40);
   int last = 0;
   for (double tol : {1e-2, 1e-5, 1e-8}) {
     const RowId id = row_id(a, tol);
     const int r = int(id.piv.size());
-    CHECK_LE(abs_diff(mul(id.p, rows(a, id.piv)), a), 5 * tol);  // sigma_1 = 1
+    CHECK_LE(abs_diff(mul(basis(id), rows(a, id.piv)), a), 5 * tol);  // sigma_1 = 1
     CHECK(r > last && r <= -3 * std::log10(tol) + 6);
-    CHECK(abs_diff(rows(id.p, id.piv), Mat::identity(r)) == 0);
+    CHECK(abs_diff(rows(basis(id), id.piv), Mat::identity(r)) == 0);
     last = r;
   }
 }
@@ -199,11 +200,12 @@ TEST(row_id_finds_the_exact_rank) {
   const Mat a = mul(random(30, 4, 1), random(4, 50, 2));
   const RowId id = row_id(a, 1e-10);
   CHECK(id.piv.size() == 4);
-  CHECK_LE(rel_diff(mul(id.p, rows(a, id.piv)), a), 1e-12);
+  CHECK_LE(rel_diff(mul(basis(id), rows(a, id.piv)), a), 1e-12);
+  CHECK(abs_diff(id_rows(id.order, id.rest, 7, 12), basis(id).block(7, 0, 12, 4)) == 0);
   CHECK(row_id(random(3, 9, 1), 0).piv.size() == 3);  // full row rank: p is a permutation
   for (const Mat& z : {Mat(6, 5), Mat(6, 0)}) {
     const RowId e = row_id(z, 1e-10);
-    CHECK(e.piv.empty() && e.p.rows() == 6 && e.p.cols() == 0);
+    CHECK(e.piv.empty() && basis(e).rows() == 6 && basis(e).cols() == 0);
   }
 }
 
@@ -212,9 +214,9 @@ TEST(row_id_floor_is_absolute) {
   const RowId low = row_id(a, 1e-8, 1e-3), all = row_id(a, 1e-8, 1e-12);
   CHECK(low.cut == 1e-3 && all.cut < 1.1e-8);
   CHECK(low.piv.size() + 10 < all.piv.size());
-  CHECK_LE(abs_diff(mul(low.p, rows(a, low.piv)), a), 5e-3);
+  CHECK_LE(abs_diff(mul(basis(low), rows(a, low.piv)), a), 5e-3);
   const RowId none = row_id(a, 1e-8, 2);  // sigma_1 = 1: all rows are below the floor
-  CHECK(none.piv.empty() && none.p.rows() == 60 && none.p.cols() == 0);
+  CHECK(none.piv.empty() && basis(none).rows() == 60 && basis(none).cols() == 0);
 }
 
 TEST(hermitian_eigenvectors) {

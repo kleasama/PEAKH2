@@ -46,7 +46,7 @@ N = 18 n^2) and `rwg_plate` (EFIE, n x n cells). Output: 1 JSON line for each ru
 | `residual` | relative residual on 200 rows, largest value of the columns. CFIE, MFIE, second kind, elements of equal size: at most about `eps`; EFIE on a fine mesh: larger. Above 100 `eps`: do not use the solution |
 | `condition` | estimate of s \|(D A D)^-1\| (handbook, "Use"); limit of the error of x for RWG functions of equal size and for the second kind: `eps` x `condition`; first kind, own matrix: larger (handbook, "All limits"); at 1 or more no digit is safe |
 | `MB_factor`, `MB_rss_max` | factors of all processes; memory of the largest process |
-| `saved_build`, `saved_factor` | memory saved against the dense matrix: 100 (1 - peak memory of all processes / 16 N^2 bytes) %, until the end of the build and of the LU. The peak includes the libraries, MPI (about 19 MB for each process) and the data of the kernel: negative for small N (RWG, N = 2430: -12 and -53 %) |
+| `saved_build`, `saved_factor` | memory saved against the dense matrix: 100 (1 - peak memory of all processes / 16 N^2 bytes) %, until the end of the build and of the LU. The peak includes the libraries, MPI (about 19 MB for each process) and the data of the kernel: negative for small N (RWG, N = 2430: 0 and -46 %) |
 
 `python3 scripts/show.py N,P,t_build,t_factor,residual < runs.jsonl` prints a table of these lines.
 
@@ -62,8 +62,8 @@ P <= 2, so give `--bind-to none`: `OMP_NUM_THREADS=4 mpirun --bind-to none -n 1 
 | case | setting |
 |---|---|
 | large node, several nodes | 1 process for each CPU socket, threads on its cores: each process keeps 70 bytes x N of geometry and tree |
-| 2 or more threads | the OpenMP build of OpenBLAS (package above). The pthread build, `libopenblas-dev`, gives equal bits, but it has 1 lock for all BLAS calls: the LU 1x4 needs 3 to 31 % more time, the most for small leaves. If both are installed the system takes the pthread build; to change this: `update-alternatives --config libopenblas.so.0-x86_64-linux-gnu` |
-| 2 or more threads, free memory | `LD_PRELOAD=libjemalloc.so.2` (package `libjemalloc2`): the heap of glibc has locks too. LU 1x4: 0 to 32 % less time, but 5 to 60 % more memory of the process |
+| 2 or more threads | the OpenMP build of OpenBLAS (package above). The pthread build, `libopenblas-dev`, gives equal bits, but it has 1 lock for all BLAS calls: the LU 1x4 needs 2 to 20 % more time, the most for small leaves. If both are installed the system takes the pthread build; to change this: `update-alternatives --config libopenblas.so.0-x86_64-linux-gnu` |
+| 2 or more threads, free memory | `LD_PRELOAD=libjemalloc.so.2` (package `libjemalloc2`): the heap of glibc has locks too. LU 1x4: 8 to 34 % less time, but 9 to 41 % more memory of the process |
 | cores shared with other programs | `GOMP_SPINCOUNT=1000` (GCC): without it the LU can be 10 times slower; no cost on a quiet node |
 | more processes x threads than cores (tests only) | `--oversubscribe` and `OMP_WAIT_POLICY=passive` |
 
@@ -146,17 +146,17 @@ LU, default options, `eps` 1e-4, 1 thread.
 
 | kernel | N | k (1/m) | P | dense matrix (MB) | saved, build (%) | saved, LU (%) |
 |---|---:|---:|---:|---:|---:|---:|
-| point kernel | 8 000 | 10 | 1 | 1 024 | 83.5 | 79.9 |
-| point kernel | 32 000 | 10 | 1 | 16 384 | 96.6 | 95.9 |
-| point kernel | 32 000 | 10 | 4 | 16 384 | 96.2 | 95.3 |
-| point kernel | 128 000 | 10 | 1 | 262 144 | 99.2 | 99.0 |
-| RWG, CFIE sphere | 5 880 | 5 | 1 | 553 | 62.1 | 40.4 |
-| RWG, CFIE sphere | 5 880 | 5 | 4 | 553 | 44.1 | 26.9 |
-| RWG, CFIE sphere | 12 000 | 10 | 1 | 2 304 | 75.2 | 63.2 |
-| RWG, CFIE sphere | 12 000 | 10 | 4 | 2 304 | 69.7 | 60.1 |
-| RWG, CFIE sphere | 48 000 | 10 | 1 | 36 864 | 95.6 | 92.2 |
+| point kernel | 8 000 | 10 | 1 | 1 024 | 85.0 | 80.0 |
+| point kernel | 32 000 | 10 | 1 | 16 384 | 97.0 | 96.1 |
+| point kernel | 32 000 | 10 | 4 | 16 384 | 96.6 | 95.6 |
+| point kernel | 128 000 | 10 | 1 | 262 144 | 99.3 | 99.2 |
+| RWG, CFIE sphere | 5 880 | 5 | 1 | 553 | 66.8 | 42.2 |
+| RWG, CFIE sphere | 5 880 | 5 | 4 | 553 | 50.5 | 28.7 |
+| RWG, CFIE sphere | 12 000 | 10 | 1 | 2 304 | 78.3 | 66.3 |
+| RWG, CFIE sphere | 12 000 | 10 | 4 | 2 304 | 73.6 | 62.6 |
+| RWG, CFIE sphere | 48 000 | 10 | 1 | 36 864 | 96.2 | 93.1 |
 
-Plan 55 to 75 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
+Plan 53 to 65 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
 with N = 12 000 agrees with the Mie series to 0.6 %. No run on more than 1 node or 4 cores exists: handbook, "All limits".
 
 Handbook: `make docs` builds `docs/peakh2.pdf`. Contributors: `CONTRIBUTING.md`. AI sessions: `CLAUDE.md`.

@@ -79,11 +79,13 @@ Mat sum_herm(int n, const std::vector<const Mat*>& v);
 
 // Row interpolative decomposition a ~= p a(piv, :), |R_ii| > cut = max(tol |R_00|, floor).  (eq:rank, eq:id)
 struct RowId {
-  std::vector<int> piv;
-  Mat p;
+  std::vector<int> piv, order;  // order: piv, then the other rows
+  Mat rest;                     // p(order, :) = [I; rest]
   double cut = 0;
 };
 RowId row_id(const Mat& a, double tol, double floor = 0);
+// Rows first to first + m - 1 of p.
+Mat id_rows(const std::vector<int>& order, const Mat& rest, int first, int m);
 
 // Hermitian eigen-decomposition a = w diag(lam) w^H, lam ascending.
 void herm_eig(const Mat& a, std::vector<double>& lam, Mat& w);
