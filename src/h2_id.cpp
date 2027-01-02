@@ -216,7 +216,7 @@ Mat sampled(const IdBox& w, Side s, const BlockMap& children, const BlockMap& ti
 
 // Test of the ID of f(:, 0..m-1) on the other columns of f.  Each of the first `single` test columns stands for
 // itself, the random ones stand for the whole far field.  (eq:idtest)
-bool passes(const Mat& f, const RowId& id, int m, int single) {
+bool passes(const Mat& f, const RowId<double>& id, int m, int single) {
   constexpr double margin = 10;  // permitted error in units of the cut
   const int n = f.rows(), h = f.cols() - m, r = int(id.piv.size());
   if (h == 0 || n == r) return true;
@@ -260,7 +260,7 @@ bool find_basis(const Context& c, H2& h, Kept& kept, const IdBox& w, Side side, 
   const double rows = double(cand.size()) / c.tree.size(w.x);
   const double cols = std::min(1.0, w.fit / std::max(1.0, double(far_size(c.tree, c.lists, w.x))));
   const double floor = std::min(c.absolute_cut(tol), std::sqrt(rows * cols) * tol * c.scale);
-  RowId id = row_id(f.block(0, 0, f.rows(), w.fit), tol, floor);
+  RowId<double> id = row_id(f.block(0, 0, f.rows(), w.fit), tol, floor);
   if (!passes(f, id, w.fit, w.single)) return false;
   std::vector<int>& skel = h.skeleton[side][w.x];
   for (int p : id.piv) skel.push_back(cand[p]);

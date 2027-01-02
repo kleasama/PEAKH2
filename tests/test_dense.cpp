@@ -53,10 +53,16 @@ Mat rows(const Mat& a, const std::vector<int>& p) {
   for (std::size_t i = 0; i < p.size(); i++) b.set(int(i), 0, a.block(p[i], 0, 1, a.cols()));
   return b;
 }
+Gram hermitian(int n, unsigned seed) {
+  Gram a(n, n);
+  a.set(0, 0, random(n, n, seed));
+  hermitise(a);
+  return a;
+}
 double sigma1(const Mat& a) {
   std::vector<double> l;
   Mat w;
-  herm_eig(mul(a, a, 'C'), l, w);
+  herm_eig(gram(a, 'C'), l, w);
   return std::sqrt(l.back());
 }
 // f() as 1 and as 2 tasks of a loop with t threads: all results have equal bits.
@@ -165,6 +171,12 @@ TEST(byte_account_follows_the_live_matrices) {
   }
   CHECK(mem::current() == base);
 }
+TEST(rounded_frees_its_argument) {
+  Mat a(10, 20);
+  const auto base = mem::current();
+  const Matrix<float> b = rounded<float>(std::move(a));
+  CHECK(base - mem::current() == 200 * 8);
+}
 TEST(peak_has_the_matrices_of_all_threads) {
   int bad = 0;
   const double t0 = omp_get_wtime();  // on a full computer each meeting can wait for a time slice
@@ -183,7 +195,8 @@ TEST(peak_has_the_matrices_of_all_threads) {
   CHECK(bad == 0);
 }
 
-Mat basis(const RowId& id) { return id_rows(id.order, id.rest, 0, int(id.order.size())); }
+template <Precision T>
+Matrix<T> basis(const RowId<T>& id) { return id_rows(id.order, id.rest, 0, int(id.order.size())); }
 TEST(row_id_error_follows_the_tolerance) {
   const Mat a = decaying(60, 40);
   int last = 0;
@@ -221,7 +234,7 @@ TEST(row_id_floor_is_absolute) {
 }
 
 TEST(hermitian_eigenvectors) {
-  const Mat x = random(25, 25, 5), a = mul(x, x, 'C');
+  const Gram a = gram(random(25, 25, 5), 'C');
   std::vector<double> l;
   Mat w;
   herm_eig(a, l, w);
@@ -231,7 +244,7 @@ TEST(hermitian_eigenvectors) {
   CHECK_LE(abs_diff(mul(a, w), wl) / a.norm(), 1e-13);
   CHECK_LE(off_unitary(w), 1e-12);
   CHECK(std::is_sorted(l.begin(), l.end()));
-  herm_eig(Mat(0, 0), l, w);
+  herm_eig(Gram(), l, w);
   CHECK(l.empty() && w.empty());
 }
 
@@ -261,11 +274,10 @@ TEST(singular_vectors_in_ascending_order) {
 
 TEST(packed_triangle_of_a_hermitian_matrix) {
   for (int n : {0, 1, 2, 3, 40, 257}) {
-    Mat a = random(n, n, 9);
-    hermitise(a);
+    Gram a = hermitian(n, 9);
     for (int j = 0; j < n; j++)
       for (int i = 0; i <= j; i++) CHECK(a(i, j) == std::conj(a(j, i)));
-    Mat low = a;  // only the lower triangle travels
+    Gram low = a;  // only the lower triangle travels
     for (int j = 0; j < n; j++)
       for (int i = 0; i < j; i++) low(i, j) = 1e300;
     const Mat v = pack_herm(low);
@@ -303,8 +315,7 @@ TEST(qr_and_complement) {
 
 TEST(sum_of_hermitian_matrices) {
   for (int n : {1, 31, 200}) {
-    Mat a = random(n, n, 1), b = random(n, n, 2), c = random(n, n, 3);
-    hermitise(a), hermitise(b), hermitise(c);
+    const Gram a = hermitian(n, 1), b = hermitian(n, 2), c = hermitian(n, 3);
     Mat ref = a;
     ref.add(0, 0, b), ref.add(0, 0, c);
     const Mat p = pack_herm(a), q = pack_herm(b), r = pack_herm(c);
@@ -377,6 +388,60 @@ TEST(lu_update_continues_a_panel) {
   lu_update(random(4, 2, 1), {1, 2}, 0, a);  // no columns, no panel
   lu_update(Mat(4, 0), {}, 0, b);
   CHECK(abs_diff(b, c) == 0);
+}
+
+// The suites test the algorithms in double.  Here: each function in single gives the result of double to rounding.
+TEST(single_agrees_with_double) {
+  const Mat a = random(90, 40, 1), b = random(40, 70, 2), v = random(40, 1, 3), d = decaying(60, 80);
+  const auto s = [](const Mat& m) { return rounded<float>(Mat(m)); };
+  const auto close = [](const Matrix<float>& x, const Mat& y) { CHECK_LE(rel_diff(in_double(x), y), 3e-6); };
+  close(s(a), a);
+  close(mul(s(a), s(b)), mul(a, b));
+  close(mul(s(a), s(v)), mul(a, v));
+  close(mul(s(b), s(a), 'C', 'C'), mul(b, a, 'C', 'C'));
+  close(vcat(s(b), s(mul(b, b, 'C')).block(0, 0, 9, 70)), vcat(b, mul(b, b, 'C').block(0, 0, 9, 70)));
+  CHECK_LE(std::abs(s(a).norm() / a.norm() - 1), 1e-7);
+  const RowId<float> id = row_id(s(d), 1e-4);
+  CHECK_LE(rel_diff(mul(in_double(basis(id)), rows(d, id.piv)), d), 1e-3);
+  CHECK(id.piv == row_id(d, 1e-4).piv);
+  Mat f = random(40, 40, 4), x = b, y = b;
+  Matrix<float> fs = s(f), xs = s(b), ys = s(b);
+  std::vector<int> p, ps;
+  CHECK(lu(f, p) && lu(fs, ps) && p == ps);
+  close(fs, f);
+  lu_left_lower(f, p, x), lu_left_lower(fs, p, xs);
+  lu_left_upper(f, y), lu_left_upper(fs, ys);
+  CHECK_LE(rel_diff(in_double(xs), x), 1e-4);
+  CHECK_LE(rel_diff(in_double(ys), y), 1e-4);
+  Mat panel = a, c = random(90, 30, 5);
+  Matrix<float> cs = s(c);
+  lu(panel, p);
+  lu_update(panel, p, 0, c), lu_update(s(panel), p, 0, cs);
+  CHECK_LE(rel_diff(in_double(cs), c), 1e-4);
+}
+
+// A Gram of a single matrix shows its singular values to 1e-6 of the largest; formed in single, only to 2.4e-4.
+TEST(gram_of_a_single_matrix_has_the_digits_of_double) {
+  static_assert(!std::is_constructible_v<Mat, Matrix<float>> && !std::is_constructible_v<Gram, Mat>);
+  const Matrix<float> f = rounded<float>(decaying(19, 19));  // 1 to 1e-6
+  const Gram one = gram(Mat::identity(19), 'N');
+  std::vector<double> lam, sigma;
+  Mat x, y;
+  svd(in_double(f), x, sigma, y);
+  for (const Gram& g : {gram(f, 'N'), gram(f, 'C'), gram(f, one, 'N'), gram(f, one, 'C')}) {
+    herm_eig(g, lam, x);
+    for (int i = 0; i < 19; i++) CHECK_LE(std::abs(std::sqrt(std::abs(lam[i])) / sigma[i] - 1), 1e-2);
+  }
+}
+TEST(gram_with_a_weight_and_a_sum) {
+  const Mat f = random(30, 20, 1);
+  const Gram g = gram(random(30, 9, 2), 'N'), h = gram(random(20, 9, 3), 'N');
+  const Mat rows = mul(mul(f, h), f, 'N', 'C'), cols = mul(mul(f, g, 'C'), f);
+  CHECK_LE(rel_diff(gram(f, h, 'N'), rows), 1e-14);
+  CHECK_LE(rel_diff(gram(f, g, 'C'), cols), 1e-14);
+  Mat twice = rows;
+  twice.add(0, 0, rows);
+  CHECK_LE(rel_diff(gram(f, h, 'N', gram(f, h, 'N')), twice), 1e-14);
 }
 
 TEST(lu_reports_a_zero_pivot) {

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <regex>
 #include <typeindex>
 #include <unordered_set>
 
@@ -55,11 +56,12 @@ void set_blas_threads(int) {}
 }  // namespace ph2
 
 namespace {
-// Number of noted bodies from a function, largest value of the processes.  The type of a lambda names its function.
+// Number of noted bodies from a function, largest value of the processes.  The type of a lambda names its function;
+// the name in the list has no <double>.
 int noted(const std::string& function) {
   int n = int(std::count_if(bodies.begin(), bodies.end(), [&](std::type_index body) {
     char* name = abi::__cxa_demangle(body.name(), nullptr, nullptr, nullptr);
-    const std::string text = name;
+    const std::string text = std::regex_replace(name, std::regex("<double>"), "");
     std::free(name);
     return text.find("::" + function + "(") != std::string::npos;
   }));
@@ -108,7 +110,7 @@ TEST(each_loop_has_several_tasks) {
   std::vector<int> p;
   lu(f, p);
   lu_left_lower(f, p, left), lu_right_upper(f, right);
-  const Mat h = pack_herm(f);
+  const Mat h = pack_herm(gram(f, 'N'));
   mul(f, f), sum_herm(n, {&h});
   std::vector<std::pair<const char*, int>> loops = {
       {"gemm", 1}, {"sum_herm", 1}, {"lu_left_lower", 1}, {"lu_right_upper", 1},

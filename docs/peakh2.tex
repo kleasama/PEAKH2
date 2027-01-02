@@ -1203,7 +1203,7 @@ The order of the steps keeps the largest blocks out of the peak of the memory (T
 \end{enumerate}
 \begin{table}[htbp]
 \centering
-\caption{Live data ($\bullet$) in each phase. MB: ellipsoid, $N=4000$, $\kappa=5$, $\varepsilon=10^{-4}$, $P=1$, $t=1$; all \code{Mat} data.}\label{tab:memory}
+\caption{Live data ($\bullet$) in each phase. MB: ellipsoid, $N=4000$, $\kappa=5$, $\varepsilon=10^{-4}$, $P=1$, $t=1$; all matrix data.}\label{tab:memory}
 \setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}L{74mm}ccccccc@{}}
 \toprule
@@ -2047,19 +2047,19 @@ A box has 568 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list
 \label{eq:replicated}
 \end{equation}
 \paragraph{Heap.}
-The parent blocks do not fit into the holes that the smaller child blocks leave, and the factors between the child blocks stay. So the process needs more than the \code{Mat} data. These measures keep the difference small:
+The parent blocks do not fit into the holes that the smaller child blocks leave, and the factors between the child blocks stay. So the process needs more than the matrix data. These measures keep the difference small:
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item \code{Mat} calls \code{malloc} and shifts the start to 64 bytes. \code{aligned_alloc} of glibc 2.39 leaves more holes.
+\item \code{Matrix} calls \code{malloc} and shifts the start to 64 bytes. \code{aligned_alloc} of glibc 2.39 leaves more holes.
 % MEASURE: trial version with the call in the parallel loop, ellipsoid n 64000 in a host program with 2 GB (no program of the repository)
 \item \code{mem::make_room(b)} runs before the parent blocks of each level and before the near blocks; $b$: their bytes. It gives the free pages back to the system (\code{malloc_trim}) if 2 conditions are true: the memory of the process plus $b$ is above the largest value that it had; the memory outside \code{Mat} (free pages, libraries, host program) is above $1/4$ of the \code{Mat} data. The call comes before the parallel loop: in the loop all threads allocate, and the same call needs 5 times the time.
 \item \code{Solver::factor} gives the free pages back at its end.
 \end{itemize}
 % MEASURE: ph2_run case rwg n 20 k 10, 1x4, 3 runs or more (keys MB_rss_max, MB_peak_max); without the calls: the same with LD_PRELOAD of a malloc_trim that only returns 0
-RWG sphere, $N=12\,000$, $P\times t=1\times4$: the largest process memory is 776 to 788\,MB for 558 to 564\,MB of \code{Mat} data, without \code{make_room} 845 to 882\,MB. \code{malloc_trim} works on the whole heap of the process, also on the free pages of the host program. \code{test_dense} and \code{test_solver} limit the process memory (Table~\ref{tab:tests}).
+RWG sphere, $N=12\,000$, $P\times t=1\times4$: the largest process memory is 776 to 788\,MB for 558 to 564\,MB of matrix data, without \code{make_room} 845 to 882\,MB. \code{malloc_trim} works on the whole heap of the process, also on the free pages of the host program. \code{test_dense} and \code{test_solver} limit the process memory (Table~\ref{tab:tests}).
 \paragraph{Late fill.}
 A fill block $\Phi_{XY}$ has the size $n_X\times n_Y$ until $X$ or $Y$ is eliminated, then $k_X\times n_Y$ or less. Its products $G_{XB}H_{BY}$ with $B$ before $X$ and $Y$ need factors only. So they wait until the first of $X$, $Y$ is the pivot box (\code{form_fill}), if $\own(X,Y)$ owns all their panels; for $P=1$ this is always so. The sequence of the products of a block stays: equal bits.
 % MEASURE: ph2_run n 128000 k 5, 1x4 (key MB_peak_max); without late fill: the same with the commit before form_fill
-Ellipsoid, $N=128\,000$, $\kappa=5$, $\varepsilon=10^{-4}$, $P\times t=1\times4$: the largest \code{Mat} data falls from 2357 to 1941\,MB.
+Ellipsoid, $N=128\,000$, $\kappa=5$, $\varepsilon=10^{-4}$, $P\times t=1\times4$: the largest matrix data falls from 2357 to 1941\,MB.
 
 \section{Replay model}
 \label{sec:replay}
@@ -2152,7 +2152,7 @@ With \code{keep_h2} the LU copies the near blocks and the bases and keeps the co
 
 \section{Blocks and keys}
 \label{sec:keys}
-\code{Mat} is a dense column-major complex matrix: 64-byte aligned, no leading dimension, with a byte account (\code{mem::current}, \code{mem::peak}). \code{BlockMap} maps a 64-bit key to a \code{Mat}. Table~\ref{tab:kinds} lists the kinds of blocks. The key of block $(X,Y)$ is
+\code{Matrix<T>} is a dense column-major complex matrix, \code{T} $=$ \code{float} or \code{double}, \code{Mat} $=$ \code{Matrix<double>}: 64-byte aligned, no leading dimension, with a byte account (\code{mem::current}, \code{mem::peak}). \code{BlockMap} maps a 64-bit key to a \code{Mat}. Table~\ref{tab:kinds} lists the kinds of blocks. The key of block $(X,Y)$ is
 \begin{equation}
 \text{key}=\text{kind}\cdot2^{58}+X\cdot2^{29}+Y,\qquad X,Y<2^{29}.
 \label{eq:key}
@@ -2195,7 +2195,7 @@ file (\code{src/}) & content & chapter\\
 \bottomrule
 \endfoot
 \code{threads} & \code{pfor}, \code{pfor_each} (1 task for each element), \code{pdo}, \code{pgraph}, \code{pfor_in_order}, number of BLAS threads & \ref{ch:parallel}\\
-\code{dense} & \code{Mat}, packed Hermitian form, BLAS and LAPACK calls & \ref{ch:data}, \ref{ch:notes}\\
+\code{dense} & \code{Matrix<T>}, \code{gram}, packed Hermitian form, BLAS and LAPACK calls & \ref{ch:data}, \ref{ch:notes}\\
 \code{tree} & tree, lists, colours & \ref{ch:tree}\\
 \code{sample} & far-field samples and test columns of the ID & \ref{ch:h2}\\
 \code{comm} & owner map, keys, \code{Exchange}, \code{Timer}, \code{guarded}, \code{together}, \code{CollectiveError}, block sum and broadcast & \ref{ch:parallel}, \ref{ch:notes}\\
@@ -2372,7 +2372,7 @@ The options and the kernel must be equal on all processes. The last bits of the 
 
 \section{LAPACK calls}
 \label{sec:lapack}
-\code{dense.cpp} makes all calls of BLAS and LAPACK (Table~\ref{tab:lapack}).
+\code{dense.cpp} makes all calls of BLAS and LAPACK (Table~\ref{tab:lapack}); for blocks in single the routine has \code{c} in place of \code{z}.
 \begin{table}[H]
 \centering
 \caption{Dense operations.}\label{tab:lapack}
@@ -2393,6 +2393,39 @@ function & routine & use\\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\section{Single and double precision}
+\label{sec:single}
+\code{T} is the real type of the blocks and the factors, \code{float} or \code{double}; all matrices are complex. $u_s=2^{-24}=6.0\cdot10^{-8}$ and $u_d=2^{-53}=1.1\cdot10^{-16}$ are the unit roundoffs. Table~\ref{tab:precision} gives the precision of each step.
+\begin{table}[H]
+\centering
+\caption{Precision of the data and the steps.}\label{tab:precision}
+\begin{tabular}{@{}L{78mm}lL{58mm}@{}}
+\toprule
+data or step & type & reason\\
+\midrule
+H2 blocks, ID, products, panels, Schur updates, root LU, solve & \code{Matrix<T>} & memory and time\\
+Grams, their sums, eigenvalues and cuts: recompression \eqref{eq:trunc}, fill (Section~\ref{sec:extension}) & \code{Gram}, double & the cut is on squares, \eqref{eq:gramdigits}\\
+pivot step: extension, $A_{RR}$, Schur complement of the box & \code{Mat} & division by small pivots\\
+entries of a kernel, $D$, vectors of the user, residual & \code{Mat} & their values can leave the range of single\\
+\bottomrule
+\end{tabular}
+\end{table}
+\paragraph{Grams.}
+The truncations compare an eigenvalue of a Gram with the square of a tolerance: $\varepsilon^2\lambda_1$ in the recompression, $\tau^2=(\varepsilon_\text{LU}s)^2$ for the fill. For $\varepsilon=10^{-4}$ this is $10^{-10}s^2$, 600 times less than $u_ss^2$. Let $F$ be a block with the singular values $\sigma_i(F)$, $\hat F$ its copy in single and $\hat G$ the product $\hat F\hat F^*$ with the unit roundoff $u$. By Weyl's inequality
+\begin{align}
+\norm{\hat F-F}_F\le u_s\norm F_F\ &\Rightarrow\ |\sigma_i(\hat F)-\sigma_i(F)|\le u_s\norm F_F,
+\label{eq:singleblock}\\
+\norm{\hat G-\hat F\hat F^*}_2\approx u\norm F_F^2\ &\Rightarrow\ |\lambda_i(\hat G)-\sigma_i(\hat F)^2|\lesssim u\norm F_F^2 .
+\label{eq:gramdigits}
+\end{align}
+So a block in single shows a singular value down to $6\cdot10^{-8}\norm F_F$, but its Gram only down to $\sqrt u\norm F_F$: $2.4\cdot10^{-4}\norm F_F$ for $u=u_s$, $1.1\cdot10^{-8}\norm F_F$ for $u=u_d$. Therefore \code{gram} takes $\hat F$ in each precision and multiplies in double. The product of 2 numbers in single is exact in double ($2\cdot24\le53$ bits). Then \eqref{eq:singleblock} is the limit: the cut $\tau$ is above the noise for
+\begin{equation}
+\frac{\norm F_F}s<\frac{\varepsilon_\text{LU}}{u_s}=168\ (\varepsilon=10^{-4}),\quad50\ (\varepsilon=3\cdot10^{-5}).
+\label{eq:fillsize}
+\end{equation}
+\paragraph{Change of the precision.}
+Only \code{in_double} and \code{rounded<T>} change the precision of a matrix, in double both without a copy. A matrix has no implicit conversion; a complex number has one from single to double only. Only \code{gram} and the sums of its results have the type \code{Gram}. No matrix converts to it, and \code{Gram::add}, \code{pack_herm}, \code{herm_eig}, \code{extend} and the weight of \code{gram} take no other type. So a product in single in the place of a Gram does not compile; the exception is the parent term of \eqref{eq:weight}, which travels as \code{Mat}.
 
 \section{Limits of the types}
 \label{sec:types}
@@ -2416,7 +2449,7 @@ The integer types limit the size of a problem and of a message.
 \toprule
 suite & checks\\
 \midrule
-\code{test_dense} & ID error \eqref{eq:id-error}, complement, LU, tiles \eqref{eq:tiles}, loops, order and errors of tasks that wait for others; release of free pages\\
+\code{test_dense} & single against double; Gram of a single matrix \eqref{eq:gramdigits}; ID error \eqref{eq:id-error}, complement, LU, tiles \eqref{eq:tiles}, loops, order and errors of tasks that wait for others; release of free pages\\
 \code{test_tree} & sizes \eqref{eq:sizes}, split \eqref{eq:gap}, cover, colours \eqref{eq:disjoint}, spread points \eqref{eq:spread}, samples, test columns, also of all fields of a vector kernel\\
 \code{test_comm} & owner map \eqref{eq:own}, keys, exchange, also with 2 lists that differ; \code{Timer}\\
 \code{test_kernel} & \eqref{eq:second} against finite differences and potentials of a sphere; meshes\\

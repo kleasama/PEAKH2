@@ -2,8 +2,14 @@
 - id: dense.mat
   is: column-major complex matrix with owned memory, 64-byte alignment; range check in the sanitizer build
   doc: [sec:keys]
-  src: [src/dense.hpp#Mat, src/dense.cpp#malloc]
+  src: [src/dense.hpp#Matrix, src/dense.hpp#Mat, src/dense.cpp#malloc]
   uses: [dense.mem]
+  tests: [test.dense]
+- id: dense.precision
+  is: "Matrix<T>, T float or double; only in_double and rounded change it; only gram makes a Gram"
+  doc: [sec:single, tab:precision]
+  src: [src/dense.hpp#Precision, src/dense.hpp#Gram, src/dense.cpp#in_double, src/dense.cpp#rounded]
+  uses: [dense.mat]
   tests: [test.dense]
 - id: dense.mem
   is: byte account of all matrices of the process; current and peak

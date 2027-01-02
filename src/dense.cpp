@@ -18,13 +18,19 @@
 
 extern "C" {
 using ph2::cplx;
-void zgemm_(const char*, const char*, const int*, const int*, const int*, const cplx*, const cplx*,
-            const int*, const cplx*, const int*, const cplx*, cplx*, const int*);
-void zgemv_(const char*, const int*, const int*, const cplx*, const cplx*, const int*, const cplx*, const int*,
-            const cplx*, cplx*, const int*);
-void ztrsm_(const char*, const char*, const char*, const char*, const int*, const int*, const cplx*,
-            const cplx*, const int*, cplx*, const int*);
-void zgeqp3_(const int*, const int*, cplx*, const int*, int*, cplx*, cplx*, const int*, double*, int*);
+// The functions for both precisions: z* and c*.
+#define PH2_BLAS(z, C, real)                                                                                          \
+  void z##gemm_(const char*, const char*, const int*, const int*, const int*, const C*, const C*, const int*,         \
+                const C*, const int*, const C*, C*, const int*);                                                      \
+  void z##gemv_(const char*, const int*, const int*, const C*, const C*, const int*, const C*, const int*,            \
+                const C*, C*, const int*);                                                                            \
+  void z##trsm_(const char*, const char*, const char*, const char*, const int*, const int*, const C*, const C*,       \
+                const int*, C*, const int*);                                                                          \
+  void z##geqp3_(const int*, const int*, C*, const int*, int*, C*, C*, const int*, real*, int*);                      \
+  void z##getrf_(const int*, const int*, C*, const int*, int*, int*);                                                 \
+  void z##laswp_(const int*, C*, const int*, const int*, const int*, const int*, const int*);
+PH2_BLAS(z, std::complex<double>, double)
+PH2_BLAS(c, std::complex<float>, float)
 void zgeqrf_(const int*, const int*, cplx*, const int*, cplx*, cplx*, const int*, int*);
 void zungqr_(const int*, const int*, const int*, cplx*, const int*, const cplx*, cplx*, const int*, int*);
 void zlarft_(const char*, const char*, const int*, const int*, const cplx*, const int*, const cplx*, cplx*, const int*);
@@ -32,8 +38,6 @@ void zheevd_(const char*, const char*, const int*, cplx*, const int*, double*, c
              double*, const int*, int*, const int*, int*);
 void zgesdd_(const char*, const int*, const int*, cplx*, const int*, double*, cplx*, const int*, cplx*, const int*,
              cplx*, const int*, double*, int*, int*);
-void zgetrf_(const int*, const int*, cplx*, const int*, int*, int*);
-void zlaswp_(const int*, cplx*, const int*, const int*, const int*, const int*, const int*);
 }
 
 namespace ph2 {
@@ -44,7 +48,13 @@ std::atomic<std::int64_t> g_cur{0}, g_peak{0};
 void require(int info, const char* what) {
   if (info != 0) throw std::runtime_error(std::string(what) + ": info " + std::to_string(info));
 }
-int ld(const Mat& a) { return std::max(1, a.rows()); }
+// The BLAS function for T: of<T>(zgemm_, cgemm_).
+template <class T, class Z, class C>
+constexpr auto of(Z* z, C* c) {
+  if constexpr (std::same_as<T, double>) return z;
+  else return c;
+}
+template <class T> int ld(const Matrix<T>& a) { return std::max(1, a.rows()); }
 
 constexpr double kTask = 8e6;  // least number of flops of a task: about 0.5 ms
 constexpr int kTile = 32;      // least tile side
@@ -85,60 +95,76 @@ void account(std::int64_t b) {
 }
 }  // namespace mem
 
-Mat::Mat(int m, int n, bool zero) : m_(m), n_(n) {
+template <Precision T> Matrix<T>::Matrix(int m, int n, bool zero) : m_(m), n_(n) {
   if (size() == 0) return;
   // malloc and a shift to 64 bytes: aligned_alloc leaves holes in the heap (sec:cost).
-  const std::size_t bytes = std::size_t(size()) * sizeof(cplx);
+  const std::size_t bytes = std::size_t(size()) * sizeof(Entry);
   void* const raw = std::malloc(bytes + 64);
   if (!raw) throw std::bad_alloc();
-  p_ = reinterpret_cast<cplx*>((reinterpret_cast<std::uintptr_t>(raw) / 64 + 1) * 64);
+  p_ = reinterpret_cast<Entry*>((reinterpret_cast<std::uintptr_t>(raw) / 64 + 1) * 64);
   reinterpret_cast<void**>(p_)[-1] = raw;
   mem::account(std::int64_t(bytes));
   if (zero) std::memset(static_cast<void*>(p_), 0, bytes);
 }
-Mat::Mat(const Mat& o) : Mat(o.m_, o.n_, false) {
-  if (p_) std::memcpy(static_cast<void*>(p_), o.p_, std::size_t(size()) * sizeof(cplx));
+template <Precision T> Matrix<T>::Matrix(const Matrix& o) : Matrix(o.m_, o.n_, false) {
+  if (p_) std::memcpy(static_cast<void*>(p_), o.p_, std::size_t(size()) * sizeof(Entry));
 }
-Mat::~Mat() {
+template <Precision T> Matrix<T>::~Matrix() {
   if (!p_) return;
-  mem::account(-size() * std::int64_t(sizeof(cplx)));
+  mem::account(-size() * std::int64_t(sizeof(Entry)));
   std::free(reinterpret_cast<void**>(p_)[-1]);
 }
-void Mat::swap(Mat& o) noexcept {
+template <Precision T> void Matrix<T>::swap(Matrix& o) noexcept {
   std::swap(m_, o.m_);
   std::swap(n_, o.n_);
   std::swap(p_, o.p_);
 }
-Mat Mat::identity(int n) {
-  Mat a(n, n);
+template <Precision T> Matrix<T> Matrix<T>::identity(int n) {
+  Matrix a(n, n);
   for (int i = 0; i < n; i++) a(i, i) = 1.0;
   return a;
 }
-Mat Mat::block(int i, int j, int m, int n) const {
+template <Precision T> Matrix<T> Matrix<T>::block(int i, int j, int m, int n) const {
   check(i, j, m, n);
-  Mat b(m, n, false);
+  Matrix b(m, n, false);
   for (int c = 0; c < n && m > 0; c++) std::copy_n(col(j + c) + i, m, b.col(c));
   return b;
 }
-void Mat::set(int i, int j, const Mat& b) {
+template <Precision T> void Matrix<T>::set(int i, int j, const Matrix& b) {
   check(i, j, b.m_, b.n_);
   for (int c = 0; c < b.n_ && b.m_ > 0; c++) std::copy_n(b.col(c), b.m_, col(j + c) + i);
 }
-void Mat::add(int i, int j, const Mat& b) {
+template <Precision T> void Matrix<T>::add(int i, int j, const Matrix& b) {
   check(i, j, b.m_, b.n_);
   for (int c = 0; c < b.n_; c++)
     for (int r = 0; r < b.m_; r++) col(j + c)[i + r] += b(r, c);
 }
-Mat Mat::adjoint() const {
-  Mat b(n_, m_, false);
+template <Precision T> Matrix<T> Matrix<T>::adjoint() const {
+  Matrix b(n_, m_, false);
   for (int j = 0; j < n_; j++)
     for (int i = 0; i < m_; i++) b(j, i) = std::conj((*this)(i, j));
   return b;
 }
-double Mat::norm() const {
+template <Precision T> double Matrix<T>::norm() const {
   double s = 0;
-  for (std::int64_t i = 0; i < size(); i++) s += std::norm(p_[i]);
+  for (std::int64_t i = 0; i < size(); i++) s += std::norm(cplx(p_[i]));
   return std::sqrt(s);
+}
+
+Mat in_double(const Matrix<float>& a) {
+  Mat b(a.rows(), a.cols(), false);
+  std::copy_n(a.data(), a.size(), b.data());
+  return b;
+}
+template <Precision T> Matrix<T> rounded(Mat&& a) {
+  if constexpr (std::same_as<T, double>) {
+    return std::move(a);
+  } else {
+    const Mat from = std::move(a);  // free at the end
+    Matrix<T> b(from.rows(), from.cols(), false);
+    std::transform(from.data(), from.data() + from.size(), b.data(), [](cplx v) { return std::complex<T>(v); });
+    return b;
+  }
 }
 
 Mat hcat(const Mat& a, const Mat& b) {
@@ -147,27 +173,29 @@ Mat hcat(const Mat& a, const Mat& b) {
   c.set(0, a.cols(), b);
   return c;
 }
-Mat vcat(const Mat& a, const Mat& b) {
-  Mat c(a.rows() + b.rows(), std::max(a.cols(), b.cols()), false);
+template <Precision T> Matrix<T> vcat(const Matrix<T>& a, const Matrix<T>& b) {
+  Matrix<T> c(a.rows() + b.rows(), std::max(a.cols(), b.cols()), false);
   c.set(0, 0, a);
   c.set(a.rows(), 0, b);
   return c;
 }
 
-void gemm(char ta, char tb, cplx alpha, const Mat& a, const Mat& b, cplx beta, Mat& c) {
+template <Precision T>
+void gemm(char ta, char tb, typename Matrix<T>::Entry alpha, const Matrix<T>& a, const Matrix<T>& b,
+          typename Matrix<T>::Entry beta, Matrix<T>& c) {
   const int m = c.rows(), n = c.cols(), k = ta == 'N' ? a.cols() : a.rows();
   if ((ta == 'N' ? a.rows() : a.cols()) != m || (tb == 'N' ? b.cols() : b.rows()) != n ||
       (tb == 'N' ? b.rows() : b.cols()) != k)
     throw std::logic_error("gemm: size mismatch");
   if (m == 0 || n == 0) return;
   if (k == 0) {
-    if (beta != 1.0) for (std::int64_t i = 0; i < c.size(); i++) c.data()[i] *= beta;
+    if (beta != T(1)) for (std::int64_t i = 0; i < c.size(); i++) c.data()[i] *= beta;
     return;
   }
   const int la = ld(a), lb = ld(b), lc = ld(c), one = 1;
   if (n == 1 && tb == 'N') {
     const int ma = a.rows(), na = a.cols();
-    zgemv_(&ta, &ma, &na, &alpha, a.data(), &la, b.data(), &one, &beta, c.data(), &one);
+    of<T>(zgemv_, cgemv_)(&ta, &ma, &na, &alpha, a.data(), &la, b.data(), &one, &beta, c.data(), &one);
     return;
   }
   // Square tiles of c with kTask flops.
@@ -176,16 +204,31 @@ void gemm(char ta, char tb, cplx alpha, const Mat& a, const Mat& b, cplx beta, M
   pfor(std::int64_t(pm) * pn, [&](std::int64_t q) {
     const int i = part(m, pm, int(q % pm)), j = part(n, pn, int(q / pm));
     const int mi = part(m, pm, int(q % pm) + 1) - i, nj = part(n, pn, int(q / pm) + 1) - j;
-    const cplx *ai = ta == 'N' ? a.data() + i : a.col(i), *bj = tb == 'N' ? b.col(j) : b.data() + j;
-    zgemm_(&ta, &tb, &mi, &nj, &k, &alpha, ai, &la, bj, &lb, &beta, c.col(j) + i, &lc);
+    const std::complex<T> *ai = ta == 'N' ? a.data() + i : a.col(i), *bj = tb == 'N' ? b.col(j) : b.data() + j;
+    of<T>(zgemm_, cgemm_)(&ta, &tb, &mi, &nj, &k, &alpha, ai, &la, bj, &lb, &beta, c.col(j) + i, &lc);
   });
 }
-Mat mul(const Mat& a, const Mat& b, char ta, char tb) {
-  Mat c(ta == 'N' ? a.rows() : a.cols(), tb == 'N' ? b.cols() : b.rows());
+template <Precision T> Matrix<T> mul(const Matrix<T>& a, const Matrix<T>& b, char ta, char tb) {
+  Matrix<T> c(ta == 'N' ? a.rows() : a.cols(), tb == 'N' ? b.cols() : b.rows());
   gemm(ta, tb, 1.0, a, b, 0.0, c);
   return c;
 }
 
+template <Precision T> Gram gram(const Matrix<T>& f, char side) {
+  const Mat& a = in_double(f);
+  const int n = side == 'N' ? a.rows() : a.cols();
+  Gram g(n, n);
+  gemm(side, side == 'N' ? 'C' : 'N', 1.0, a, a, 0.0, g);
+  return g;
+}
+template <Precision T> Gram gram(const Matrix<T>& f, const Gram& w, char side, Gram sum) {
+  const Mat& a = in_double(f);
+  const int n = side == 'N' ? a.rows() : a.cols();
+  if (sum.empty()) sum = Gram(n, n);
+  if (side == 'N') gemm('N', 'C', 1.0, mul(a, w), a, 1.0, sum);
+  else gemm('C', 'N', 1.0, a, mul(w, a), 1.0, sum);
+  return sum;
+}
 void hermitise(Mat& a) {
   for (int j = 0; j < a.cols(); j++) {
     a(j, j) = a(j, j).real();
@@ -201,17 +244,17 @@ Mat pack_herm(const Mat& a) {
   for (int j = 0; j < n; j++) p = std::copy(a.col(j) + j, a.col(j) + n, p);
   return v;
 }
-Mat unpack_herm(const Mat& v) {
+Gram unpack_herm(const Mat& v) {
   const int n = int((std::sqrt(8.0 * double(v.size()) + 1) - 1) / 2 + 0.5);
-  Mat a(n, n, false);
+  Gram a(n, n, false);
   const cplx* p = v.data();
   for (int j = 0; j < n; j++, p += n - j + 1) std::copy_n(p, n - j, a.col(j) + j);
   hermitise(a);
   return a;
 }
 
-Mat sum_herm(int n, const std::vector<const Mat*>& v) {
-  Mat a(n, n);
+Gram sum_herm(int n, const std::vector<const Mat*>& v) {
+  Gram a(n, n);
   const int count = parts(n, kTile);
   pfor(count, [&](std::int64_t q) {
     for (const Mat* m : v)
@@ -224,45 +267,45 @@ Mat sum_herm(int n, const std::vector<const Mat*>& v) {
   return a;
 }
 
-RowId row_id(const Mat& a, double tol, double floor) {
+template <Precision T> RowId<T> row_id(const Matrix<T>& a, double tol, double floor) {
   const int m = a.rows(), n = a.cols(), k = std::min(m, n);
-  RowId out;
+  RowId<T> out;
   out.order.resize(m);
   std::iota(out.order.begin(), out.order.end(), 0);
-  out.rest = Mat(m, 0);
+  out.rest = Matrix<T>(m, 0);
   if (k == 0) return out;
   // QR with column pivoting of a^H: the pivots are rows of a.
-  Mat h = a.adjoint();
+  Matrix<T> h = a.adjoint();
   std::vector<int> jp(m, 0);
-  std::vector<cplx> tau(k);
-  std::vector<double> rw(2 * std::size_t(m));
+  std::vector<std::complex<T>> tau(k);
+  std::vector<T> rw(2 * std::size_t(m));
   int info = 0, lw = -1;
-  cplx q;
-  zgeqp3_(&n, &m, h.data(), &n, jp.data(), tau.data(), &q, &lw, rw.data(), &info);
+  std::complex<T> q;
+  of<T>(zgeqp3_, cgeqp3_)(&n, &m, h.data(), &n, jp.data(), tau.data(), &q, &lw, rw.data(), &info);
   lw = int(q.real());
-  std::vector<cplx> w(lw);
-  zgeqp3_(&n, &m, h.data(), &n, jp.data(), tau.data(), w.data(), &lw, rw.data(), &info);
-  require(info, "zgeqp3");
+  std::vector<std::complex<T>> w(lw);
+  of<T>(zgeqp3_, cgeqp3_)(&n, &m, h.data(), &n, jp.data(), tau.data(), w.data(), &lw, rw.data(), &info);
+  require(info, "geqp3");
   int r = 0;
   out.cut = std::max(tol * std::abs(h(0, 0)), floor);
   while (r < k && std::abs(h(r, r)) > out.cut) r++;
-  Mat t = h.block(0, r, r, m - r);
+  Matrix<T> t = h.block(0, r, r, m - r);
   if (r > 0 && m > r) {
-    const Mat r11 = h.block(0, 0, r, r);
+    const Matrix<T> r11 = h.block(0, 0, r, r);
     const int nr = m - r;
-    const cplx one = 1.0;
-    ztrsm_("L", "U", "N", "N", &r, &nr, &one, r11.data(), &r, t.data(), &r);
+    const std::complex<T> one = 1.0;
+    of<T>(ztrsm_, ctrsm_)("L", "U", "N", "N", &r, &nr, &one, r11.data(), &r, t.data(), &r);
   }
   for (int i = 0; i < m; i++) out.order[i] = jp[i] - 1;
   out.piv.assign(out.order.begin(), out.order.begin() + r);
   out.rest = t.adjoint();
   return out;
 }
-Mat id_rows(const std::vector<int>& order, const Mat& rest, int first, int m) {
+template <Precision T> Matrix<T> id_rows(const std::vector<int>& order, const Matrix<T>& rest, int first, int m) {
   const int k = rest.cols();
-  Mat p(m, k);
+  Matrix<T> p(m, k);
   for (int j = 0; j < k; j++) {
-    const auto set = [&](int row, cplx v) { if (row >= first && row < first + m) p(row - first, j) = v; };
+    const auto set = [&](int row, std::complex<T> v) { if (row >= first && row < first + m) p(row - first, j) = v; };
     set(order[j], 1.0);
     for (int i = k; i < int(order.size()); i++) set(order[i], rest(i - k, j));
   }
@@ -343,24 +386,24 @@ Mat complement(const Mat& q) {
   return out;
 }
 
-bool lu(Mat& a, std::vector<int>& ipiv) {
+template <Precision T> bool lu(Matrix<T>& a, std::vector<int>& ipiv) {
   const int m = a.rows(), n = a.cols(), la = ld(a);
   ipiv.assign(std::min(m, n), 0);
   if (a.empty()) return true;
   int info = 0;
-  zgetrf_(&m, &n, a.data(), &la, ipiv.data(), &info);
-  if (info < 0) require(info, "zgetrf");
+  of<T>(zgetrf_, cgetrf_)(&m, &n, a.data(), &la, ipiv.data(), &info);
+  if (info < 0) require(info, "getrf");
   return info == 0;
 }
-void lu_left_lower(const Mat& f, const std::vector<int>& ipiv, Mat& b) {
+template <Precision T> void lu_left_lower(const Matrix<T>& f, const std::vector<int>& ipiv, Matrix<T>& b) {
   const int n = int(ipiv.size()), m = b.cols(), lb = ld(b), lf = ld(f), i1 = 1;
   if (n == 0 || m == 0) return;
-  const cplx one = 1.0;
+  const std::complex<T> one = 1.0;
   const int count = parts(m, kTask / (4.0 * n * n));
   pfor(count, [&](std::int64_t q) {
     const int j = part(m, count, int(q)), w = part(m, count, int(q) + 1) - j;
-    zlaswp_(&w, b.col(j), &lb, &i1, &n, ipiv.data(), &i1);
-    ztrsm_("L", "L", "N", "U", &n, &w, &one, f.data(), &lf, b.col(j), &lb);
+    of<T>(zlaswp_, claswp_)(&w, b.col(j), &lb, &i1, &n, ipiv.data(), &i1);
+    of<T>(ztrsm_, ctrsm_)("L", "L", "N", "U", &n, &w, &one, f.data(), &lf, b.col(j), &lb);
   });
 }
 void lu_right_upper(const Mat& f, Mat& b) {
@@ -373,20 +416,21 @@ void lu_right_upper(const Mat& f, Mat& b) {
     ztrsm_("R", "U", "N", "N", &w, &n, &one, f.data(), &lf, b.data() + i, &lb);
   });
 }
-void lu_update(const Mat& pan, const std::vector<int>& ipiv, int r, Mat& a) {
+template <Precision T>
+void lu_update(const Matrix<T>& pan, const std::vector<int>& ipiv, int r, Matrix<T>& a) {
   const int w = pan.cols(), m = pan.rows() - w, n = a.cols(), la = ld(a), lp = ld(pan), i1 = 1;
   if (n == 0 || w == 0) return;
-  const cplx one = 1.0, neg = -1.0;
-  cplx* p = a.data() + r;
-  zlaswp_(&n, p, &la, &i1, &w, ipiv.data(), &i1);
-  ztrsm_("L", "L", "N", "U", &w, &n, &one, pan.data(), &lp, p, &la);
-  if (m > 0) zgemm_("N", "N", &m, &n, &w, &neg, pan.data() + w, &lp, p, &la, &one, p + w, &la);
+  const std::complex<T> one = 1.0, neg = -1.0;
+  std::complex<T>* p = a.data() + r;
+  of<T>(zlaswp_, claswp_)(&n, p, &la, &i1, &w, ipiv.data(), &i1);
+  of<T>(ztrsm_, ctrsm_)("L", "L", "N", "U", &w, &n, &one, pan.data(), &lp, p, &la);
+  if (m > 0) of<T>(zgemm_, cgemm_)("N", "N", &m, &n, &w, &neg, pan.data() + w, &lp, p, &la, &one, p + w, &la);
 }
-void lu_left_upper(const Mat& f, Mat& b) {
+template <Precision T> void lu_left_upper(const Matrix<T>& f, Matrix<T>& b) {
   const int n = f.cols(), m = b.cols(), lf = ld(f), lb = ld(b);
   if (n == 0 || m == 0) return;
-  const cplx one = 1.0;
-  ztrsm_("L", "U", "N", "N", &n, &m, &one, f.data(), &lf, b.data(), &lb);
+  const std::complex<T> one = 1.0;
+  of<T>(ztrsm_, ctrsm_)("L", "U", "N", "N", &n, &m, &one, f.data(), &lf, b.data(), &lb);
 }
 void lu_solve(const Mat& f, const std::vector<int>& ipiv, Mat& b) {
   lu_left_lower(f, ipiv, b);
@@ -408,5 +452,22 @@ double norm2(const Mat& a) {
   }
   return s;
 }
+
+#define PH2_INSTANTIATE(T)                                                                                            \
+  template class Matrix<T>;                                                                                           \
+  template Matrix<T> rounded(Mat&&);                                                                                  \
+  template Matrix<T> vcat(const Matrix<T>&, const Matrix<T>&);                                                        \
+  template void gemm(char, char, std::complex<T>, const Matrix<T>&, const Matrix<T>&, std::complex<T>, Matrix<T>&);   \
+  template Matrix<T> mul(const Matrix<T>&, const Matrix<T>&, char, char);                                             \
+  template Gram gram(const Matrix<T>&, char);                                                                         \
+  template Gram gram(const Matrix<T>&, const Gram&, char, Gram);                                                      \
+  template RowId<T> row_id(const Matrix<T>&, double, double);                                                         \
+  template Matrix<T> id_rows(const std::vector<int>&, const Matrix<T>&, int, int);                                    \
+  template bool lu(Matrix<T>&, std::vector<int>&);                                                                    \
+  template void lu_left_upper(const Matrix<T>&, Matrix<T>&);                                                          \
+  template void lu_left_lower(const Matrix<T>&, const std::vector<int>&, Matrix<T>&);                                 \
+  template void lu_update(const Matrix<T>&, const std::vector<int>&, int, Matrix<T>&);
+PH2_INSTANTIATE(float)
+PH2_INSTANTIATE(double)
 
 }  // namespace ph2

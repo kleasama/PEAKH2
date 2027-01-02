@@ -18,6 +18,7 @@ Ask the owner first for a change of the mathematics, a default, the elimination 
 | errors | input checks run in `together` (exception on all). Code that reads entries or sends blocks runs in `guarded` (a fault on 1 process ends the MPI job); there, throw `CollectiveError` only if all processes throw it | `par.errors` |
 | entries | `build_h2` sets D from the near field; ID, couplings, near blocks and LU see D A D only: read entries through `Context::entries` | `h2.equilibrate` |
 | thresholds | an absolute threshold is relative to `h2.scale`; the size `\|lambda\|` selects eigenvectors of a Gram | `h2.scale` |
+| precision | blocks, factors and messages in `T`; Grams, the work on a pivot box, kernel entries, D and user vectors in double. Only `gram` makes a Gram; only `in_double` and `rounded` change the precision | `dense.precision` |
 | C++ | C++20, namespace `ph2`, lines of at most 120 characters, no warnings with `-Wall -Wextra -Wpedantic`; 1 contract comment for each function that is not trivial; no dead code | |
 | Python | `make lint` (rules: `pyproject.toml`) | |
 
