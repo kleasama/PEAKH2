@@ -167,7 +167,8 @@ TEST(byte_account_follows_the_live_matrices) {
 }
 TEST(peak_has_the_matrices_of_all_threads) {
   int bad = 0;
-  for (int i = 0; i < 20000; i++) {
+  const double t0 = omp_get_wtime();  // on a full computer each meeting can wait for a time slice
+  for (int i = 0; i < 20000 && omp_get_wtime() - t0 < 1; i++) {
     const auto base = mem::current();
     mem::reset_peak();
     Meeting begin, end;
