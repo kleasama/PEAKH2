@@ -45,7 +45,7 @@ class Solver {
   // The data of this process, to read.
   const Context& context() const { return c_; }
   const H2<double>& h2() const;    // after build()
-  const Rss& rss() const;  // after factor()
+  const Rss<double>& rss() const;  // after factor()
 
  private:
   // Throws on all processes if 1 of them has a wrong row number or a value that is not finite, or if the column
@@ -56,7 +56,7 @@ class Solver {
   int rows() const { return c_.local_range().second - c_.local_range().first; }
   mutable Context c_;
   H2<double> h_;
-  std::unique_ptr<Rss> f_;
+  std::unique_ptr<Rss<double>> f_;
   bool blocks_ = false;  // near and coupling blocks exist; equal on all processes
 };
 

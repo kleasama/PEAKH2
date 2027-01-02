@@ -20,7 +20,7 @@ Mat matrix(int n) {
   return a;
 }
 Mat solve(MPI_Comm c, const Mat& a, const Mat& b, int tile) {
-  RootLu f(c, a.rows(), tile);
+  RootLu<double> f(c, a.rows(), tile);
   // Blocks that cross the tile limits, in 2 halves: add() must sum.
   const int n = a.rows(), s = 11;
   for (int half = 0; half < 2; half++)
@@ -77,7 +77,7 @@ TEST(same_bits_for_any_thread_count) {
 }
 
 TEST(tiles_are_shared_evenly) {
-  RootLu f(MPI_COMM_WORLD, 100, 6);  // the last tile has 4 columns
+  RootLu<double> f(MPI_COMM_WORLD, 100, 6);  // the last tile has 4 columns
   CHECK(f.tiles() == 17);
   std::int64_t sum = f.bytes(), top = sum;
   MPI_Allreduce(MPI_IN_PLACE, &sum, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
@@ -87,7 +87,7 @@ TEST(tiles_are_shared_evenly) {
 }
 
 TEST(homes_are_the_owners_of_the_columns) {
-  const RootLu f(MPI_COMM_WORLD, 100, 6);
+  const RootLu<double> f(MPI_COMM_WORLD, 100, 6);
   for (const auto& [j, n] : {std::pair(0, 6), {0, 7}, {5, 2}, {6, 6}, {11, 1}, {17, 32}, {90, 10}, {30, 0}, {100, 0}}) {
     std::vector<int> want;  // 1 value for each tile
     for (int c = j; c < j + n; c++)
@@ -99,7 +99,7 @@ TEST(homes_are_the_owners_of_the_columns) {
 TEST(factor_needs_the_memory_of_2_panels) {
   if (check::procs() > 1) return;
   const int n = 300, tile = 60;
-  RootLu f(MPI_COMM_SELF, n, tile);
+  RootLu<double> f(MPI_COMM_SELF, n, tile);
   f.add(0, 0, matrix(n));
   CommStats st;
   const auto base = mem::current();
@@ -113,14 +113,14 @@ TEST(factor_needs_the_memory_of_2_panels) {
 TEST(singular_matrix_throws_on_all_processes) {
   Mat a = random(20, 20, 4);
   for (int i = 0; i < 20; i++) a(i, 13) = 0;
-  RootLu f(MPI_COMM_WORLD, 20, 5);
+  RootLu<double> f(MPI_COMM_WORLD, 20, 5);
   f.add(0, 0, a);
   CommStats st;
   CHECK_THROWS(f.factor(st), CollectiveError);
 }
 
 TEST(empty_root) {
-  RootLu f(MPI_COMM_WORLD, 0, 32);
+  RootLu<double> f(MPI_COMM_WORLD, 0, 32);
   CommStats st;
   Mat b(0, 2);
   f.factor(st);

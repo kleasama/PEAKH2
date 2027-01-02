@@ -77,7 +77,7 @@ Record record(const Problem& problem, Options o) {
   r.t_build = MPI_Wtime() - t0;
   r.solver->factor();
   r.t_solve = solve_time(*r.solver, r.kernel->size());
-  const Factors& f = r.solver->rss().factors();
+  const Factors<double>& f = r.solver->rss().factors();
   const H2<double>& h = r.solver->h2();
   const Context& c = r.context();
   r.active = f.active, r.kept = f.kept;

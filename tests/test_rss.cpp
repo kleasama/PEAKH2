@@ -28,7 +28,7 @@ void check_fault(const Kernel& a, const Options& o, const std::function<void(H2<
   plant(h);
   std::string text = "no error";
   try {
-    Rss(c, h);
+    Rss<double>(c, h);
   } catch (const Error& e) {
     text = e.what();
   }
@@ -209,6 +209,21 @@ TEST(lu_without_truncation_solves_the_h2_system) {
 TEST(dropped_fill_is_below_the_tolerance) {
   within("ellipsoid", lu_error(*body(1000, 5, true), 1e-6, 1e-3), 1e-3);
   within("plates", lu_error(*plates(1152, true), 1e-8, 1e-5), 1e-5);
+}
+
+// A Gram of the fill in single adds 509 directions, not 476: its noise is above tau^2.  Solver<float> does not permit
+// this eps, but the LU shows the fault best here.  (sec:extension)
+TEST(fill_grams_are_in_double) {
+  const auto a = body(1000, 5, true);
+  const auto added = [&]<Precision T>(H2<T> h) {
+    Context c(*a, options(1e-5), MPI_COMM_SELF);
+    h = build_h2<T>(c);
+    recompress(c, h);
+    build_near(c, h);
+    factorise(c, h);
+    return c.st.fill_added;
+  };
+  CHECK_LE(added(H2<float>()), added(H2<double>()) + 3);
 }
 
 TEST(skeletons_hold_the_h2_bases_and_the_fill) {
@@ -433,7 +448,7 @@ TEST(rounds_have_only_the_boxes_that_touch_the_process) {
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
   H2 h = with_full_bases(build_h2<double>(c));
   build_near(c, h);
-  const Factors f = factorise(c, h);
+  const Factors<double> f = factorise(c, h);
   std::size_t boxes = 0;
   for (const auto& colour : f.levels.front().colours) boxes += colour.size();
   CHECK_LE(double(boxes) / c.tree.count(c.tree.depth), check::procs() > 1 ? 0.6 : 1);  // 0.31 to 0.59

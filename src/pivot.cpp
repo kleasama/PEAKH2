@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <numeric>
 
 #include "threads.hpp"
@@ -13,13 +14,21 @@ void Split::move(int n) {
   r = r.block(0, n, r.rows(), r.cols() - n);
 }
 
-Split extend(Mat u, const Mat& gram, double tau) {
+namespace {
+Mat columns(const Mat& a, const std::vector<int>& which) {
+  Mat c(a.rows(), int(which.size()), false);
+  for (int j = 0; j < c.cols(); j++) std::copy_n(a.col(which[j]), a.rows(), c.col(j));
+  return c;
+}
+}  // namespace
+
+Split extend(Mat u, const Gram& fill, double tau) {
   Split q;
   q.r = complement(u);
   q.s = std::move(u);
   const int m = q.r.cols();
-  if (gram.empty() || m == 0) return q;
-  const Mat g = mul(q.r, mul(gram, q.r), 'C');
+  if (fill.empty() || m == 0) return q;
+  const Gram g = gram(q.r, fill, 'C');
   if (g.norm() <= tau * tau) return q;
   std::vector<double> lam;
   Mat w;
@@ -28,12 +37,8 @@ Split extend(Mat u, const Mat& gram, double tau) {
   std::vector<int> order(m);
   std::iota(order.begin(), order.end(), 0);
   std::stable_sort(order.begin(), order.end(), [&](int i, int j) { return std::abs(lam[i]) > std::abs(lam[j]); });
-  Mat d(m, m, false);
-  for (int j = 0; j < m; j++) {
-    d.set(0, j, w.block(0, order[j], m, 1));
-    q.added += std::abs(lam[order[j]]) > tau * tau;
-  }
-  q.r = mul(q.r, d);
+  for (double l : lam) q.added += std::abs(l) > tau * tau;
+  q.r = mul(q.r, columns(w, order));
   q.move(q.added);
   return q;
 }
@@ -77,9 +82,9 @@ void move_weak(const Mat& ar, double guard, double largest, Split& u, Split& v) 
 }
 }  // namespace
 
-Pivot eliminate_box(Mat& a, Split u, Split v, double scale, double guard) {
+template <Precision T> Pivot<T> eliminate_box(Mat& a, Split u, Split v, double scale, double guard) {
   const int n = a.rows();
-  Pivot p;
+  Pivot<double> p;
   p.added = u.added + v.added;
   // Order of the S coordinates: basis, extension, pad.  Couplings then need no write.
   const int k0 = std::max(u.s.cols(), v.s.cols());
@@ -89,11 +94,13 @@ Pivot eliminate_box(Mat& a, Split u, Split v, double scale, double guard) {
   // the matrix scale (a diagonal block can be tiny): so is the pivot ratio.  (eq:guard)
   const double reference = std::max(a.norm() / std::sqrt(std::max(1.0, double(n))), scale);
   RedundantLu q = factor_redundant(a, u, v, reference);
-  p.weak = q.ratio < guard;
-  if (p.weak) {
+  // A record in single: always, because A_RR is diagonal then, and the rounding of a direction of T^r or T^c does not
+  // go into the others.  (eq:singlenoise)
+  if (q.ratio < guard || (std::same_as<T, float> && !q.f.empty())) {
     move_weak(q.ar, guard, q.largest, u, v);
     q = factor_redundant(a, u, v, reference);  // ratio: 2 guard or more
   }
+  p.weak = u.s.cols() > k0;
   p.ratio = q.ratio;
   // Factors and Schur complement of A_SS.  (eq:records, eq:twosided)
   const Mat as = mul(a, v.s);  // A_BB V
@@ -115,7 +122,11 @@ Pivot eliminate_box(Mat& a, Split u, Split v, double scale, double guard) {
   a = std::move(ss);
   p.us = std::move(u.s);
   p.vs = std::move(v.s);
-  return p;
+  const auto r = [](Mat& m) { return rounded<T>(std::move(m)); };
+  return {.tr = r(p.tr), .us = r(p.us), .gs = r(p.gs), .tc = r(p.tc), .vs = r(p.vs), .hs = r(p.hs),
+          .added = p.added, .weak = p.weak, .ratio = p.ratio};
 }
+template Pivot<float> eliminate_box(Mat&, Split, Split, double, double);
+template Pivot<double> eliminate_box(Mat&, Split, Split, double, double);
 
 }  // namespace ph2

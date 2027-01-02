@@ -99,12 +99,12 @@ template <Precision T> Gram gram(const Matrix<T>& f, char side);
 template <Precision T> Gram gram(const Matrix<T>& f, const Gram& w, char side, Gram sum = {});
 // Copies the lower triangle to the upper one; lower triangle as 1 column and back.
 void hermitise(Mat& a);
-Mat pack_herm(const Mat& a);
+Mat pack_herm(const Gram& a);
 Gram unpack_herm(const Mat& v);
 // Sum of packed n x n Grams in the given order.
 Gram sum_herm(int n, const std::vector<const Mat*>& v);
 // Eigen-decomposition a = w diag(lam) w^H, lam ascending.
-void herm_eig(const Mat& a, std::vector<double>& lam, Mat& w);
+void herm_eig(const Gram& a, std::vector<double>& lam, Mat& w);
 
 // Row interpolative decomposition a ~= p a(piv, :), |R_ii| > cut = max(tol |R_00|, floor).  (eq:rank, eq:id)
 template <Precision T>

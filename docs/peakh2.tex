@@ -1503,7 +1503,7 @@ SVD $A_{RR}=\Omega^\rr\operatorname{diag}(\sigma_i)\Omega^{\cc*}$. Set $\Up_B\ge
 \norm{T^\cc_BT^\rr_B}_2=\frac1{\min\sigma_i}\le\frac1{2\,\code{guard}\,\max(\chi_B,\sigma_{r_B})}\le\frac{2.5\cdot10^{4}}{\chi_B}\le\frac{2.5\cdot10^{4}}s\quad(\code{guard}=2\cdot10^{-5}).
 \label{eq:guardbound}
 \end{equation}
-With \eqref{eq:amplify} the rounding error of an update is about $2.5\cdot10^4u=2.8\cdot10^{-12}$ times $\norm{A_{XB}}_2\norm{A_{BY}}_2/\chi_B$ or less. The pivot ratio of the columns that stay is at least $2\,\code{guard}\ge2\cdot10^{-8}$, up to a rounding error of about $n_Bu$. So the new LU needs no test. The SVD runs only for a box that fails. \code{Stats::weak_pivots} counts these boxes; \code{Stats::min_pivot} is the smallest $\varrho_B$ that passed.
+With \eqref{eq:amplify} the rounding error of an update is about $2.5\cdot10^4u=2.8\cdot10^{-12}$ times $\norm{A_{XB}}_2\norm{A_{BY}}_2/\chi_B$ or less. The pivot ratio of the columns that stay is at least $2\,\code{guard}\ge2\cdot10^{-8}$, up to a rounding error of about $n_Bu$. So the new LU needs no test. The SVD runs only for a box that fails (in single: for each box, Section~\ref{sec:single}). \code{Stats::weak_pivots} counts the boxes that keep weak directions; \code{Stats::min_pivot} is the smallest $\varrho_B$ that passed.
 
 \paragraph{EFIE on a fine mesh.}
 On a mesh much finer than the wavelength the loop currents of a box have singular values down to about $0.1\,(\kappa l)^2s$, $l$: edge length (EFIE sphere, $N=1920$ to 7680). Below $2\,\code{guard}\,\chi_B$, from about 300 edges for each wavelength, they stay in the skeleton up to the root. A smaller \code{guard} gives a smaller root but a larger error: with $10^{-7}$ it is 1.6 times that of the default (median, EFIE sphere, $\kappa=0.03$ to 0.08, $\varepsilon=10^{-5}$).
@@ -1512,7 +1512,7 @@ On a mesh much finer than the wavelength the loop currents of a box have singula
 \begin{algorithmic}[1]
 \State extend both sides and pad to the common size $k_B$, Section~\ref{sec:extension}
 \State \code{factor_redundant}: $A_{RR}\gets\Ups_{\!B}(A_{BB}\Vp_B)$; LU; $\varrho_B$, $\chi_B$ by \eqref{eq:guard}
-\If{$\varrho_B<\code{guard}$}
+\If{$\varrho_B<\code{guard}$ or \code{T} is \code{float}}
 \State \code{move_weak}: SVD of $A_{RR}$; columns with $\sigma_i<2\,\code{guard}\,\max(\chi_B,\sigma_{r_B})$ to both skeletons
 \State \code{factor_redundant} for the columns that stay
 \EndIf
@@ -2107,7 +2107,7 @@ The bytes of build and solve and the numbers of messages are equal to the counte
 \label{ch:data}
 \section{Main objects}
 \label{sec:data}
-Table~\ref{tab:data} gives the size, the owner and the lifetime of the main data of the solver. Sizes are in complex numbers (16 bytes) if no unit is given. \emph{All}: equal copy on each process. Blocks with 2 box numbers are in a \code{BlockMap} (Section~\ref{sec:keys}).
+Table~\ref{tab:data} gives the size, the owner and the lifetime of the main data of the solver. Sizes are in complex numbers (16 bytes; single: 8 bytes) if no unit is given. \emph{All}: equal copy on each process. Blocks with 2 box numbers are in a \code{BlockMap} (Section~\ref{sec:keys}).
 \begin{longtable}{@{}lL{50mm}lL{37mm}@{}}
 \caption{Data of the solver.}\label{tab:data}\\
 \toprule
@@ -2384,7 +2384,7 @@ function & routine & use\\
 \code{qr_thin} & \code{zgeqrf}, \code{zungqr} & \eqref{eq:trunc}\\
 \code{complement} & \code{zgeqrf}, \code{zlarft}, \code{zgemm} & \eqref{eq:wy}, \ref{sec:extension}\\
 \code{herm_eig} & \code{zheevd} & \eqref{eq:trunc}, \ref{sec:extension}\\
-\code{svd} & \code{zgesdd} & remedy, \ref{sec:guard}\\
+\code{svd} & \code{zgesdd} & \ref{sec:guard}, \ref{sec:single}\\
 \code{lu} & \code{zgetrf} & \eqref{eq:records}, root\\
 \code{lu_left_lower}, \code{lu_left_upper}, \code{lu_right_upper} & \code{zlaswp}, \code{ztrsm} & \eqref{eq:records}, root\\
 \code{lu_update} & \code{zlaswp}, \code{ztrsm}, \code{zgemm} & root tiles, in place\\
@@ -2426,6 +2426,13 @@ So a block in single shows a singular value down to $6\cdot10^{-8}\norm F_F$, bu
 \end{equation}
 \paragraph{Change of the precision.}
 Only \code{in_double} and \code{rounded<T>} change the precision of a matrix, in double both without a copy. A matrix has no implicit conversion; a complex number has one from single to double only. Only \code{gram} and the sums of its results have the type \code{Gram}. No matrix converts to it, and \code{Gram::add}, \code{pack_herm}, \code{herm_eig}, \code{extend} and the weight of \code{gram} take no other type. So a product in single in the place of a Gram does not compile; the exception is the parent term of \eqref{eq:weight}, which travels as \code{Mat}.
+\paragraph{Weak pivots.}
+The factors $T^\rr_B$, $T^\cc_B$ have a part of the size $1/\sigma_i$ for each singular value $\sigma_i$ of $A_{RR}$. Take the coordinates of the SVD (remedy of Section~\ref{sec:guard}): $u_i$, $v_i$ are the columns of $\Up_B$, $\Vp_B$, row $i$ of $T^\rr_B$ is $u_i^*$, column $i$ of $T^\cc_B$ is $v_i/\sigma_i$. In single $u_i$ and $v_i$ have an error of about $u_s$. So the error of the part $A_{XB}v_i\sigma_i^{-1}u_i^*A_{BY}$ of an update is at most about
+\begin{equation}
+\frac{u_s}{\sigma_i}\big(\norm{A_{XB}}_2\norm{u_i^*A_{BY}}_2+\norm{A_{XB}v_i}_2\norm{A_{BY}}_2\big)\le\frac{2u_ss^2}{\sigma_i}
+\label{eq:singlenoise}
+\end{equation}
+for blocks of the size $s$. In other coordinates a column of $T^\cc_B$ holds many directions. Its rounding is relative to the largest of them, so the error is $u_ss^2/\sigma_1$ ($\sigma_1$: the smallest) for all directions. The loop currents of the EFIE show the difference: their $\sigma_i$ are small, but $u_i^*A_{BY}$ and $A_{XB}v_i$ are small too, so \eqref{eq:singlenoise} is small. Therefore the LU in single uses the SVD in each box.
 
 \section{Limits of the types}
 \label{sec:types}

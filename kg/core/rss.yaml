@@ -30,7 +30,7 @@
   doc: [eq:fillgram, eq:dropped, tab:smalleps]
   src: [src/pivot.cpp#extend, src/rss_factor.cpp#Elimination::form_grams, src/rss_factor.cpp#take_sum,
         src/rss_factor.cpp#Elimination::extend_and_pivot]
-  uses: [rss.scale, rss.fill, dense.eig, dense.qr]
+  uses: [rss.scale, rss.fill, dense.precision, dense.eig, dense.qr]
   tests: [test.pivot, test.rss, test.small_eps]
 - id: rss.pad
   is: row and column skeletons get equal size with the next complement columns

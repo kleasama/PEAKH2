@@ -235,7 +235,7 @@ void hermitise(Mat& a) {
     for (int i = j + 1; i < a.rows(); i++) a(j, i) = std::conj(a(i, j));
   }
 }
-Mat pack_herm(const Mat& a) {
+Mat pack_herm(const Gram& a) {
   const int n = a.cols();
   const std::int64_t len = std::int64_t(n) * (n + 1) / 2;
   if (len > INT_MAX) throw std::runtime_error("pack_herm: matrix too large");
@@ -312,7 +312,7 @@ template <Precision T> Matrix<T> id_rows(const std::vector<int>& order, const Ma
   return p;
 }
 
-void herm_eig(const Mat& a, std::vector<double>& lam, Mat& w) {
+void herm_eig(const Gram& a, std::vector<double>& lam, Mat& w) {
   const int n = a.rows();
   w = a;
   lam.assign(n, 0.0);

@@ -64,7 +64,7 @@ void Solver::factor() {
   if (!blocks_) throw std::logic_error("Solver: build() first");
   blocks_ = c_.opt.keep_h2;
   f_.reset();
-  guarded(c_.comm, [&] { f_ = std::make_unique<Rss>(c_, h_); });
+  guarded(c_.comm, [&] { f_ = std::make_unique<Rss<double>>(c_, h_); });
   if (!blocks_) h_.near = BlockMap<double>(), h_.coup = BlockMap<double>();
   mem::release();  // the pages of the H2<double> and work blocks go back to the system
   c_.st.b_peak = mem::peak();
@@ -73,12 +73,12 @@ const H2<double>& Solver::h2() const {
   if (!blocks_ && !f_) throw std::logic_error("Solver: build() first");
   return h_;
 }
-const Rss& Solver::rss() const {
+const Rss<double>& Solver::rss() const {
   if (!f_) throw std::logic_error("Solver: factor() first");
   return *f_;
 }
 Local Solver::solve(const Local& b) const {
-  const Rss& lu = rss();
+  const Rss<double>& lu = rss();
   check(b.m, rows());
   Local x;
   guarded(c_.comm, [&] {
@@ -162,7 +162,7 @@ double Solver::sampled_residual(const Local& x, const Local& b, int count) const
   return worst;
 }
 double Solver::condition_estimate() const {
-  const Rss& lu = rss();
+  const Rss<double>& lu = rss();
   double growth = 0;
   guarded(c_.comm, [&] {
     Mat v(rows(), 1);
