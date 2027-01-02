@@ -12,6 +12,12 @@
         src/solver.cpp#Solver::scatter, src/solver.cpp#Solver::gather, src/context.cpp#Context::local_range]
   uses: [conv.numbering, par.partition, par.errors]
   tests: [test.input]
+- id: solver.single
+  is: "Solver<float>: blocks, factors in single; pivots, Grams in double; SVD in each box; eps 3e-5 or more"
+  doc: [sec:single, eq:singlenoise, eq:singleguard, tab:single]
+  src: [src/solver.cpp#Solver::Solver, src/solver.cpp#in_precision, src/pivot.cpp#eliminate_box]
+  uses: [solver.facade, dense.precision, rss.guard]
+  tests: [test.single, test.accuracy, test.bits]
 - id: solver.residual
   is: "residual of the true matrix on a bit-reversed row sample against |b|; largest value of the columns"
   doc: [sec:use, eq:sampledresidual]

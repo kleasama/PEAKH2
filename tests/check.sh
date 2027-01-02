@@ -8,7 +8,8 @@ value() { echo "$1" | sed -n "s/.*\"$2\":\([-0-9.e+]*\).*/\1/p"; }  # line, key
 code=0
 case $check in
 wrong_values)  # an error, not a run with another value; without mpirun, which needs 2 s to report an exit code
-  for a in "k ten" "k" "n 2.5" "n 1e10" "nrhs 0" "dense yes" "eps 1e-4x" "eps nan" "equilibrate 2"; do
+  for a in "k ten" "k" "n 2.5" "n 1e10" "nrhs 0" "dense yes" "eps 1e-4x" "eps nan" "equilibrate 2" \
+    "precision half" "precision single eps 2e-5"; do
     "$program" n 60 $a > /dev/null 2>&1 && fault "accepted: $a"
   done
   "$program" n 60 k 1e1 dense 1 equilibrate 0 > /dev/null || fault "correct values are not accepted" ;;
@@ -21,7 +22,7 @@ every_option)  # changes the bits of x; alpha: ctest entry ph2_run.alpha
     fault "lu_factor changes the build"
   all=
   for a in "" "distance 0.2" "nrhs 2" "eps 1e-3" "eta 1" "nleaf 30" "gap 0.01" "sample 2" "test_columns 0" \
-    "equilibrate 0" "id_factor 5" "lu_factor 5" "guard 0.5" "screen 1" "root_tile 20"; do
+    "equilibrate 0" "id_factor 5" "lu_factor 5" "guard 0.5" "screen 1" "root_tile 20" "precision single"; do
     x=$(hash $a)
     [ ${#x} = 16 ] || fault "no hash: $a"
     case $all in *$x*) fault "no effect, or that of another option: $a" ;; esac

@@ -222,7 +222,7 @@ name & default & meaning & see\\
 \bottomrule
 \endfoot
 \multicolumn{4}{@{}l}{\emph{For your problem}}\\
-\code{eps} & $10^{-4}$ & tolerance $\varepsilon$ & Section~\ref{sec:accuracy}\\
+\code{eps} & $10^{-4}$ & tolerance $\varepsilon$; \code{Solver<float>}: at least $3\cdot10^{-5}$ & Sections~\ref{sec:accuracy}, \ref{sec:single}\\
 \code{nleaf} & 64 & largest leaf size without a cut at a gap; each such cut can add a factor of up to $\frac54$; see Table~\ref{tab:leaf} & Section~\ref{sec:split}\\
 \code{gap} & 0.3 & $\gamma$: cut a box at a coordinate gap above $\gamma$ times its longest side, near its middle; 0: always at the median & \eqref{eq:gap}\\
 \code{sample} & 1 & factor of the first far-field sample size & \eqref{eq:samplesize}\\
@@ -233,8 +233,8 @@ name & default & meaning & see\\
 \code{id_factor} & 20 & $\varepsilon/\varepsilon_\text{ID}$ & \eqref{eq:rank}\\
 \code{lu_factor} & 10 & $\varepsilon/\varepsilon_\text{LU}$ & \eqref{eq:lutol}\\
 \code{test_columns} & 16 & near and random test columns (each) of the ID, and 1 in each far box; 0: no test & Table~\ref{tab:testcolumns}\\
-\code{equilibrate} & true & scale $A$ to $DAD$; false: $D=I$ & \eqref{eq:equilibrate}\\
-\code{guard} & $2\cdot10^{-5}$ & smallest pivot ratio of $A_{RR}$; at least $10^{-8}$ & \eqref{eq:guard}\\
+\code{equilibrate} & true & scale $A$ to $DAD$; false: $D=I$, in \code{Solver<float>} 1 power of 2 & \eqref{eq:equilibrate}\\
+\code{guard} & $2\cdot10^{-5}$ & smallest pivot ratio of $A_{RR}$; at least $10^{-8}$; \code{Solver<float>} takes \eqref{eq:singleguard} if it is larger & \eqref{eq:guard}\\
 \code{screen} & 20 & $\theta$: skip small Schur updates; 0: keep all & \eqref{eq:screen}\\
 \code{root_tile} & 96 & width of a root column tile & Section~\ref{sec:root}\\
 \code{trace} & false & record the tiles of the ID and the Schur updates for the replay model & Section~\ref{sec:replay}\\
@@ -2396,10 +2396,12 @@ function & routine & use\\
 
 \section{Single and double precision}
 \label{sec:single}
-\code{T} is the real type of the blocks and the factors, \code{float} or \code{double}; all matrices are complex. $u_s=2^{-24}=6.0\cdot10^{-8}$ and $u_d=2^{-53}=1.1\cdot10^{-16}$ are the unit roundoffs. Table~\ref{tab:precision} gives the precision of each step.
+\code{Solver s(a, opt)} is a \code{Solver<double>}; a member or a parameter needs the type \code{Solver<>}. \code{Solver<float>} keeps the blocks and the factors in single precision: about half of the memory. Its messages have 0.5 (solve), 0.6 to 0.7 (LU) and 0.8 (build) of the bytes, because Grams travel in double.
+% MEASURE: ph2_run case ellipsoid n 4000 k 5, case rwg n 11 k 3, P 2 and 4, precision double, single (keys MB_msg_*)
+\code{T} is the real type; all matrices are complex. $u_s=2^{-24}=6.0\cdot10^{-8}$ and $u_d=2^{-53}=1.1\cdot10^{-16}$ are the unit roundoffs. Table~\ref{tab:precision} gives the precision of each step.
 \begin{table}[H]
 \centering
-\caption{Precision of the data and the steps.}\label{tab:precision}
+\caption{Precision in \code{Solver<T>}.}\label{tab:precision}
 \begin{tabular}{@{}L{78mm}lL{58mm}@{}}
 \toprule
 data or step & type & reason\\
@@ -2424,6 +2426,28 @@ So a block in single shows a singular value down to $6\cdot10^{-8}\norm F_F$, bu
 \frac{\norm F_F}s<\frac{\varepsilon_\text{LU}}{u_s}=168\ (\varepsilon=10^{-4}),\quad50\ (\varepsilon=3\cdot10^{-5}).
 \label{eq:fillsize}
 \end{equation}
+Table~\ref{tab:singlegram} compares the 3 Grams on the same fill: with blocks in single and Grams in double, each box gets as many directions as with blocks in double. A Gram in single adds noise directions, which make the ranks larger, and it misses directions above $\tau$.
+\begin{table}[H]
+\centering
+\caption{Directions that the fill adds, both sides, all boxes, and the largest singular value of the fill that stays out, in $\tau$. $F/G$: precision of blocks and Grams. The cases of Table~\ref{tab:single}.}\label{tab:singlegram}
+% MEASURE: trial version that forms the 3 Grams of each box in the run in double (no program of the repository)
+\begin{tabular}{@{}lllrrrrr@{}}
+\toprule
+ & & & \multicolumn{3}{c}{directions} & \multicolumn{2}{c}{largest rest$/\tau$}\\
+\cmidrule(lr){4-6}\cmidrule(l){7-8}
+case & $\varepsilon$ & $\max\norm F_F/s$ & d/d & s/d & s/s & s/d & s/s\\
+\midrule
+ellipsoid, $N=16\,000$ & $10^{-4}$ & 0.4 & 4967 & 4967 & 5012 & 1.0 & 1.2\\
+first kind, $N=16\,000$ & $10^{-4}$ & 1.2 & 11\,072 & 11\,072 & 11\,189 & 1.0 & 1.0\\
+CFIE, $N=12\,000$ & $10^{-3}$ & 8.9 & 9188 & 9188 & 9459 & 1.0 & 1.1\\
+ & $10^{-4}$ & 160 & 10\,705 & 10\,705 & 13\,543 & 1.0 & 3.4\\
+ & $3\cdot10^{-5}$ & 6.6 & 11\,175 & 11\,175 & 16\,594 & 1.0 & 2.4\\
+EFIE, $N=12\,000$ & $10^{-3}$ & 7.3 & 12\,056 & 12\,056 & 12\,708 & 1.0 & 1.2\\
+ & $10^{-4}$ & 6.5 & 13\,361 & 13\,361 & 16\,459 & 1.0 & 1.8\\
+ & $3\cdot10^{-5}$ & 8.1 & 13\,243 & 13\,243 & 18\,767 & 1.0 & 5.1\\
+\bottomrule
+\end{tabular}
+\end{table}
 \paragraph{Change of the precision.}
 Only \code{in_double} and \code{rounded<T>} change the precision of a matrix, in double both without a copy. A matrix has no implicit conversion; a complex number has one from single to double only. Only \code{gram} and the sums of its results have the type \code{Gram}. No matrix converts to it, and \code{Gram::add}, \code{pack_herm}, \code{herm_eig}, \code{extend} and the weight of \code{gram} take no other type. So a product in single in the place of a Gram does not compile; the exception is the parent term of \eqref{eq:weight}, which travels as \code{Mat}.
 \paragraph{Weak pivots.}
@@ -2433,6 +2457,106 @@ The factors $T^\rr_B$, $T^\cc_B$ have a part of the size $1/\sigma_i$ for each s
 \label{eq:singlenoise}
 \end{equation}
 for blocks of the size $s$. In other coordinates a column of $T^\cc_B$ holds many directions. Its rounding is relative to the largest of them, so the error is $u_ss^2/\sigma_1$ ($\sigma_1$: the smallest) for all directions. The loop currents of the EFIE show the difference: their $\sigma_i$ are small, but $u_i^*A_{BY}$ and $A_{XB}v_i$ are small too, so \eqref{eq:singlenoise} is small. Therefore the LU in single uses the SVD in each box.
+
+The remedy keeps $\sigma_i\ge2\,\code{guard}\,\chi_B\ge2\,\code{guard}\,s$. With
+\begin{equation}
+\code{guard}\gets\max\Big(\code{guard},\ \frac{u_s}\varepsilon\Big)
+\label{eq:singleguard}
+\end{equation}
+\eqref{eq:singlenoise} is at most $\varepsilon s$: 1 direction with the full coupling to the neighbours causes an error of $\varepsilon$ or less. The value is $6\cdot10^{-4}$ for $\varepsilon=10^{-4}$, $2\cdot10^{-3}$ for $3\cdot10^{-5}$.
+
+The noise of 1 update can be above $\tau=\varepsilon s/10$. Then it adds directions to a later fill Gram: this costs memory, not accuracy. So the limit in \eqref{eq:singleguard} contains $\varepsilon$ and not $\varepsilon_\text{LU}$. Table~\ref{tab:singleguard} compares the rules. A larger guard without the SVD in each box moves all loop currents and the weak directions of the first kind to the root.
+\begin{table}[H]
+\centering
+\caption{Rules for weak pivots in single: error$/\varepsilon$, root size $n_0$, factors in MB. Near-equal points: 1000 pairs at a distance of $d$, $N=2000$, $n_\text{leaf}=32$.}\label{tab:singleguard}
+% MEASURE: trial version with these rules (no program of the repository); columns "double" and "SVD" also: ph2_run ... precision double, single
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrrrrrrrrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{double} & \multicolumn{3}{c}{\code{guard} $2\cdot10^{-5}$} & \multicolumn{3}{c}{$3u_s/\varepsilon$} & \multicolumn{3}{c}{$3u_s/\varepsilon_\text{LU}$} & \multicolumn{3}{c}{SVD, \eqref{eq:singleguard}}\\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}\cmidrule(lr){9-11}\cmidrule(lr){12-14}\cmidrule(l){15-17}
+case & $\varepsilon$ & err. & $n_0$ & MB & err. & $n_0$ & MB & err. & $n_0$ & MB & err. & $n_0$ & MB & err. & $n_0$ & MB\\
+\midrule
+EFIE, $N=12\,000$ & $10^{-4}$ & 4.2 & 365 & 407 & 9.1 & 363 & 204 & 6.4 & 590 & 205 & 3.5 & 3872 & 361 & 4.1 & 691 & 203\\
+ & $3\cdot10^{-5}$ & 4.1 & 433 & 484 & 16 & 438 & 242 & 3.9 & 3039 & 351 & 3.3 & 4241 & 421 & 4.0 & 1656 & 294\\
+CFIE, $N=12\,000$ & $10^{-4}$ & 0.20 & 328 & 380 & 0.33 & 328 & 190 & 0.33 & 328 & 190 & 0.32 & 713 & 190 & 0.21 & 332 & 190\\
+ & $3\cdot10^{-5}$ & 0.19 & 399 & 464 & 5.5 & 403 & 233 & 1.3 & 671 & 235 & 0.24 & 2256 & 250 & 0.22 & 751 & 234\\
+first k., $N=16\,000$ & $10^{-4}$ & 6.4 & 85 & 289 & 6.4 & 84 & 145 & 6.4 & 84 & 145 & 6.4 & 3093 & 349 & 6.4 & 87 & 145\\
+near-equal, $d=10^{-4}$ & $10^{-4}$ & 0.00 & 71 & 25 & 249 & 71 & 13 & 0.02 & 136 & 22 & 0.00 & 135 & 22 & 0.03 & 135 & 22\\
+near-equal, $d=0.015$ & $3\cdot10^{-5}$ & 0.01 & 93 & 28 & 2.6 & 93 & 14 & 3.0 & 137 & 14 & 0.01 & 182 & 26 & 0.31 & 105 & 14\\
+\bottomrule
+\end{tabular}
+\end{table}
+\paragraph{Smallest tolerance.}
+The constructor throws for $\varepsilon<3\cdot10^{-5}$. For $10^{-5}$ \eqref{eq:fillsize} permits a fill of $17\,s$ only, and there is less gain. EFIE sphere, $N=12\,000$, 35 edges for each wavelength: \eqref{eq:singleguard} keeps the loop currents up to the root ($n_0=3414$, in double 481), and the factors need 0.74 of the memory in double.
+\paragraph{Range.}
+Numbers in single go from $10^{-38}$ to $10^{38}$. \code{solve} and \code{apply} first multiply each column by a power of 2, which brings its largest entry to about 1. Without \code{equilibrate} $D$ is 1 power of 2, which brings $s$ to between $\frac12$ and 4. This does not change the digits.
+\paragraph{Results.}
+Table~\ref{tab:single}: in these cases the error is that of \code{Solver<double>} (at most 1.06 times) or below $0.33\,\varepsilon$. But \eqref{eq:singleguard} limits it to about $\varepsilon$ times the condition only. With weak pivots next to full couplings it can be more than 100 times that in double (Table~\ref{tab:singleworst}).
+\begin{table}[H]
+\centering
+\caption{Error$/\varepsilon$ for weak pivots, $n_\text{leaf}=32$, reference: dense LU. Near-equal points: 1000 pairs at a distance of $d$. Small blocks: points of the ellipsoid, leaf blocks $q(I+G)$; entries $\pm1$, 1 for each DoF and pair of leaves, couple a leaf with $m$ near leaves on average.}\label{tab:singleworst}
+% MEASURE: no program of the repository
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+matrix & $N$ & $\varepsilon$ & cond. & double & single\\
+\midrule
+near-equal points, $d=0.011$ & 2000 & $3\cdot10^{-5}$ & 1 & 0.01 & 0.77\\
+small blocks, $m=2$, $q=1.4\cdot10^{-3}$ & 1500 & $10^{-4}$ & 900 & 1.8 & 111\\
+small blocks, $m=3$, $q=4.8\cdot10^{-3}$ & 1500 & $3\cdot10^{-5}$ & 4800 & 3.7 & 127\\
+\bottomrule
+\end{tabular}
+\end{table}
+The factors need half of the memory, with 2 exceptions, both from \eqref{eq:singleguard}: near-equal points, where 1 direction of each pair stays in the skeleton (up to 1.06 of the memory in double and 3 times the LU time), and the EFIE on a fine mesh. Its loop currents have singular values down to $0.1\,(\kappa l)^2s$ (Section~\ref{sec:guard}), which is below $2u_ss/\varepsilon$ for more than about 57 edges for each wavelength at $\varepsilon=10^{-4}$, 31 edges at $3\cdot10^{-5}$. There $n_0$ grows with $N$. With about 100 edges, $\varepsilon=10^{-4}$, $N=12\,000$ and $23\,520$: $n_0=2479$ and 4209 (double: 322 and 399), factors 0.72 and 0.81 of the memory, LU 6.6 to 7.6\,s and 22 to 23\,s (double: 4.8 to 4.9\,s and 13 to 14\,s).
+% MEASURE: ph2_run case rwg n 20 k 1 alpha 1, case rwg n 28 k 1.5 alpha 1, 1x1, 3 runs, precision double, single
+
+The default of \code{lu_factor} is the same. A value above 20 gives no more digits at $\varepsilon=3\cdot10^{-5}$. CFIE sphere, $N=1920$, \code{lu_factor} 10, 50, 200: 0.05, 0.03, $0.03\,\varepsilon$ in double, 0.06, 0.08, $0.13\,\varepsilon$ in single.
+\begin{table}[H]
+\centering
+\caption{Error$/\varepsilon$ in double (d) and single (s), and memory of the factors, single$/$double. Defaults of Table~\ref{tab:options}, near-equal points: $n_\text{leaf}=32$; $P=1$, $t=1$. Reference: dense LU for $N\le4000$, else $\varepsilon=10^{-7}$ in double. cond.: \code{condition_estimate}.}\label{tab:single}
+% MEASURE: ph2_run case ... precision single; reference for large N from a program outside the repository
+\small\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrrrrrrrr@{}}
+\toprule
+ & & & \multicolumn{3}{c}{$\varepsilon=10^{-3}$} & \multicolumn{3}{c}{$10^{-4}$} & \multicolumn{3}{c}{$3\cdot10^{-5}$}\\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}\cmidrule(l){10-12}
+case & $N$ & cond. & d & s & mem. & d & s & mem. & d & s & mem.\\
+\midrule
+ellipsoid \eqref{eq:second}, $\kappa=5$ & 4000 & 1.9 & 0.25 & 0.25 & 0.50 & 0.28 & 0.29 & 0.50 & 0.25 & 0.26 & 0.50\\
+ & 16\,000 & 1.3 & 0.41 & 0.41 & 0.50 & 0.43 & 0.44 & 0.50 & 0.41 & 0.41 & 0.50\\
+2 plates, gap 0.1\,m, $\kappa=5$ & 2048 & 1.2 & 0.07 & 0.07 & 0.50 & 0.07 & 0.07 & 0.50 & 0.13 & 0.13 & 0.50\\
+first kind \eqref{eq:first}, $\kappa=5$ & 4000 & 110 & 1.99 & 1.99 & 0.50 & 2.47 & 2.47 & 0.50 & 2.89 & 2.90 & 0.50\\
+ & 16\,000 & 260 & 4.72 & 4.71 & 0.50 & 6.38 & 6.38 & 0.50 & 7.37 & 7.35 & 0.50\\
+CFIE sphere, $\kappa=3$ & 3630 & 7.6 & 0.10 & 0.10 & 0.50 & 0.08 & 0.09 & 0.50 & 0.08 & 0.10 & 0.50\\
+ & 5880 & 9.8 & 0.15 & 0.15 & 0.50 & 0.13 & 0.14 & 0.50 & 0.13 & 0.13 & 0.50\\
+ & 12\,000 & 14 & 0.22 & 0.21 & 0.50 & 0.20 & 0.21 & 0.50 & 0.19 & 0.22 & 0.50\\
+EFIE sphere, $\kappa=3$ & 3630 & 110 & 1.15 & 1.15 & 0.50 & 1.26 & 1.26 & 0.50 & 1.32 & 1.26 & 0.50\\
+ & 12\,000 & 390 & 3.88 & 4.01 & 0.50 & 4.18 & 4.14 & 0.50 & 4.12 & 4.00 & 0.61\\
+EFIE, open plate, $\kappa=3$ & 1160 & 410 & 2.92 & 2.91 & 0.50 & 3.08 & 2.90 & 0.50 & 2.73 & 2.88 & 0.55\\
+near-equal points, $d=0.015$ & 2000 & 1 & $<0.01$ & 0.01 & 0.50 & $<0.01$ & 0.09 & 0.50 & 0.01 & 0.31 & 0.50\\
+\hspace*{1em}the same, $d=10^{-4}$ & 2000 & 1 & $<0.01$ & 0.01 & 0.68 & $<0.01$ & 0.03 & 0.87 & 0.01 & 0.02 & 0.95\\
+\bottomrule
+\end{tabular}
+\end{table}
+Table~\ref{tab:singlegain} gives the gain. The factors and the matrix data of the process are half. The build computes the entries in double: its mean time is 1 to 7\,\% less, and the ranges overlap. The LU needs 0.90 (ellipsoid) and 0.73 to 0.75 (RWG) of the time: less gain than the factor 2 of a product in single, because the pivot step is in double and has an SVD in each box. With 4 threads on this machine the largest LU time of 6 runs is 1.3 to 1.8 times the least one: this hides the gain. The solve reads each factor once from the memory: it needs 0.55 to 0.57 of the time.
+\begin{table}[H]
+\centering
+\caption{Times and memory in double (d) and single (s). $\varepsilon=10^{-4}$, $P\times t=1\times1$, virtual machine at 2.1\,GHz, 5 runs or more, least to largest value. Memory: factors; largest memory of the process.}\label{tab:singlegain}
+% MEASURE: OMP_NUM_THREADS=1 build/release/ph2_run case ellipsoid n 16000 k 5 precision double, single; case rwg n 14, 20 k 3 alpha 0.5; case rwg n 20 k 3 alpha 1
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{LU (s)} & \multicolumn{2}{c}{solve (s)} & \multicolumn{2}{c}{factors (MB)} & \multicolumn{2}{c}{process (MB)}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(l){9-10}
+case & $N$ & d & s & d & s & d & s & d & s\\
+\midrule
+ellipsoid \eqref{eq:second}, $\kappa=5$ & 16\,000 & 1.64 to 1.70 & 1.46 to 1.60 & 0.036 to 0.039 & 0.020 to 0.023 & 263 & 131 & 323 & 175\\
+CFIE sphere, $\kappa=3$ & 5880 & 1.75 to 1.97 & 1.31 to 1.33 & 0.023 to 0.024 & 0.012 to 0.013 & 174 & 87 & 295 & 162\\
+ & 12\,000 & 4.32 to 4.40 & 3.22 to 3.36 & 0.048 to 0.052 & 0.028 to 0.031 & 380 & 190 & 578 & 306\\
+EFIE sphere, $\kappa=3$ & 12\,000 & 4.97 to 5.08 & 3.71 to 3.94 & 0.051 to 0.055 & 0.030 to 0.034 & 407 & 203 & 608 & 321\\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Limits of the types}
 \label{sec:types}
@@ -2465,7 +2589,7 @@ suite & checks\\
 \code{test_pivot} & factors of a box \eqref{eq:records}, extension, guard \eqref{eq:guard}\\
 \code{test_rss} & error against dense LU for both point kernels, EFIE and CFIE; graded mesh; tiny diagonal entries; screen \eqref{eq:screen}; messages and memory\\
 \code{test_root} & root LU against LAPACK; equal bits for each $P$ and $t$; singular matrix\\
-\code{test_solver} & error against dense LU; equal bits for each $P$ and $t$; residual; condition estimate; wrong input; process memory after the LU at most 1.16 times ($P>1$: 1.2 times) the factors $+$ 4\,MB; largest process memory in the build and in the LU\\
+\code{test_solver} & error against dense LU and equal bits for each $P$ and $t$, both for \code{Solver<double>} and \code{Solver<float>}; ranks, memory, guard and range of \code{Solver<float>}; residual; condition estimate; wrong input; process memory after the LU at most 1.16 times ($P>1$: 1.2 times) the factors $+$ 4\,MB; largest process memory in the build and in the LU\\
 \code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process; in the constructor: an exception on all\\
 \code{test_loops} & each parallel loop of \code{src/} gives several tasks; each task waits for its input: equal bits if the last task starts first; a task of the solve does not wait for all others\\
 \code{test_clock} & clocks of the replay model against times by hand\\
@@ -3009,6 +3133,7 @@ tolerance & $\varepsilon<10^{-8}$: no truncation, larger ranks (Section~\ref{sec
 sample & a body that shares a far box with points that do not show the fault can hide from the test \eqref{eq:idtest}: for example a small body. Error up to $1.3\cdot10^4\,\varepsilon$ (Table~\ref{tab:remedies}) & \code{test_columns} 256 (0.9 to 1.9 times the entries), then the residual of all rows\\
 noise of the entries & above $\varepsilon/20$ the ranks of the ID and the build time grow, \eqref{eq:noise} & more accurate entries; larger \code{eps}\\
 pivots & rounding amplified up to $2.5\cdot10^4$ times after the remedy, \eqref{eq:guardbound} & larger \code{guard}\\
+\code{Solver<float>} & $\varepsilon\ge3\cdot10^{-5}$. EFIE: with more than about 57 edges for each wavelength ($\varepsilon=10^{-4}$) or 31 edges ($3\cdot10^{-5}$) the guard keeps loop currents up to the root, the factors need more than half of the memory in double, and the LU can be slower. Weak pivots next to full couplings: error up to about $\varepsilon$ times the condition, more than 100 times that of double (Section~\ref{sec:single}) & \code{Solver<double>}\\
 scaling & $D$ is symmetric. If the rows and the columns need different factors, for example $\Delta A_0\Delta^{-1}$ with $\Delta_{ii}$ between $10^{-3}$ and $10^3$, the error can be 80\,$\varepsilon$, and \code{condition_estimate} can be 26 times too low & scale the matrix before the solver\\
 scaling, near field & $D$ sees near blocks only. If the largest entry of a row is in the far field, the error of $A_{\mathcal H^2}$ can be $1900\,\varepsilon$ & smaller \code{eta}; \code{equilibrate} false\\
 leaf size & a cut at a gap can make a leaf larger than \code{nleaf} (Section~\ref{sec:split}) & \code{gap} 0\\

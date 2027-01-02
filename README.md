@@ -102,6 +102,21 @@ void run(const ph2::Kernel& a, const ph2::Mat& b) {  // after MPI_Init_thread wi
 }
 ```
 
+Single precision for the blocks and the factors; kernel, vectors and all other calls are the same, in double:
+
+```cpp
+  ph2::Solver<float> s(a, o);                      // eps 3e-5 or more
+```
+
+A class member or a function parameter needs the type `ph2::Solver<>` (double) or `ph2::Solver<float>`. `ph2_run`:
+`precision single`. Handbook: "Single and double precision".
+
+| item | `Solver<float>` |
+|---|---|
+| memory | half for the factors (table in "Results"); up to that of double for points that almost coincide |
+| error | limit as in double: about `eps` times the condition. Equal to double in "Results"; can be more than 100 times larger for weak pivots: points that almost coincide, small diagonal blocks next to large blocks |
+| EFIE with more than about 57 (`eps` 1e-4) or 31 (3e-5) edges for each wavelength | the root grows with N: less gain; with 100 edges the LU is slower than in double |
+
 Large problems: fill `ph2::Local` from `s.dofs()`, the DoF number of each local row, without the full vector. A `Local`
 is only for the solver that gave it.
 
@@ -155,6 +170,21 @@ LU, default options, `eps` 1e-4, 1 thread.
 | RWG, CFIE sphere | 12 000 | 10 | 1 | 2 304 | 78.3 | 66.3 |
 | RWG, CFIE sphere | 12 000 | 10 | 4 | 2 304 | 73.6 | 62.6 |
 | RWG, CFIE sphere | 48 000 | 10 | 1 | 36 864 | 96.2 | 93.1 |
+
+<!-- MEASURE again: OMP_NUM_THREADS=1 build/release/ph2_run case ellipsoid n 16000 k 5 precision double (single); case rwg n 14 (n 20) k 3 alpha 0.5; case rwg n 20 k 3 alpha 1 -->
+Single against double precision: `eps` 1e-4, 1 thread, 5 runs or more, least to largest value. Error of x in units of
+`eps`.
+
+| kernel | N | k (1/m) | precision | build (s) | LU (s) | solve (s) | factors (MB) | process (MB) | error |
+|---|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| point kernel | 16 000 | 5 | double | 2.0 to 2.1 | 1.64 to 1.70 | 0.036 to 0.039 | 263 | 322 to 323 | 0.43 |
+| point kernel | 16 000 | 5 | single | 1.8 to 2.2 | 1.46 to 1.60 | 0.020 to 0.023 | 131 | 175 | 0.44 |
+| RWG, CFIE sphere | 5 880 | 3 | double | 7.6 to 8.4 | 1.75 to 1.97 | 0.023 to 0.024 | 174 | 293 to 295 | 0.13 |
+| RWG, CFIE sphere | 5 880 | 3 | single | 7.4 to 7.6 | 1.31 to 1.33 | 0.012 to 0.013 | 87 | 161 to 162 | 0.14 |
+| RWG, CFIE sphere | 12 000 | 3 | double | 15.8 to 16.1 | 4.32 to 4.40 | 0.048 to 0.052 | 380 | 575 to 578 | 0.20 |
+| RWG, CFIE sphere | 12 000 | 3 | single | 15.4 to 16.4 | 3.22 to 3.36 | 0.028 to 0.031 | 190 | 305 to 306 | 0.21 |
+| RWG, EFIE sphere | 12 000 | 3 | double | 11.5 to 11.7 | 4.97 to 5.08 | 0.051 to 0.055 | 407 | 606 to 608 | 4.2 |
+| RWG, EFIE sphere | 12 000 | 3 | single | 11.0 to 11.5 | 3.71 to 3.94 | 0.030 to 0.034 | 203 | 320 to 321 | 4.1 |
 
 Plan 53 to 65 kB of memory for each RWG unknown (CFIE sphere, `eps` 1e-4, 1 process). The far field of the RWG sphere
 with N = 12 000 agrees with the Mie series to 0.6 %. No run on more than 1 node or 4 cores exists: handbook, "All limits".

@@ -61,17 +61,76 @@ TEST(factor_gives_the_free_memory_back) {
 }
 #endif
 
-TEST(error_follows_the_tolerance) {
+TEST_BOTH(error_follows_the_tolerance) {
   const PointKernel a(ellipsoid(1500, {1, 0.6, 0.35}), 5);
   const Mat b = rhs(a.size(), 2), ref = dense_solve(dense(a), b);
-  for (double eps : {1e-3, 1e-5, 1e-7}) {
-    Options o;
-    o.eps = eps, o.nleaf = 32;
-    Solver s(a, o);
-    s.build();
-    s.factor();
-    CHECK_LE(rel_diff(s.gather(s.solve(s.scatter(b))), ref), 0.5 * eps);  // 0.23; with eps in the LU: 0.65 at 1e-3
+  for (double eps : std::same_as<T, double> ? std::array{1e-3, 1e-5, 1e-7} : std::array{1e-3, 1e-4, 3e-5})
+    CHECK_LE(rel_diff(run<T>(a, options(eps), b).x, ref), 0.5 * eps);  // 0.23; with eps in the LU: 0.65 at 1e-3
+}
+
+// A Gram in single gives larger ranks and factors.  (sec:single)
+TEST(single_has_the_ranks_of_double_and_half_of_its_bytes) {
+  const auto a = body(1500);
+  const Mat b = rhs(1500, 1);
+  const Result d = run(*a, options(3e-5), b), s = run<float>(*a, options(3e-5), b);
+  for (Side side : {kRow, kCol}) {
+    const auto total = [&](const Result& r) { return std::accumulate(r.rank[side].begin(), r.rank[side].end(), 0.0); };
+    CHECK_LE(total(s), 1.01 * total(d));
   }
+  CHECK_LE(sum(double(s.st.b_factor)), 0.51 * sum(double(d.st.b_factor)));
+  CHECK_LE(sum(double(s.st.b_h2)), 0.505 * sum(double(d.st.b_h2)));
+}
+// Pairs of almost equal points give pivots of the size d.  d 1e-4: 15 eps with the guard of double (eq:singleguard);
+// d 1.5e-2: 2.4 eps without the SVD in each box (eq:singlenoise).
+TEST(single_has_a_larger_guard) {
+  const Mat b = rhs(2000, 1);
+  for (const auto& [d, eps, factor] : {std::tuple(1e-4, 1e-4, 0.5), {1.5e-2, 3e-5, 1.0}}) {
+    const auto a = coincident(1000, 2, d);
+    within("d " + sci(d), rel_diff(run<float>(*a, options(eps), b).x, dense_solve(dense(*a), b)), factor * eps);
+  }
+}
+// The range of single is 1e-38 to 1e38.  A power of 2 in a column of the vector, or in the matrix, gives the same power
+// in the result, bit for bit.
+Mat times(Mat m, int power) {  // column j times 2^(power (j - 1))
+  for (int j = 0; j < m.cols(); j++)
+    for (int i = 0; i < m.rows(); i++) m(i, j) *= std::exp2(power * (j - 1));
+  return m;
+}
+TEST(single_takes_vectors_of_each_size) {
+  const auto a = body(600);
+  Options o = options(1e-3);
+  o.keep_h2 = true;
+  Solver<float> s(*a, o);
+  s.build(), s.factor();
+  const Mat b = rhs(600, 3);
+  const Local one = s.scatter(b), all = s.scatter(times(b, 150));
+  CHECK(abs_diff(times(s.gather(s.solve(all)), -150), s.gather(s.solve(one))) == 0);
+  CHECK(abs_diff(times(s.gather(s.apply(all)), -150), s.gather(s.apply(one))) == 0);
+}
+TEST(single_takes_a_matrix_of_each_size) {
+  const auto g = body(600);
+  Options o = options(1e-3);
+  o.equilibrate = false;
+  const auto x = [&](double f) {  // (f A)^-1 f b
+    const Formula a(g->points(), [&](int i, int j, double) {
+      Mat e(1, 1);
+      g->block({i}, {j}, e);
+      return f * e(0, 0);
+    });
+    Mat b = rhs(600, 1);
+    for (int i = 0; i < 600; i++) b(i, 0) *= f;
+    return run<float>(a, o, b).x;
+  };
+  const Mat ref = x(1);
+  for (double f : {0x1p-200, 0x1p-120, 0x1p200}) CHECK(abs_diff(x(f), ref) == 0);
+}
+TEST(single_has_a_least_eps_and_a_least_guard) {
+  const auto a = body(60);
+  CHECK_THROWS(Solver<float>(*a, options(2.9e-5)), std::invalid_argument);
+  Options o = options(3e-5);
+  CHECK(Solver<float>(*a, o).context().opt.guard == 0x1p-24 / 3e-5);
+  o.guard = 0.3;
+  CHECK(Solver<float>(*a, o).context().opt.guard == 0.3);
 }
 
 // ctest sets OPENBLAS_NUM_THREADS=1; a user does not.  With more BLAS threads the LU needs 2.8 times the time.
@@ -83,7 +142,7 @@ TEST(solver_uses_1_blas_thread) {
   CHECK(openblas_get_num_threads() == 1);
 }
 // P processes with t threads against 1 process with 1 thread: many levels, and boxes that split into tasks.
-TEST(solution_has_the_same_bits_as_on_one_process) {
+TEST_BOTH(solution_has_the_same_bits_as_on_one_process) {
   struct Run {
     Mat x, y;  // solution, H2 product
     std::int64_t factors;  // bytes on this process
@@ -95,7 +154,7 @@ TEST(solution_has_the_same_bits_as_on_one_process) {
     o.nleaf = nleaf;
     const Mat b = rhs(n, 1);
     const auto run = [&](MPI_Comm c) {
-      Solver s(a, o, c);
+      Solver<T> s(a, o, c);
       s.build();
       const Local bl = s.scatter(b);
       Run r{{}, s.gather(s.apply(bl)), 0};
@@ -149,7 +208,7 @@ TEST(const_solver_gives_products_and_solutions) {
   s.build();
   s.factor();
   const Mat b = rhs(n2, 1);
-  const auto product_of_the_solution = [&](const Solver& c) { return c.gather(c.apply(c.solve(c.scatter(b)))); };
+  const auto product_of_the_solution = [&](const Solver<>& c) { return c.gather(c.apply(c.solve(c.scatter(b)))); };
   CHECK_LE(rel_diff(product_of_the_solution(s), b), 1e-3);
 }
 
@@ -226,11 +285,11 @@ TEST(user_frees_its_communicator) {
 
 // A copy or a move breaks the references to the context.  A temporary kernel dies before the solver.
 TEST(solver_has_1_place) {
-  CHECK(!std::is_copy_constructible_v<Solver> && !std::is_move_constructible_v<Solver>);
+  CHECK(!std::is_copy_constructible_v<Solver<>> && !std::is_move_constructible_v<Solver<>>);
   CHECK(!std::is_copy_constructible_v<Context> && !std::is_move_constructible_v<Context>);
-  CHECK(!(std::is_constructible_v<Solver, PointKernel, Options>));
-  CHECK((std::is_constructible_v<Solver, const PointKernel&, Options>));
-  CHECK((std::is_same_v<decltype(std::declval<Solver&>().context()), const Context&>));  // options: checked 1 time
+  CHECK(!(std::is_constructible_v<Solver<>, PointKernel, Options>));
+  CHECK((std::is_constructible_v<Solver<>, const PointKernel&, Options>));
+  CHECK((std::is_same_v<decltype(std::declval<Solver<>&>().context()), const Context&>));  // options: checked 1 time
 }
 
 // A full vector has another order: it is no local part, also on 1 process and in braces.
@@ -238,9 +297,9 @@ template <class T>
 concept TakesMatInBraces = requires(void f(const T&), const Mat& full) { f({full}); };
 static_assert(TakesMatInBraces<Mat> && !TakesMatInBraces<Local>);
 TEST(local_part_of_a_vector) {
-  CHECK(!(std::is_invocable_v<decltype(&Solver::solve), Solver, Mat>));
-  CHECK(!(std::is_invocable_v<decltype(&Solver::apply), Solver, Mat>));
-  CHECK((std::is_invocable_v<decltype(&Solver::solve), Solver, Local>));
+  CHECK(!(std::is_invocable_v<decltype(&Solver<>::solve), Solver<>, Mat>));
+  CHECK(!(std::is_invocable_v<decltype(&Solver<>::apply), Solver<>, Mat>));
+  CHECK((std::is_invocable_v<decltype(&Solver<>::solve), Solver<>, Local>));
   const auto a = body(n2);
   const Solver s(*a, levels2(1e-4));
   const Mat full = random(n2, 2, 1);

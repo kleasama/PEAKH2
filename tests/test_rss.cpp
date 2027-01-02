@@ -13,8 +13,9 @@ using namespace ref;
 namespace {
 Mat reference(const Kernel& a) { return dense_solve(dense(a), rhs(a.size(), 2)); }
 // Solution error against dense LU <= factor * eps.  ref: reference(a), for more than 1 run with the same matrix.
+template <Precision T = double>
 Result check_solve(const std::string& name, const Kernel& a, const Options& o, double factor, const Mat& ref = {}) {
-  Result r = run(a, o, rhs(a.size(), 2));
+  Result r = run<T>(a, o, rhs(a.size(), 2));
   within(name, rel_diff(r.x, ref.empty() ? reference(a) : ref), factor * o.eps);
   return r;
 }
@@ -143,6 +144,7 @@ TEST(all_diagonal_blocks_are_tiny) {
     return (leaf[i] == leaf[j] ? 1e-14 : 1) * (double(j == twin[i]) + g);
   });
   CHECK_LE(check_solve("siblings", a, o, 0.04).st.root_size, 150);
+  CHECK_LE(check_solve<float>("siblings, single", a, o, 0.04).st.root_size, 150);
 }
 
 // Without D the scale s is that of the matrix.  With s = 1 all pivots are weak, and the root is the whole matrix.
@@ -527,6 +529,7 @@ TEST(rwg_systems_against_dense_lu) {
   CHECK_LE(rank / size, 0.8);  // 0.7; at 1 the case is only a dense LU
   if (check::procs() > 1) return;  // the bits do not depend on the processes
   check_solve("efie", RwgKernel(icosphere(5, {1, 1, 1}), 2, 1), options(1e-4, 30), 0.8);
+  check_solve<float>("efie, single", RwgKernel(icosphere(5, {1, 1, 1}), 2, 1), options(1e-4, 30), 0.8);
   check_solve("efie, open plate", RwgKernel(plate(12, 12, 1, 1), 6, 1), options(1e-3, 30), 1.5);
 }
 #endif

@@ -10,7 +10,7 @@
   doc: [sec:single, tab:precision]
   src: [src/dense.hpp#Precision, src/dense.hpp#Gram, src/dense.cpp#in_double, src/dense.cpp#rounded]
   uses: [dense.mat]
-  tests: [test.dense]
+  tests: [test.dense, test.single]
 - id: dense.mem
   is: byte account of all matrices of the process; current and peak
   doc: [sec:keys]

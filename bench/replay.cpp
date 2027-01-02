@@ -39,7 +39,7 @@ const std::vector<args::Option> kOptions = {
 struct Record {
   Problem problem;
   std::unique_ptr<Kernel> kernel;
-  std::unique_ptr<Solver> solver;
+  std::unique_ptr<Solver<>> solver;
   double t_build = 0, t_solve = 0;
   std::vector<int> active, kept;                         // as in Factors
   std::array<std::vector<int>, 2> id, rank;              // [side]: sizes of the bases after ID and recompression
@@ -53,7 +53,7 @@ struct Record {
 };
 
 // Least time of 3 solves with 1 right-hand side.
-double solve_time(const Solver& s, int n) {
+double solve_time(const Solver<>& s, int n) {
   Local b{Mat(n, 1)};
   for (int i = 0; i < n; i++) b.m(i, 0) = 1;
   double best = 1e300;
@@ -72,7 +72,7 @@ Record record(const Problem& problem, Options o) {
   r.problem = problem;
   r.kernel = make_kernel(problem);
   const double t0 = MPI_Wtime();
-  r.solver = std::make_unique<Solver>(*r.kernel, o, MPI_COMM_SELF);
+  r.solver = std::make_unique<Solver<>>(*r.kernel, o, MPI_COMM_SELF);
   r.solver->build();
   r.t_build = MPI_Wtime() - t0;
   r.solver->factor();

@@ -12,11 +12,39 @@ namespace ph2 {
 namespace {
 // The larger value; a NaN stays.
 double larger(double a, double b) { return b > a || std::isnan(b) ? b : a; }
+// x <- f(x), f linear, in the precision T.  The range of single is 1e-38 to 1e38: a power of 2, which keeps the
+// digits, first brings the largest entry of each column to about 1.
+template <Precision T, class F>
+void in_precision(MPI_Comm c, Mat& x, const F& f) {
+  if constexpr (std::same_as<T, double>) {
+    f(x);
+  } else {
+    std::vector<double> size(x.cols(), 0.0);
+    const auto each = [&](const auto& g) {
+      for (int j = 0; j < x.cols(); j++)
+        for (int i = 0; i < x.rows(); i++) g(x(i, j), size[j]);
+    };
+    each([](cplx v, double& s) { s = std::max(s, std::abs(v)); });
+    MPI_Allreduce(MPI_IN_PLACE, size.data(), x.cols(), MPI_DOUBLE, MPI_MAX, c);
+    for (double& s : size) s = s > 0 ? std::exp2(std::ilogb(s)) : 1;
+    each([](cplx& v, double s) { v /= s; });
+    Matrix<T> y = rounded<T>(std::move(x));
+    f(y);
+    x = in_double(y);
+    each([](cplx& v, double s) { v *= s; });
+  }
+}
 }  // namespace
 
-Solver::Solver(const Kernel& a, const Options& opt, MPI_Comm comm) : c_(a, opt, comm) { set_blas_threads(1); }
+template <Precision T> Solver<T>::Solver(const Kernel& a, const Options& opt, MPI_Comm comm) : c_(a, opt, comm) {
+  set_blas_threads(1);
+  if (std::same_as<T, double>) return;
+  // On all processes: the options are equal.
+  if (opt.eps < 3e-5) throw std::invalid_argument("Options: eps below 3e-5 needs Solver<double>");
+  c_.opt.guard = std::max(opt.guard, 0x1p-24 / opt.eps);  // (eq:singleguard)
+}
 
-void Solver::check(const Mat& x, std::int64_t rows) const {
+template <Precision T> void Solver<T>::check(const Mat& x, std::int64_t rows) const {
   together(c_.comm, [&] {
     if (x.rows() != rows)
       throw std::invalid_argument("Solver: " + std::to_string(x.rows()) + " rows, not " + std::to_string(rows));
@@ -28,18 +56,18 @@ void Solver::check(const Mat& x, std::int64_t rows) const {
   share_max(c_.comm, bad);
   if (bad[0]) throw std::invalid_argument("Solver: a value of a vector is not finite");
 }
-void Solver::times_d(Mat& x) const {
+template <Precision T> void Solver<T>::times_d(Mat& x) const {
   const int a = c_.local_range().first;
   for (int j = 0; j < x.cols(); j++)
     for (int i = 0; i < x.rows(); i++) x(i, j) *= c_.d[a + i];
 }
-void Solver::divide_by_d(Mat& x) const {
+template <Precision T> void Solver<T>::divide_by_d(Mat& x) const {
   const int a = c_.local_range().first;
   for (int j = 0; j < x.cols(); j++)
     for (int i = 0; i < x.rows(); i++) x(i, j) *= 1 / c_.d[a + i];
 }
 
-void Solver::build() {
+template <Precision T> void Solver<T>::build() {
   f_.reset();
   blocks_ = false;
   const double t = c_.st.t_symbolic;
@@ -51,61 +79,61 @@ void Solver::build() {
     ~Free() { c.memory.reset(); }
   } at_end{c_};
   guarded(c_.comm, [&] {
-    h_ = H2<double>();
+    h_ = H2<T>();
     c_.memory = c_.a.with_memory();
-    h_ = build_h2<double>(c_);
+    h_ = build_h2<T>(c_);
     recompress(c_, h_);
     build_near(c_, h_);
   });
   blocks_ = true;
   c_.st.b_h2 = h_.bytes();
 }
-void Solver::factor() {
+template <Precision T> void Solver<T>::factor() {
   if (!blocks_) throw std::logic_error("Solver: build() first");
   blocks_ = c_.opt.keep_h2;
   f_.reset();
-  guarded(c_.comm, [&] { f_ = std::make_unique<Rss<double>>(c_, h_); });
-  if (!blocks_) h_.near = BlockMap<double>(), h_.coup = BlockMap<double>();
-  mem::release();  // the pages of the H2<double> and work blocks go back to the system
+  guarded(c_.comm, [&] { f_ = std::make_unique<Rss<T>>(c_, h_); });
+  if (!blocks_) h_.near = BlockMap<T>(), h_.coup = BlockMap<T>();
+  mem::release();  // the pages of the H2 and work blocks go back to the system
   c_.st.b_peak = mem::peak();
 }
-const H2<double>& Solver::h2() const {
+template <Precision T> const H2<T>& Solver<T>::h2() const {
   if (!blocks_ && !f_) throw std::logic_error("Solver: build() first");
   return h_;
 }
-const Rss<double>& Solver::rss() const {
+template <Precision T> const Rss<T>& Solver<T>::rss() const {
   if (!f_) throw std::logic_error("Solver: factor() first");
   return *f_;
 }
-Local Solver::solve(const Local& b) const {
-  const Rss<double>& lu = rss();
+template <Precision T> Local Solver<T>::solve(const Local& b) const {
+  const Rss<T>& lu = rss();
   check(b.m, rows());
   Local x;
   guarded(c_.comm, [&] {
     x = b;
     times_d(x.m);
-    lu.solve(x.m);
+    in_precision<T>(c_.comm, x.m, [&](Matrix<T>& v) { lu.solve(v); });
     times_d(x.m);
   });
   return x;
 }
-Local Solver::apply(const Local& x) const {
+template <Precision T> Local Solver<T>::apply(const Local& x) const {
   if (!blocks_) throw std::logic_error("Solver: no H2 blocks (build() first; keep_h2 for products after factor())");
   check(x.m, rows());
   Local y;
   guarded(c_.comm, [&] {
     y = x;
     divide_by_d(y.m);
-    y.m = h2_apply(c_, h_, y.m);
+    in_precision<T>(c_.comm, y.m, [&](Matrix<T>& v) { v = h2_apply(c_, h_, v); });
     divide_by_d(y.m);
   });
   return y;
 }
-std::vector<int> Solver::dofs() const {
+template <Precision T> std::vector<int> Solver<T>::dofs() const {
   const auto [a, b] = c_.local_range();
   return {c_.tree.perm.begin() + a, c_.tree.perm.begin() + b};
 }
-Local Solver::scatter(const Mat& full) const {
+template <Precision T> Local Solver<T>::scatter(const Mat& full) const {
   check(full, c_.tree.n);
   Local x;
   guarded(c_.comm, [&] {
@@ -116,7 +144,7 @@ Local Solver::scatter(const Mat& full) const {
   });
   return x;
 }
-Mat Solver::gather(const Local& x) const {
+template <Precision T> Mat Solver<T>::gather(const Local& x) const {
   check(x.m, rows());
   Mat full;
   guarded(c_.comm, [&] {
@@ -128,7 +156,7 @@ Mat Solver::gather(const Local& x) const {
   });
   return full;
 }
-double Solver::sampled_residual(const Local& x, const Local& b, int count) const {
+template <Precision T> double Solver<T>::sampled_residual(const Local& x, const Local& b, int count) const {
   check(x.m, rows()), check(b.m, rows());
   if (x.m.cols() != b.m.cols() || !equal_on_all(c_.comm, std::uint64_t(count)) || count < 1)
     throw std::invalid_argument("Solver: sampled_residual() needs equal columns and 1 count > 0 for all processes");
@@ -161,8 +189,8 @@ double Solver::sampled_residual(const Local& x, const Local& b, int count) const
   });
   return worst;
 }
-double Solver::condition_estimate() const {
-  const Rss<double>& lu = rss();
+template <Precision T> double Solver<T>::condition_estimate() const {
+  const Rss<T>& lu = rss();
   double growth = 0;
   guarded(c_.comm, [&] {
     Mat v(rows(), 1);
@@ -176,11 +204,14 @@ double Solver::condition_estimate() const {
     for (int step = 0; step < 3; step++) {
       const double size = norm();
       for (int i = 0; i < v.rows(); i++) v(i, 0) /= size;
-      lu.solve(v);
+      in_precision<T>(c_.comm, v, [&](Matrix<T>& w) { lu.solve(w); });
       growth = larger(growth, norm());
     }
   });
   return growth * c_.scale;
 }
+
+template class Solver<float>;
+template class Solver<double>;
 
 }  // namespace ph2

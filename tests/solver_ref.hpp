@@ -252,8 +252,9 @@ struct Result {
   Tree tree;
   Lists lists;
 };
-inline Result run(const Kernel& a, const Options& o, const Mat& b) {
-  Solver s(a, o);
+template <Precision T = double>
+Result run(const Kernel& a, const Options& o, const Mat& b) {
+  Solver<T> s(a, o);
   s.build();
   Result r{{}, {}, s.h2().rank, {}, s.context().tree, s.context().lists};
   s.factor();

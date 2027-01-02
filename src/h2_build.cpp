@@ -167,10 +167,17 @@ template <Precision T> void diagonal_blocks(Context& c, H2<T>& h) {
   pfor(std::int64_t(leaves.size()), [&](std::int64_t i) {
     norm[i] = norm2(at(near, key(Kind::Near, leaves[i], leaves[i])));
   });
-  for (auto& [k, m] : near) h.near[k] = rounded<T>(std::move(m));
   c.scale = c.opt.equilibrate ? 1 : 0;  // the largest near entry of a row of D A D is about 1, in any near block
   for (double v : norm) c.scale = std::max(c.scale, v);
   MPI_Allreduce(MPI_IN_PLACE, &c.scale, 1, MPI_DOUBLE, MPI_MAX, c.comm);
+  // Single without equilibrate(): D is 1 power of 2, which brings the entries into the range of single; s: 1/2 to 4.
+  if (std::same_as<T, float> && !c.opt.equilibrate && c.scale > 0) {
+    const double d = std::exp2(-std::ilogb(c.scale) / 2);
+    c.d.assign(c.tree.n, d), c.scale *= d * d;
+    for (auto& [k, m] : near)
+      for (std::int64_t i = 0; i < m.size(); i++) m.data()[i] *= d * d;
+  }
+  for (auto& [k, m] : near) h.near[k] = rounded<T>(std::move(m));
 }
 
 // Coupling block A(i, j).  The 2 samples have a part of its entries.

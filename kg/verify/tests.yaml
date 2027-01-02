@@ -8,10 +8,21 @@
   src: [tests/data.hpp, tests/solver_ref.hpp]
   uses: [test.harness]
 - id: test.accuracy
-  is: "error against dense LU: <= 0.5 eps for 1e-3, 1e-5, 1e-7 (test_solver); <= 0.15 to 5 eps (test_rss)"
+  is: "error against dense LU, double and single: <= 0.5 eps (test_solver); <= 0.15 to 5 eps (test_rss)"
   doc: [tab:tests, sec:accuracy]
   src: [tests/test_solver.cpp#error_follows_the_tolerance, tests/test_rss.cpp#error_against_dense_lu,
         tests/test_rss.cpp#rwg_systems_against_dense_lu]
+  uses: [test.harness, test.reference]
+- id: test.single
+  is: "Solver<float>: ranks of double, half of the bytes, guard for near-equal points, range, smallest eps"
+  doc: [tab:tests, sec:single]
+  src: [tests/test_solver.cpp#single_has_the_ranks_of_double_and_half_of_its_bytes,
+        tests/test_solver.cpp#single_has_a_larger_guard,
+        tests/test_solver.cpp#single_has_a_least_eps_and_a_least_guard,
+        tests/test_solver.cpp#single_takes_vectors_of_each_size,
+        tests/test_solver.cpp#single_takes_a_matrix_of_each_size,
+        tests/test_dense.cpp#gram_of_a_single_matrix_has_the_digits_of_double,
+        tests/test_rss.cpp#fill_grams_are_in_double]
   uses: [test.harness, test.reference]
 - id: test.bits
   is: solution on P processes and t threads has the bits of 1 process

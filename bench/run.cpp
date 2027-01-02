@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <numeric>
 #include <stdexcept>
@@ -34,6 +35,7 @@ const std::vector<args::Option> kOptions = {
     {"alpha", "0.5", "rwg, rwg_cube: 1 EFIE, 0 MFIE, between: CFIE"},
     {"distance", "0.1", "plates: distance of the 2 plates (m)"},
     {"nrhs", "1", "right-hand sides"},
+    {"precision", "double", "of the blocks and the factors: double or single"},
     {"dense", "0", "1: also the error against dense LU on process 0"},
 };
 
@@ -41,6 +43,7 @@ struct Input {
   bench::Problem problem;
   Options options;
   int nrhs = 1;
+  std::string precision;
   bool dense = false;
   std::unique_ptr<Kernel> kernel;
 };
@@ -52,6 +55,8 @@ Input read(int argc, char** argv) {
   in.problem = {v.at("case"), args::number<int>("n", v.at("n"), 1), real("k"), real("alpha"), real("distance")};
   in.options = args::solver_options(v);
   in.nrhs = args::number<int>("nrhs", v.at("nrhs"), 1);
+  in.precision = v.at("precision");
+  if (in.precision != "double" && in.precision != "single") throw std::invalid_argument("precision: double or single");
   in.dense = args::number<bool>("dense", v.at("dense"));
   in.kernel = bench::make_kernel(in.problem);
   return in;
@@ -88,6 +93,7 @@ std::vector<Output> outputs(const Input& in, const Run& r) {
       {"case", in.problem.name, "\"%s\"", "name of the problem"},
       {"N", double(r.n), "%.0f", "unknowns"},
       {"k", in.problem.k, "%g", "wave number (1/m)"},
+      {"precision", in.precision, "\"%s\"", "of the blocks and the factors"},
       {"eps", in.options.eps, "%g", "tolerance"},
       {"eta", in.options.eta, "%g", "admissibility"},
       {"P", double(r.procs), "%.0f", "processes"},
@@ -209,7 +215,8 @@ double common_time() {
 }
 
 // t0: time before the constructor of s.
-Run measure(Solver& s, const Input& in, double t0, int rank) {
+template <Precision T>
+Run measure(Solver<T>& s, const Input& in, double t0, int rank) {
   Run r;
   r.n = in.kernel->size();
   MPI_Comm_size(MPI_COMM_WORLD, &r.procs);
@@ -244,6 +251,14 @@ Run measure(Solver& s, const Input& in, double t0, int rank) {
   return r;
 }
 
+// The constructor of the solver checks the options.  The result does the rest of the run.
+template <Precision T>
+std::function<Run()> start(const Input& in, int rank) {
+  const double t0 = common_time();
+  const auto s = std::make_shared<Solver<T>>(*in.kernel, in.options);
+  return [=, &in] { return measure(*s, in, t0, rank); };
+}
+
 // Exit code of the program.
 int run(int argc, char** argv) {
   int rank;
@@ -253,17 +268,15 @@ int run(int argc, char** argv) {
     return 0;
   }
   Input in;
-  std::unique_ptr<Solver> s;
-  double t0 = 0;
+  std::function<Run()> measure_all;
   try {
     together(MPI_COMM_WORLD, [&] { in = read(argc, argv); });
-    t0 = common_time();
-    s = std::make_unique<Solver>(*in.kernel, in.options);
+    measure_all = in.precision == "double" ? start<double>(in, rank) : start<float>(in, rank);
   } catch (const std::exception& e) {  // on all processes
     if (rank == 0) std::fprintf(stderr, "ph2_run: %s (ph2_run help: options and keys)\n", e.what());
     return 2;
   }
-  print_line(outputs(in, measure(*s, in, t0, rank)), rank);
+  print_line(outputs(in, measure_all()), rank);
   return 0;
 }
 }  // namespace
