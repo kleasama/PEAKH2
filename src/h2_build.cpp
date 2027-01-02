@@ -41,7 +41,7 @@ struct BothBlocks {
   Mat *there, *back;
 };
 // The near blocks (x, x) of this process, or all others.  1 call takes up to 6 boxes y.
-void fill_near(Context& c, BlockMap& near, bool diagonal) {
+void fill_near(Context& c, BlockMap<double>& near, bool diagonal) {
   constexpr int most = 6;
   const auto block = [&](int x, int y) { return c.mine(x) ? &near[key(Kind::Near, x, y)] : nullptr; };
   std::vector<std::vector<BothBlocks>> calls;
@@ -111,7 +111,8 @@ void scale_leaf(const Context& c, int x, const Mat& diagonal, NearView& v, std::
 }
 
 // 1 step of eq:maxscaling for all leaves.
-void scaling_step(Context& c, const std::vector<int>& leaves, const BlockMap& near, std::vector<NearView>& view) {
+void scaling_step(Context& c, const std::vector<int>& leaves, const BlockMap<double>& near,
+                  std::vector<NearView>& view) {
   std::vector<double> next(c.tree.n, 0.0);
   pfor(std::int64_t(leaves.size()), [&](std::int64_t i) {
     const int x = leaves[i];
@@ -130,7 +131,7 @@ void scaling_step(Context& c, const std::vector<int>& leaves, const BlockMap& ne
 // D: the largest near entry of each row and column of D A D is about 1.  The rule sees the leaf diagonal blocks
 // (`near`) and, for each other near leaf, 1 row and 1 column.  If these show a larger entry than the diagonal
 // block (blocks of field pairs can be 0 or tiny), the leaf reads its near blocks in full.  (eq:maxscaling, eq:weakleaf)
-void equilibrate(Context& c, BlockMap& near) {
+void equilibrate(Context& c, BlockMap<double>& near) {
   const auto leaves = c.homes(c.tree.depth);
   std::vector<NearView> view(leaves.size());
   for (bool all : {false, true}) {
@@ -201,7 +202,7 @@ void couplings(Context& c, H2& h, Kept& kept, int level) {
   const Timer timer{c.st.t_coup};
   const Owner& o = c.owner;
   Exchange ex(c.comm);
-  BlockMap own, got;
+  BlockMap<double> own, got;
   std::vector<BothBlocks> tasks;
   add_to_owners(c, level, ex, skeleton_key);
   for (int x : c.homes(level))
@@ -209,7 +210,7 @@ void couplings(Context& c, H2& h, Kept& kept, int level) {
       const Mat m = std::move(kept.far[s][x]);
       const auto v = numbers(m);
       const auto below = [&](int j) { return int(std::lower_bound(v.begin(), v.end(), j) - v.begin()); };
-      own[skeleton_key(x, s)] = pack_ints(h.skeleton[s][x]);
+      own[skeleton_key(x, s)] = pack_ints<double>(h.skeleton[s][x]);
       for (int y : c.lists.far[x]) {
         const int a = below(c.tree.beg[y]), b = below(c.tree.end[y]);
         own[part_key(x, y, s)] = m.block(0, a, m.rows(), b - a);

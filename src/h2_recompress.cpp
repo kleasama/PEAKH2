@@ -15,7 +15,7 @@ Sides empty_sides(const Tree& t) { return {std::vector<Mat>(t.nodes()), std::vec
 // Key of the matrix of side s of box x in a message.
 std::uint64_t side_key(int x, Side s) { return key(Kind::Aux, x, s); }
 // Own matrix of side s of box x, or the received one.
-const Mat& pick(const Context& c, const Sides& own, const BlockMap& got, int x, Side s) {
+const Mat& pick(const Context& c, const Sides& own, const BlockMap<double>& got, int x, Side s) {
   return c.mine(x) ? own[s][x] : at(got, side_key(x, s));
 }
 // Basis of a leaf box x from the ID.
@@ -29,8 +29,8 @@ Mat transfer(const H2& h, int x, int b, Side s) {
   return id_rows(h.order[s][x], h.basis[s][x], b ? rank[2 * x] : 0, rank[2 * x + b]);
 }
 // Messages: the matrices of the children go to the homes of the boxes of a level.
-BlockMap from_children(Context& c, const Sides& m, int level) {
-  BlockMap got;
+BlockMap<double> from_children(Context& c, const Sides& m, int level) {
+  BlockMap<double> got;
   if (level == c.tree.depth) return got;
   Exchange ex(c.comm);
   for (int x : c.groups(level))
@@ -45,7 +45,7 @@ Sides basis_grams(Context& c, const H2& h) {
   const int leaf = c.tree.depth;
   Sides gram = empty_sides(c.tree);
   for (int l = leaf; l >= c.lists.top; l--) {
-    const BlockMap got = from_children(c, gram, l);
+    const BlockMap<double> got = from_children(c, gram, l);
     for_sides(c, l, [&](int x, Side s) {
       const Mat u = l == leaf ? leaf_basis(h, x, s) : Mat();
       Mat g = l == leaf ? mul(u, u, 'C') : Mat(h.rank[s][x], h.rank[s][x]);
@@ -62,8 +62,8 @@ Sides basis_grams(Context& c, const H2& h) {
 }
 
 // Message: the Grams of a level at the owners of the coupling blocks.
-BlockMap grams_at_owners(Context& c, const Sides& gram, int level) {
-  BlockMap got;
+BlockMap<double> grams_at_owners(Context& c, const Sides& gram, int level) {
+  BlockMap<double> got;
   if (c.procs == 1) return got;
   Exchange ex(c.comm);
   add_to_owners(c, level, ex, side_key);
@@ -71,7 +71,7 @@ BlockMap grams_at_owners(Context& c, const Sides& gram, int level) {
   return got;
 }
 // Term of C(x, y) in eq:weight: C Theta_y C^* for the rows of x, C^* Theta_x C for the columns of y.
-Mat weight_term(const Context& c, const H2& h, const Sides& gram, const BlockMap& got, int x, int y, Side s) {
+Mat weight_term(const Context& c, const H2& h, const Sides& gram, const BlockMap<double>& got, int x, int y, Side s) {
   const Mat& m = at(h.coup, key(Kind::Coup, x, y));
   Mat z = s == kRow ? mul(mul(m, unpack_herm(pick(c, gram, got, y, kCol))), m, 'N', 'C')
                     : mul(m, mul(unpack_herm(pick(c, gram, got, x, kRow)), m), 'C');
@@ -79,11 +79,11 @@ Mat weight_term(const Context& c, const H2& h, const Sides& gram, const BlockMap
   return z;
 }
 // Message: the terms from other owners at the homes, packed, key (WorkR or WorkC, x, y).
-BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap& got, int level) {
+BlockMap<double> remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap<double>& got, int level) {
   const Owner& o = c.owner;
   struct Task { int x, y; Side s; Mat* out; };
   std::vector<Task> tasks;
-  BlockMap out, in;
+  BlockMap<double> out, in;
   Exchange ex(c.comm);
   for (int x : c.groups(level))
     for (int y : c.lists.far[x]) {
@@ -103,10 +103,10 @@ BlockMap remote_terms(Context& c, const H2& h, const Sides& gram, const BlockMap
   return in;
 }
 // Parent terms E Z E^* of the boxes of a level: formed at the home of the parent.
-BlockMap parent_terms(Context& c, const H2& h, const Sides& weight, int level) {
+BlockMap<double> parent_terms(Context& c, const H2& h, const Sides& weight, int level) {
   struct Task { int x, b; Side s; Mat* out; };
   std::vector<Task> tasks;
-  BlockMap term;
+  BlockMap<double> term;
   if (level == c.lists.top) return term;
   Exchange ex(c.comm);
   for (int x : c.groups(level - 1))
@@ -125,8 +125,8 @@ BlockMap parent_terms(Context& c, const H2& h, const Sides& weight, int level) {
   return term;
 }
 // Terms of all coupling blocks of side s of box x, in ascending order of the partner.
-Mat far_weight(const Context& c, const H2& h, const Sides& gram, const BlockMap& got, const BlockMap& remote, int x,
-               Side s) {
+Mat far_weight(const Context& c, const H2& h, const Sides& gram, const BlockMap<double>& got,
+               const BlockMap<double>& remote, int x, Side s) {
   const int k = h.rank[s][x];
   Mat z(k, k);
   for (int y : c.lists.far[x]) {
@@ -140,8 +140,8 @@ Mat far_weight(const Context& c, const H2& h, const Sides& gram, const BlockMap&
 Sides weights(Context& c, const H2& h, Sides gram) {
   Sides weight = empty_sides(c.tree);
   for (int l = c.lists.top; l <= c.tree.depth; l++) {
-    const BlockMap got = grams_at_owners(c, gram, l), remote = remote_terms(c, h, gram, got, l);
-    const BlockMap parent = parent_terms(c, h, weight, l);
+    const BlockMap<double> got = grams_at_owners(c, gram, l), remote = remote_terms(c, h, gram, got, l);
+    const BlockMap<double> parent = parent_terms(c, h, weight, l);
     for_sides(c, l, [&](int x, Side s) {
       Mat z = far_weight(c, h, gram, got, remote, x, s);
       if (l > c.lists.top) z.add(0, 0, at(parent, side_key(x, s)));
@@ -159,7 +159,7 @@ Sides truncate(Context& c, H2& h, Sides weight) {
   const double e2 = c.opt.eps * c.opt.eps, cut = c.absolute_cut(c.opt.eps);
   Sides change = empty_sides(c.tree);
   for (int l = c.tree.depth; l >= c.lists.top; l--) {
-    const BlockMap got = from_children(c, change, l);
+    const BlockMap<double> got = from_children(c, change, l);
     for_sides(c, l, [&](int x, Side s) {
       Mat& u = h.basis[s][x];
       u = l == c.tree.depth ? leaf_basis(h, x, s)
@@ -185,8 +185,8 @@ Sides truncate(Context& c, H2& h, Sides weight) {
 
 // Coupling blocks in the new bases: Gamma_x C Gamma_y^*.  (eq:newcoupling)
 void project_couplings(Context& c, H2& h, const Sides& change) {
-  std::vector<BlockTask> tasks;
-  BlockMap got;
+  std::vector<BlockTask<double>> tasks;
+  BlockMap<double> got;
   Exchange ex(c.comm);
   for (int l = c.lists.top; l <= c.tree.depth; l++) {
     add_to_owners(c, l, ex, side_key);
@@ -195,7 +195,7 @@ void project_couplings(Context& c, H2& h, const Sides& change) {
         if (c.owner.own(x, y) == c.rank) tasks.push_back({x, y, &at(h.coup, key(Kind::Coup, x, y))});
   }
   ex.run([&](std::uint64_t k) -> const Mat& { return change[y_of(k)][x_of(k)]; }, got, c.st.c_build);
-  pfor_each(tasks, [&](const BlockTask& task) {
+  pfor_each(tasks, [&](const BlockTask<double>& task) {
     const auto [x, y, m] = task;
     *m = mul(mul(pick(c, change, got, x, kRow), *m), pick(c, change, got, y, kCol), 'N', 'C');
   });

@@ -16,7 +16,7 @@ struct Rss::Sweep {
   bool back = false;
   std::vector<std::size_t> next;  // [box]: its first step that is not complete
   std::vector<int> solved;        // [box]: the task of its unknowns if there is 1 process, else -1
-  BlockMap received, products;    // from other processes, for 1 colour: vectors, key (Vec, q); key (Aux, p, q)
+  BlockMap<double> received, products;    // from other processes, for 1 colour: vectors, key (Vec, q); key (Aux, p, q)
 
   // The vector of box q of a colour, and the boxes of a colour.
   const Mat& vector(int colour, int q) const {
@@ -39,7 +39,7 @@ Rss::Rss(Context& c, H2& h) : c_(c), f_(factorise(c, h)), colour_(c.tree.nodes()
         std::vector<Step>& steps = steps_[back][p];
         for (int q : c.lists.near[p]) {
           const int colour = !back ? colour_[q] : colour_[q] < colour_[p] ? -1 : colours - 1 - colour_[q];
-          const BlockMap& blocks = back ? lv.h : lv.g;
+          const BlockMap<double>& blocks = back ? lv.h : lv.g;
           const auto it = blocks.find(key(back ? Kind::H : Kind::G, p, q));
           steps.push_back({q, colour, it == blocks.end() ? nullptr : &it->second});
         }
@@ -160,8 +160,8 @@ void Rss::solve_box(Sweep& w, int p) const {
 void Rss::send_products(Sweep& w, const Factors::Level& lv, int colour) const {
   const Owner& o = c_.owner;
   Exchange segments(c_.comm), products(c_.comm);
-  BlockMap sent;
-  std::vector<BlockTask> tasks;
+  BlockMap<double> sent;
+  std::vector<BlockTask<double>> tasks;
   const auto add = [&](const std::vector<int>& boxes) {
     for (int p : boxes)
       for (int q : c_.lists.near[p]) {
@@ -177,7 +177,7 @@ void Rss::send_products(Sweep& w, const Factors::Level& lv, int colour) const {
   else if (w.back) for (const auto& boxes : lv.colours) add(boxes);
   w.received.clear(), w.products.clear();
   segments.run([&](std::uint64_t k) -> const Mat& { return w.vector(colour, x_of(k)); }, w.received, c_.st.c_solve);
-  pfor_each(tasks, [&](const BlockTask& t) {
+  pfor_each(tasks, [&](const BlockTask<double>& t) {
     *t.out = mul(at(w.back ? lv.h : lv.g, key(w.back ? Kind::H : Kind::G, t.x, t.y)), w.vector(colour, t.y));
   });
   products.run(std::move(sent), w.products, c_.st.c_solve);

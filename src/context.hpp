@@ -83,6 +83,6 @@ struct Context {
 
 // The segments s[child] of the children of a level go to the home of the parent (up) or back.  The messages count in
 // c_solve.  (sec:apply, alg:solve)
-void send_children(Context& c, int level, bool up, std::vector<Mat>& s);
+template <Precision T> void send_children(Context& c, int level, bool up, std::vector<Matrix<T>>& s);
 
 }  // namespace ph2

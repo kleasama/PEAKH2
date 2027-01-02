@@ -132,16 +132,18 @@ std::array<Mat, 2> Context::raw_entries(const Where& there, const Where& back) c
   return z;
 }
 
-void send_children(Context& c, int level, bool up, std::vector<Mat>& s) {
+template <Precision T> void send_children(Context& c, int level, bool up, std::vector<Matrix<T>>& s) {
   Exchange ex(c.comm);
   for (int p : c.groups(level))
     for (int child : {2 * p, 2 * p + 1}) {
       const int a = c.owner.home(child), b = c.owner.home(p);
       ex.add(key(Kind::Vec, child), up ? a : b, up ? b : a);
     }
-  BlockMap received;
-  ex.run([&](std::uint64_t k) -> const Mat& { return s[x_of(k)]; }, received, c.st.c_solve);
+  BlockMap<T> received;
+  ex.run([&](std::uint64_t k) -> const Matrix<T>& { return s[x_of(k)]; }, received, c.st.c_solve);
   for (auto& [k, m] : received) s[x_of(k)] = std::move(m);
 }
+template void send_children(Context&, int, bool, std::vector<Matrix<float>>&);
+template void send_children(Context&, int, bool, std::vector<Mat>&);
 
 }  // namespace ph2

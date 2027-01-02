@@ -36,7 +36,7 @@ void send_segments(Context& c, std::vector<Mat>& up, std::vector<Mat>& leaf) {
     for (int p : c.groups(l)) add(Kind::Vec, p, c.lists.far[p]);
   for (int p : c.groups(t.depth)) add(Kind::Chunk, p, c.lists.near[p]);
   const auto segment = [&](std::uint64_t k) -> Mat& { return (kind_of(k) == Kind::Vec ? up : leaf)[x_of(k)]; };
-  BlockMap received;
+  BlockMap<double> received;
   ex.run(segment, received, c.st.c_solve);
   for (auto& [k, m] : received) segment(k) = std::move(m);
 }
@@ -47,11 +47,11 @@ Mat far_product(const H2& h, const std::vector<Mat>& up, int p, int q) {
 }
 
 // Message: the products go to home(p) if it is another process.  Key (Aux, p, q).
-BlockMap remote_products(Context& c, const H2& h, const std::vector<Mat>& up) {
+BlockMap<double> remote_products(Context& c, const H2& h, const std::vector<Mat>& up) {
   const Owner& o = c.owner;
   Exchange ex(c.comm);
-  BlockMap sent, received;
-  std::vector<BlockTask> tasks;
+  BlockMap<double> sent, received;
+  std::vector<BlockTask<double>> tasks;
   for (int l = c.lists.top; l <= c.tree.depth; l++)
     for (int p : c.groups(l))
       for (int q : c.lists.far[p]) {
@@ -59,7 +59,7 @@ BlockMap remote_products(Context& c, const H2& h, const std::vector<Mat>& up) {
         ex.add(k, o.own(p, q), o.home(p));
         if (o.own(p, q) == c.rank && !c.mine(p)) tasks.push_back({p, q, &sent[k]});
       }
-  pfor_each(tasks, [&](const BlockTask& task) { *task.out = far_product(h, up, task.x, task.y); });
+  pfor_each(tasks, [&](const BlockTask<double>& task) { *task.out = far_product(h, up, task.x, task.y); });
   ex.run(std::move(sent), received, c.st.c_solve);
   return received;
 }
@@ -68,7 +68,7 @@ BlockMap remote_products(Context& c, const H2& h, const std::vector<Mat>& up) {
 Mat down_sweep(Context& c, const H2& h, const std::vector<Mat>& up, int nr) {
   const Tree& t = c.tree;
   const auto rows = c.local_range();
-  const BlockMap remote = remote_products(c, h, up);
+  const BlockMap<double> remote = remote_products(c, h, up);
   std::vector<Mat> down(t.nodes());  // the part of the parent
   Mat out(rows.second - rows.first, nr);
   for (int l = c.lists.top; l <= t.depth; l++) {

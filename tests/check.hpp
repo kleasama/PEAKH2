@@ -52,6 +52,13 @@ struct Add {
   static void test_##name();                          \
   static const check::Add add_##name(#name, test_##name); \
   static void test_##name()
+// 2 cases, name and name_single: the body with T = double and with T = float.
+#define TEST_BOTH(name)                                                                                            \
+  template <class T>                                                                                               \
+  static void test_##name();                                                                                       \
+  static const check::Add add_##name(#name, test_##name<double>), add_s_##name(#name "_single", test_##name<float>); \
+  template <class T>                                                                                               \
+  static void test_##name()
 #define CHECK(c) \
   do { if (!(c)) check::fail(__FILE__, __LINE__, #c); } while (0)
 #define CHECK_LE(a, b)                                                                                             \

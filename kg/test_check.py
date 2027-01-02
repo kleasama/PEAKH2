@@ -52,9 +52,17 @@ class Tree(unittest.TestCase):
     def test_missing_label(self):
         self.assertEqual(self.faults(NODE.replace("sec:a", "sec:b")), ["a: doc -> missing label sec:b"])
 
+    def test_member_of_a_template(self):
+        g = NODE.replace("m.cpp#foo", "m.cpp#Foo::foo")
+        for text in ("void Foo::foo() {}\n", "void Foo<T>::foo() {}\n"):
+            self.assertEqual(self.faults(g, {"src/m.cpp": text}), [])
+        self.assertEqual(self.faults(g, {"src/m.cpp": "void Foo<T>::foo_2() {}\n"}),
+                         ["a: src -> missing symbol src/m.cpp#Foo::foo"])
+
     def test_case_is_a_test(self):
         g = NODE.replace("src/m.cpp#foo", "src/m.cpp, tests/test_m.cpp#foo")
-        self.assertEqual(self.faults(g, {"tests/test_m.cpp": "TEST(foo) {}\n"}), [])
+        for text in ("TEST(foo) {}\n", "TEST_BOTH(foo) {}\n"):
+            self.assertEqual(self.faults(g, {"tests/test_m.cpp": text}), [])
         for text in ("// TEST(foo) {}\n", "void foo();\nTEST(foo_2) {}\n"):
             self.assertEqual(self.faults(g, {"tests/test_m.cpp": text}),
                              ["a: src -> missing symbol tests/test_m.cpp#foo"])

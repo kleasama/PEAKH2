@@ -1874,7 +1874,7 @@ No key travels, because both sides know the list. The receiver compares the leng
 \paragraph{Order.}
 All MPI messages have the same tag. MPI matches those from 1 process in the order of their sends, if each receive names this process. The sender sends the large blocks in the order of the keys, and the receiver posts its receives in the same order. All processes run the exchanges in the same order, each one after the end of the one before. So the $i$-th receive from a process gets its $i$-th message, also if this process is already some waves ahead. A receive from any source would break this rule.
 \paragraph{Large blocks.}
-On the coarse levels a panel goes to most of the processes. So a block of 4096 entries (64\,KB) or more travels without a copy.
+On the coarse levels a panel goes to most of the processes. So a block of 4096 entries (64\,KB, in single 32\,KB) or more travels without a copy.
 % MEASURE: ph2_run case rwg n 9 k 5 with P 8 and 16 (key MB_peak_max); with copies: the same with a very large kLarge in src/comm.cpp
 For the RWG sphere with $N=2430$ the largest peak of 1 process is 12.3\,MB for $P=8$ and 7.4\,MB for $P=16$; with a copy for each destination it is 25.7 and 41.7\,MB. The packing of the smaller blocks keeps the number of messages small. Between processes of 1 computer limits of 512 to 8192 entries need about the same time.
 % MEASURE: t_factor of ph2_run case rwg n 9 k 5 and case ellipsoid n 16000 k 5 nleaf 50 next to 2 endless loops, 4x1 and 8x1, medians of 12 runs in turn, machine of tab:scaling (derived datatype: no program of the repository)
@@ -2152,7 +2152,7 @@ With \code{keep_h2} the LU copies the near blocks and the bases and keeps the co
 
 \section{Blocks and keys}
 \label{sec:keys}
-\code{Matrix<T>} is a dense column-major complex matrix, \code{T} $=$ \code{float} or \code{double}, \code{Mat} $=$ \code{Matrix<double>}: 64-byte aligned, no leading dimension, with a byte account (\code{mem::current}, \code{mem::peak}). \code{BlockMap} maps a 64-bit key to a \code{Mat}. Table~\ref{tab:kinds} lists the kinds of blocks. The key of block $(X,Y)$ is
+\code{Matrix<T>} is a dense column-major complex matrix, \code{T} $=$ \code{float} or \code{double}, \code{Mat} $=$ \code{Matrix<double>}: 64-byte aligned, no leading dimension, with a byte account (\code{mem::current}, \code{mem::peak}). \code{BlockMap<T>} maps a 64-bit key to a \code{Matrix<T>}. Table~\ref{tab:kinds} lists the kinds of blocks. The key of block $(X,Y)$ is
 \begin{equation}
 \text{key}=\text{kind}\cdot2^{58}+X\cdot2^{29}+Y,\qquad X,Y<2^{29}.
 \label{eq:key}
@@ -2432,7 +2432,7 @@ Only \code{in_double} and \code{rounded<T>} change the precision of a matrix, in
 The integer types limit the size of a problem and of a message.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item DoF numbers are 32-bit: $N<2^{31}$; \code{RwgKernel} numbers 3 edges for each triangle: $N<2^{30}$. Box numbers: fewer than $2^{29}$ nodes, \eqref{eq:key}. \code{RwgKernel} and \code{Context} throw above these limits.
-\item A block, and the packed part of a message, hold at most $2^{31}-1$ complex numbers (32\,GiB). \code{Exchange} throws above this limit. Sums and broadcasts of a block have no such limit (Section~\ref{sec:exchange}).
+\item A block, and the packed part of a message, hold at most $2^{31}-1$ complex numbers (32\,GiB; single: 16\,GiB). \code{Exchange} throws above this limit. Sums and broadcasts of a block have no such limit (Section~\ref{sec:exchange}).
 \item If $P>2^{\ell_\text{cut}}$ (small problems), the last processes own no box.
 \end{itemize}
 

@@ -55,16 +55,17 @@ std::uint64_t numbers_key(int x, Side s) { return key(s == kRow ? Kind::SkelR : 
 std::uint64_t kept_key(int x, Side s) { return key(Kind::Aux, x, s); }
 // Message: the skeletons of the children of all boxes of a level and the numbers of the entries that they have, for the
 // group of the parent; the entries for its home.
-BlockMap from_children(Context& c, const H2& h, Kept& kept, int level) {
+BlockMap<double> from_children(Context& c, const H2& h, Kept& kept, int level) {
   Exchange ex(c.comm);
-  BlockMap own, got;
+  BlockMap<double> own, got;
   for (int x : c.groups(level)) {
     const auto [first, last] = c.owner.group(x);
     for (int ch : {2 * x, 2 * x + 1})
       for (Side s : {kRow, kCol}) {
         if (c.mine(ch)) {
           Mat& m = own[kept_key(ch, s)] = std::move(kept.upper[s][ch]);
-          own[skeleton_key(ch, s)] = pack_ints(h.skeleton[s][ch]), own[numbers_key(ch, s)] = pack_ints(numbers(m));
+          own[skeleton_key(ch, s)] = pack_ints<double>(h.skeleton[s][ch]);
+          own[numbers_key(ch, s)] = pack_ints<double>(numbers(m));
         }
         const int from = c.owner.home(ch);
         ex.add(kept_key(ch, s), from, c.owner.home(x));
@@ -80,7 +81,7 @@ BlockMap from_children(Context& c, const H2& h, Kept& kept, int level) {
   return got;
 }
 // The boxes of a level, before the first sample.
-std::vector<IdBox> id_boxes(const Context& c, const BlockMap& children, int level) {
+std::vector<IdBox> id_boxes(const Context& c, const BlockMap<double>& children, int level) {
   std::vector<IdBox> boxes;
   for (int x : c.groups(level)) {
     IdBox& w = boxes.emplace_back(IdBox{.x = x});
@@ -150,7 +151,7 @@ void add_tiles(IdBox& w, int begin) {
 }
 
 // Evaluates the new columns of the open sides: tile i at group member i mod size.  The home gets all tiles.
-void sample_tiles(Context& c, const Points& p, std::vector<IdBox>& boxes, BlockMap& tiles, int round) {
+void sample_tiles(Context& c, const Points& p, std::vector<IdBox>& boxes, BlockMap<double>& tiles, int round) {
   const Timer timer{c.st.t_sample};
   std::vector<std::size_t> old(boxes.size());  // number of tiles that exist
   pfor(std::int64_t(boxes.size()), [&](std::int64_t q) {
@@ -162,7 +163,7 @@ void sample_tiles(Context& c, const Points& p, std::vector<IdBox>& boxes, BlockM
   });
   struct Task { const IdBox* w; const Tile* tile; std::array<Mat*, 2> out; };
   std::vector<Task> tasks;
-  BlockMap sent;
+  BlockMap<double> sent;
   Exchange ex(c.comm);
   for (std::size_t q = 0; q < boxes.size(); q++)
     for (int i = int(old[q]); i < int(boxes[q].tiles.size()); i++) {
@@ -195,7 +196,7 @@ void sample_tiles(Context& c, const Points& p, std::vector<IdBox>& boxes, BlockM
   ex.run(std::move(sent), tiles, c.st.c_build);
 }
 // A(cand, smp) of a side at home, from its tiles and from the entries of the children.
-Mat sampled(const IdBox& w, Side s, const BlockMap& children, const BlockMap& tiles) {
+Mat sampled(const IdBox& w, Side s, const BlockMap<double>& children, const BlockMap<double>& tiles) {
   Mat f(int(w.cand[s].size()), int(w.smp.size()), false);
   for (int i = 0; i < int(w.tiles.size()); i++) {
     const Tile& tile = w.tiles[i];
@@ -278,9 +279,9 @@ bool find_basis(const Context& c, H2& h, Kept& kept, const IdBox& w, Side side, 
 
 // Nested ID of 1 level.  A side that fails the test keeps all its columns and gets 1.5 x the sample.
 void id_level(Context& c, H2& h, Kept& kept, int level, const Points& p) {
-  BlockMap children = level < c.tree.depth ? from_children(c, h, kept, level) : BlockMap();
+  BlockMap<double> children = level < c.tree.depth ? from_children(c, h, kept, level) : BlockMap<double>();
   std::vector<IdBox> boxes = id_boxes(c, children, level);
-  BlockMap tiles;         // at home: the tiles of the open sides
+  BlockMap<double> tiles;         // at home: the tiles of the open sides
   std::vector<int> fail;  // 1 flag for each side of the level, equal on all processes
   const auto flag = [&](const IdBox& w, Side s) -> int& { return fail[2 * (w.x - c.tree.first(level)) + s]; };
   for (int round = 0, fails = 1; fails > 0; round++) {

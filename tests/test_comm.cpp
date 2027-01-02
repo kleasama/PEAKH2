@@ -45,12 +45,14 @@ double bottleneck(const std::vector<double>& w, int p) {
   }
   return best[n];
 }
-Mat stamp(int m, int n, int tag) {
-  Mat a(m, n);
-  for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] = cplx(tag, double(i));
+template <class T = double>
+Matrix<T> stamp(int m, int n, int tag) {
+  Matrix<T> a(m, n);
+  for (std::int64_t i = 0; i < a.size(); i++) a.data()[i] = {T(tag), T(i)};
   return a;
 }
-bool same(const Mat& a, const Mat& b) {
+template <class T>
+bool same(const Matrix<T>& a, const Matrix<T>& b) {
   return a.rows() == b.rows() && a.cols() == b.cols() && std::equal(a.data(), a.data() + a.size(), b.data());
 }
 }  // namespace
@@ -120,7 +122,7 @@ TEST(keys_are_unique) {
 
 TEST(a_missing_block_is_an_error_with_its_name) {
   const auto k = key(Kind::Near, 5, 7);
-  BlockMap m;
+  BlockMap<double> m;
   m[k] = Mat(2, 3);
   at(m, k) = Mat(4, 3);
   CHECK(at(std::as_const(m), k).rows() == 4);
@@ -151,7 +153,7 @@ TEST(exchange_all_to_all_with_empty_blocks) {
   // Block (s, d, i) from s to d.  The shapes include 0 x 0, 0 x n and m x 0.
   const auto shape = [](int s, int d, int i) { return std::pair((s + i) % 3, (d + 2 * i) % 4); };
   const auto id = [&](int s, int d, int i) { return key(Kind::Near, s * p + d, i); };
-  BlockMap mine, got;
+  BlockMap<double> mine, got;
   Exchange ex(MPI_COMM_WORLD);
   std::int64_t entries = 0;
   for (int twice = 0; twice < 2; twice++)  // repeated items are sent 1 time
@@ -196,7 +198,7 @@ TEST(exchange_with_local_item_lists_and_large_messages) {
   // Ring: each process knows only its own 2 items.  2.3 MB: above the eager limit of MPI.
   const int me = check::rank(), p = check::procs(), next = (me + 1) % p, prev = (me + p - 1) % p;
   const Mat big = stamp(400, 360, me);
-  BlockMap got;
+  BlockMap<double> got;
   CommStats st;
   Exchange ex(MPI_COMM_WORLD);
   ex.add(key(Kind::Fill, me), me, next);
@@ -208,29 +210,29 @@ TEST(exchange_with_local_item_lists_and_large_messages) {
 
 // Many blocks for each pair of processes, below, at and above the size that travels alone (4096 entries).  The 2 sides
 // add the items in another order.  A fast process is in the next exchange while the others receive.
-TEST(exchanges_in_turn_with_small_and_large_blocks) {
+TEST_BOTH(exchanges_in_turn_with_small_and_large_blocks) {
   const int me = check::rank(), p = check::procs(), blocks = 40;
   const std::vector<std::pair<int, int>> shapes = {{0, 0}, {64, 64}, {1, 1}, {65, 63}, {17, 241}, {0, 5000}, {4096, 1}};
   const auto block = [&](int turn, int s, int i) {
     const auto [m, n] = shapes[(turn + s + i) % shapes.size()];
-    return stamp(m, n, 100 * (3 * s + turn) + i);
+    return stamp<T>(m, n, 100 * (3 * s + turn) + i);
   };
   CommStats st;
   std::int64_t entries = 0;
   for (int turn = 0; turn < 3; turn++) {
-    std::vector<Mat> mine;
+    std::vector<Matrix<T>> mine;
     for (int i = 0; i < blocks; i++) entries += (p - 1) * (1 + mine.emplace_back(block(turn, me, i)).size());
     Exchange ex(MPI_COMM_WORLD);
     for (int j = 0; j < blocks * p * p; j++) {
       const int q = me % 2 ? j : blocks * p * p - 1 - j;
       ex.add(key(Kind::G, q / p / p, q % p), q % p, q / p % p);
     }
-    BlockMap got;
-    ex.run([&](std::uint64_t k) -> const Mat& { return mine[x_of(k)]; }, got, st);
+    BlockMap<T> got;
+    ex.run([&](std::uint64_t k) -> const Matrix<T>& { return mine[x_of(k)]; }, got, st);
     CHECK(int(got.size()) == blocks * (p - 1));
     for (const auto& [k, m] : got) CHECK(same(m, block(turn, y_of(k), x_of(k))));
   }
-  CHECK(st.messages == 3 * (p - 1) && st.bytes == 16 * entries);
+  CHECK(st.messages == 3 * (p - 1) && st.bytes == 2 * std::int64_t(sizeof(T)) * entries);
 }
 
 // Block i goes from s to s + i.  Each process sends its own block i and gets another block i in the same map.  A send
@@ -238,7 +240,7 @@ TEST(exchanges_in_turn_with_small_and_large_blocks) {
 TEST(exchange_in_one_map_keeps_the_sources) {
   const int me = check::rank(), p = check::procs();
   const auto block = [](int s, int i) { return stamp(100 * (s + 1), 10 * (i + 1), 100 * s + i); };
-  BlockMap m;
+  BlockMap<double> m;
   Exchange ex(MPI_COMM_WORLD);
   for (int i = 0; i < 8; i++) {
     m[key(Kind::Vec, i)] = block(me, i);
@@ -253,7 +255,7 @@ TEST(exchange_in_one_map_keeps_the_sources) {
 TEST(a_block_for_all_processes_is_not_copied) {
   const int me = check::rank(), p = check::procs();
   const Mat b = me ? Mat() : stamp(500, 100, 7);
-  BlockMap got;
+  BlockMap<double> got;
   CommStats st;
   Exchange ex(MPI_COMM_WORLD);
   for (int d = 0; d < p; d++) ex.add(key(Kind::G, 1), 0, d);
@@ -269,7 +271,7 @@ TEST(a_block_for_all_processes_is_not_copied) {
 TEST(a_spent_map_keeps_only_its_large_blocks_for_the_send) {
   const int me = check::rank(), p = check::procs(), next = (me + 1) % p, prev = (me + p - 1) % p;
   const auto block = [](int s, int i) { return i < 100 ? stamp(10, 100, 200 * s + i) : stamp(50, 100, 200 * s + i); };
-  BlockMap mine, got;
+  BlockMap<double> mine, got;
   Exchange ex(MPI_COMM_WORLD);
   for (int i = 0; i < 120; i++) {
     mine[key(Kind::Aux, me, i)] = block(me, i);
@@ -313,7 +315,7 @@ TEST(exchange_rejects_a_message_above_the_count_limit) {
   const Mat b(4095, 1);  // with its header 2^12 entries of the packed part
   Exchange ex(MPI_COMM_WORLD);
   for (int i = 0; i < 1 << 19; i++) ex.add(key(Kind::Near, i), 0, 1);
-  BlockMap got;
+  BlockMap<double> got;
   CommStats st;
   CHECK_THROWS(ex.run([&](std::uint64_t) -> const Mat& { return b; }, got, st), std::runtime_error);
   CHECK(st.messages == 0);
@@ -327,7 +329,7 @@ TEST(exchange_rejects_a_message_with_other_blocks) {
   const auto error = [&](const std::vector<int>& sent, const std::vector<int>& expected) -> std::string {
     Exchange ex(MPI_COMM_WORLD);
     for (int i : me ? expected : sent) ex.add(key(Kind::Near, i), 0, 1);
-    BlockMap got;
+    BlockMap<double> got;
     CommStats st;
     try {
       ex.run([&](std::uint64_t k) -> const Mat& { return blocks[x_of(k)]; }, got, st);
@@ -353,7 +355,7 @@ TEST(an_error_before_the_exchange_sends_nothing) {
     Exchange ex(c);
     ex.add(key(Kind::Near, 1), 0, 1);
     ex.add(key(Kind::Near, 2), 0, 2);
-    BlockMap got;
+    BlockMap<double> got;
     CommStats st;
     const auto get = [&](std::uint64_t k) -> const Mat& {
       if (k == key(Kind::Near, 2)) throw std::runtime_error("block is missing");
@@ -371,9 +373,9 @@ TEST(an_error_before_the_exchange_sends_nothing) {
   MPI_Comm_free(&c);
 }
 
-TEST(integers_survive_the_block_format) {
-  const std::vector<int> v = {0, -1, 7, INT_MAX, INT_MIN};
-  CHECK(unpack_ints(pack_ints(v)) == v && unpack_ints(pack_ints({})).empty());
+TEST_BOTH(integers_survive_the_block_format) {
+  const std::vector<int> v = {0, -1, 7, (1 << 24) + 1, INT_MAX, INT_MIN};
+  CHECK(unpack_ints(pack_ints<T>(v)) == v && unpack_ints(pack_ints<T>({})).empty());
 }
 
 TEST(share_max_collects_the_entries_of_all_processes) {
@@ -392,15 +394,15 @@ TEST(a_value_that_differs_on_1_process) {
     for (std::uint64_t v : {6, 8}) CHECK(equal_on_all(MPI_COMM_WORLD, me == odd ? v : 7) == (p == 1));
 }
 
-TEST(share_sum_and_share_from_in_small_chunks) {
+TEST_BOTH(share_sum_and_share_from_in_small_chunks) {
   const int me = check::rank(), p = check::procs();
   for (std::int64_t chunk : {1, 5, 35, 36, 1 << 28})
     for (const auto& [m, n] : {std::pair(7, 5), {0, 3}}) {
-      Mat a = stamp(m, n, me + 1), b = me == p - 1 ? stamp(m, n, 9) : Mat(m, n);
+      Matrix<T> a = stamp<T>(m, n, me + 1), b = me == p - 1 ? stamp<T>(m, n, 9) : Matrix<T>(m, n);
       share_sum(MPI_COMM_WORLD, a, chunk);
-      for (std::int64_t i = 0; i < a.size(); i++) CHECK(a.data()[i] == cplx(p * (p + 1) / 2, double(p * i)));
+      for (std::int64_t i = 0; i < a.size(); i++) CHECK(a.data()[i] == std::complex<T>(T(p * (p + 1) / 2), T(p * i)));
       share_from(MPI_COMM_WORLD, p - 1, b, chunk);
-      CHECK(same(b, stamp(m, n, 9)));
+      CHECK(same(b, stamp<T>(m, n, 9)));
       std::vector<double> v(std::size_t(m * n), me), last(v.size(), p - 1);
       share_from(MPI_COMM_WORLD, p - 1, v, chunk);
       CHECK(v == last);

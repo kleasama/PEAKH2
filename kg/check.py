@@ -7,7 +7,8 @@ Node: 1 concept, src or doc, no other keys.
   id     <area>.<concept>[.<part>], unique
   is     1 line of at most 100 characters
   src    implemented in: path or path#symbol (whole word, same case; Rss::pivot is permitted);
-         path of a suite tests/test_*.cpp: the symbol is a case, TEST(symbol)
+         the parameter of a template is not in the name: Rss::solve is Rss<T>::solve;
+         path of a suite tests/test_*.cpp: the symbol is a case, TEST(symbol) or TEST_BOTH(symbol)
   doc    defined in: \label of docs/peakh2.tex
   uses   depends on: node ids, no cycle
   tests  proved by: node ids test.*
@@ -77,7 +78,11 @@ def check(root):
 
 def defines(path, sym, text):
     """True if the text holds the symbol; a name in a comment is not a test case."""
-    pattern = rf"^TEST\({re.escape(sym)}\)" if SUITE.fullmatch(path) else rf"(?<!\w){re.escape(sym)}(?!\w)"
+    name = re.escape(sym)
+    if SUITE.fullmatch(path):
+        pattern = rf"^TEST(_BOTH)?\({name}\)"
+    else:
+        pattern = rf"(?<!\w){name.replace('::', '(<T>)?::')}(?!\w)"
     return re.search(pattern, text, re.M)
 
 

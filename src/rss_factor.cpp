@@ -26,7 +26,7 @@ struct Round {  // the blocks of some boxes of 1 colour
     int b;
     std::array<Range, 2> ring, near;  // [side]: its slots
   };
-  BlockMap &g, &h;               // panels of the level
+  BlockMap<double> &g, &h;               // panels of the level
   std::vector<Box> boxes;        // pivot boxes that touch this process
   std::vector<Slot> ring, near;  // partners x in D2(b); in N(b) without b
 };
@@ -87,20 +87,20 @@ class Elimination {
   std::vector<Mat> form_grams(const Round& r);                         // K0
   std::vector<Mat> send_grams(const Round& r, std::vector<Mat> gram);  // W1
   void extend_and_pivot(const Round& r, std::vector<Mat> gram);        // K1
-  BlockMap send_records(const Round& r);                               // W2
-  void form_panels(const Round& r, const BlockMap& received);          // K2
-  void project_near(const Round& r, const Slot& s, const BlockMap& received);
-  void project_fill(const Slot& s, const BlockMap& received);
-  const Mat& record(Kind k, int b, const BlockMap& received) const;
-  BlockMap send_panels(const Round& r);                                // W3
-  void schur_update(const Round& r, const BlockMap& received);         // K3
-  std::vector<Panel> find_panels(const Round& r, const BlockMap& received) const;
+  BlockMap<double> send_records(const Round& r);                               // W2
+  void form_panels(const Round& r, const BlockMap<double>& received);          // K2
+  void project_near(const Round& r, const Slot& s, const BlockMap<double>& received);
+  void project_fill(const Slot& s, const BlockMap<double>& received);
+  const Mat& record(Kind k, int b, const BlockMap<double>& received) const;
+  BlockMap<double> send_panels(const Round& r);                                // W3
+  void schur_update(const Round& r, const BlockMap<double>& received);         // K3
+  std::vector<Panel> find_panels(const Round& r, const BlockMap<double>& received) const;
   void subtract(int x, int b, int y, const Mat& g, const Mat& h);  // A(x, y) -= G(x, b) H(b, y)
 
   // Level change, root.
   void assemble_parents(int level);
-  BlockMap send_child_blocks(int level);
-  Mat assemble_block(int x, int y, BlockMap& received);
+  BlockMap<double> send_child_blocks(int level);
+  Mat assemble_block(int x, int y, BlockMap<double>& received);
   Mat take_block(int x, int y);
   void assemble_root();
 
@@ -111,7 +111,7 @@ class Elimination {
   const double tau_;                       // absolute fill threshold: LU tolerance * s  (eq:lutol)
   const double screen_;                    // a product with |G| |H| <= screen_ is skipped  (eq:screen)
   std::array<std::vector<Mat>, 2> basis_;  // [side][box]: bases in active coordinates, at home
-  BlockMap near_, fill_;                   // working blocks of the current level
+  BlockMap<double> near_, fill_;                   // working blocks of the current level
   // [box]: 1 if a block of its round can be here, because this process is in the group of a near or ring partner.
   std::vector<char> touches_;
   std::vector<int> colour_;                                   // [box]
@@ -131,7 +131,7 @@ Elimination::Elimination(Context& c, H2& h)
   f_.pivot.resize(t.nodes());
   for (auto& v : basis_) v.resize(t.nodes());
   for (int x = t.first(t.depth); x < t.nodes(); x++) f_.active[x] = t.size(x);
-  near_ = c.opt.keep_h2 ? BlockMap(h.near) : std::move(h.near);
+  near_ = c.opt.keep_h2 ? BlockMap<double>(h.near) : std::move(h.near);
 }
 
 Factors Elimination::run() {
@@ -288,7 +288,7 @@ std::vector<Mat> Elimination::send_grams(const Round& r, std::vector<Mat> gram) 
   if (c_.procs == 1) return gram;
   const Timer timer{c_.st.t_gram};
   Exchange ex(c_.comm);
-  BlockMap sent, received;
+  BlockMap<double> sent, received;
   for (std::size_t i = 0; i < gram.size(); i++) {
     const Slot& s = r.ring[i];
     ex.add(s.gram_key(), s.own, c_.owner.home(s.b));
@@ -326,8 +326,8 @@ void Elimination::extend_and_pivot(const Round& r, std::vector<Mat> gram) {
 }
 
 // W2: the pivot records go from home(b) to the owners of the blocks in row b and column b.
-BlockMap Elimination::send_records(const Round& r) {
-  BlockMap received;
+BlockMap<double> Elimination::send_records(const Round& r) {
+  BlockMap<double> received;
   if (c_.procs == 1) return received;
   const Timer timer{c_.st.t_panel};
   Exchange ex(c_.comm);
@@ -340,12 +340,12 @@ BlockMap Elimination::send_records(const Round& r) {
 }
 
 // Part k of the record of box b, own or received.
-const Mat& Elimination::record(Kind k, int b, const BlockMap& received) const {
+const Mat& Elimination::record(Kind k, int b, const BlockMap<double>& received) const {
   return c_.mine(b) ? part_of(f_.pivot[b], k) : at(received, key(k, b));
 }
 
 // K2 at the owners of the blocks in row b and column b: the panels, and all blocks in skeleton coordinates of b.
-void Elimination::form_panels(const Round& r, const BlockMap& received) {
+void Elimination::form_panels(const Round& r, const BlockMap<double>& received) {
   const Timer timer{c_.st.t_panel};
   const std::int64_t near = std::int64_t(r.near.size());
   pfor(near + std::int64_t(r.ring.size()), [&](std::int64_t i) {
@@ -357,7 +357,7 @@ void Elimination::form_panels(const Round& r, const BlockMap& received) {
 }
 
 // (eq:panels, eq:schur-skeleton)
-void Elimination::project_near(const Round& r, const Slot& s, const BlockMap& received) {
+void Elimination::project_near(const Round& r, const Slot& s, const BlockMap<double>& received) {
   const auto rec = [&](Kind k) -> const Mat& { return record(k, s.b, received); };
   Mat& a = at(near_, s.key(Kind::Near));
   Mat p;
@@ -376,7 +376,7 @@ void Elimination::project_near(const Round& r, const Slot& s, const BlockMap& re
 }
 
 // F <- U^* F  or  F V.  This drops the redundant part of the fill; the extension bounds its norm.  (eq:dropped)
-void Elimination::project_fill(const Slot& s, const BlockMap& received) {
+void Elimination::project_fill(const Slot& s, const BlockMap<double>& received) {
   Mat& f = at(fill_, s.key(Kind::Fill));
   if (f.empty()) return;
   const Mat& basis = record(kBasis[s.side], s.b, received);
@@ -384,8 +384,8 @@ void Elimination::project_fill(const Slot& s, const BlockMap& received) {
 }
 
 // W3: the panels H(b, x) and G(x, b) go to the owners of all targets in column x and row x, never a product.
-BlockMap Elimination::send_panels(const Round& r) {
-  BlockMap received;
+BlockMap<double> Elimination::send_panels(const Round& r) {
+  BlockMap<double> received;
   if (c_.procs == 1) return received;
   const Timer timer{c_.st.t_update};
   Exchange ex(c_.comm);
@@ -399,7 +399,7 @@ BlockMap Elimination::send_panels(const Round& r) {
 
 // K3 at the owners of the targets: A(x, y) -= G(x, b) H(b, y) for near and fill blocks, but not the late products.  A
 // target gets at most 1 product in a round, so it has 1 writer.  (eq:schur, prop:writer)
-void Elimination::schur_update(const Round& r, const BlockMap& received) {
+void Elimination::schur_update(const Round& r, const BlockMap<double>& received) {
   const Timer timer{c_.st.t_update};
   const std::vector<Panel> panel = find_panels(r, received);
   std::vector<UpdateRow> rows;
@@ -434,11 +434,11 @@ void Elimination::schur_update(const Round& r, const BlockMap& received) {
 }
 
 // The own or received panel of each near slot, with its norm for the screen.
-std::vector<Panel> Elimination::find_panels(const Round& r, const BlockMap& received) const {
+std::vector<Panel> Elimination::find_panels(const Round& r, const BlockMap<double>& received) const {
   std::vector<Panel> panel(r.near.size());
   pfor(std::int64_t(panel.size()), [&](std::int64_t i) {
     const Slot& s = r.near[i];
-    const BlockMap& from = s.own != c_.rank ? received : s.side == kRow ? r.h : r.g;
+    const BlockMap<double>& from = s.own != c_.rank ? received : s.side == kRow ? r.h : r.g;
     const auto it = from.find(s.panel_key());
     if (it != from.end()) panel[i] = {&it->second, it->second.norm()};
   });
@@ -459,8 +459,8 @@ void Elimination::subtract(int x, int b, int y, const Mat& g, const Mat& h) {
 void Elimination::assemble_parents(int l) {
   const Timer timer{c_.st.t_level};
   for (int x = c_.tree.first(l); x < 2 * c_.tree.first(l); x++) f_.active[x] = f_.kept[2 * x] + f_.kept[2 * x + 1];
-  BlockMap received = send_child_blocks(l), near, fill;
-  std::vector<BlockTask> tasks;
+  BlockMap<double> received = send_child_blocks(l), near, fill;
+  std::vector<BlockTask<double>> tasks;
   for (int x : c_.groups(l)) {
     for (int y : c_.lists.near[x])
       if (owns(x, y)) tasks.push_back({x, y, &near[key(Kind::Near, x, y)]});
@@ -469,19 +469,19 @@ void Elimination::assemble_parents(int l) {
   }
   // The factors stay between the child blocks: the parent blocks do not fit into the holes of these.  (sec:cost)
   std::int64_t bytes = 0;
-  for (const BlockTask& t : tasks) bytes += std::int64_t(sizeof(cplx)) * f_.active[t.x] * f_.active[t.y];
+  for (const BlockTask<double>& t : tasks) bytes += std::int64_t(sizeof(cplx)) * f_.active[t.x] * f_.active[t.y];
   mem::make_room(bytes);
-  pfor_each(tasks, [&](const BlockTask& t) { *t.out = assemble_block(t.x, t.y, received); });
+  pfor_each(tasks, [&](const BlockTask<double>& t) { *t.out = assemble_block(t.x, t.y, received); });
   near_ = std::move(near);
   fill_ = std::move(fill);
 }
 
 // Message: child blocks go to the owners of the parent blocks of a level.  Key (Aux, x, y).
-BlockMap Elimination::send_child_blocks(int l) {
-  BlockMap sent, received;
+BlockMap<double> Elimination::send_child_blocks(int l) {
+  BlockMap<double> sent, received;
   if (c_.procs == 1) return received;
   Exchange ex(c_.comm);
-  std::vector<BlockTask> tasks;
+  std::vector<BlockTask<double>> tasks;
   const auto add = [&](int x, int y) {
     for (const auto [a, b] : child_pairs(x, y)) {
       const auto k = key(Kind::Aux, a, b);
@@ -493,13 +493,13 @@ BlockMap Elimination::send_child_blocks(int l) {
     for (int y : c_.lists.near[x]) add(x, y);
     for (int y : c_.lists.ring[x]) add(x, y);
   }
-  pfor_each(tasks, [&](const BlockTask& t) { *t.out = take_block(t.x, t.y); });
+  pfor_each(tasks, [&](const BlockTask<double>& t) { *t.out = take_block(t.x, t.y); });
   ex.run(std::move(sent), received, c_.st.c_factor);
   return received;
 }
 
 // Block (x, y) from its 4 child blocks.  A fill block is empty if they are.  (eq:parentnear, eq:parentfill)
-Mat Elimination::assemble_block(int x, int y, BlockMap& received) {
+Mat Elimination::assemble_block(int x, int y, BlockMap<double>& received) {
   const std::vector<int>&n = f_.active, &k = f_.kept;
   Mat m;
   if (c_.lists.is_near(x, y)) m = Mat(n[x], n[y]);
@@ -537,8 +537,8 @@ void Elimination::assemble_root() {
   f_.root = std::make_unique<RootLu>(c_.comm, begin[boxes], c_.opt.root_tile);
   RootLu& root = *f_.root;
   Exchange ex(c_.comm);
-  BlockMap block;
-  std::vector<BlockTask> tasks;
+  BlockMap<double> block;
+  std::vector<BlockTask<double>> tasks;
   std::vector<std::vector<int>> use(boxes);  // [column box]: row boxes of the blocks for the tiles of this process
   for (int y = first; y < first + boxes; y++) {
     const std::vector<int> to = root.processes_of(begin[y - first], f_.kept[y]);
@@ -551,7 +551,7 @@ void Elimination::assemble_root() {
       if (here) use[y - first].push_back(x);
     }
   }
-  pfor_each(tasks, [&](const BlockTask& t) { *t.out = take_block(t.x, t.y); });
+  pfor_each(tasks, [&](const BlockTask<double>& t) { *t.out = take_block(t.x, t.y); });
   ex.run(block, block, c_.st.c_factor);
   pfor(boxes, [&](std::int64_t j) {
     for (int x : use[j]) root.add(begin[x - first], begin[j], at(block, key(Kind::Aux, x, first + int(j))));

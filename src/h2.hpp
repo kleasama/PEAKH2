@@ -23,7 +23,7 @@ struct H2 {
   std::array<std::vector<std::vector<int>>, 2> skeleton;  // at home: tree positions
   std::array<std::vector<int>, 2> rank;                   // columns of the basis, on all processes
   std::array<std::vector<std::vector<int>>, 2> columns, tiles;  // at home: sample, sizes of its tiles (Options::trace)
-  BlockMap near, coup;                                    // at the block owner
+  BlockMap<double> near, coup;                                    // at the block owner
   std::int64_t bytes() const;
   void share_ranks(MPI_Comm comm);
 };

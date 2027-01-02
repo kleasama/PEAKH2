@@ -16,7 +16,7 @@ struct Factors {
   struct Level {
     int level;
     std::vector<std::vector<int>> colours;  // [colour]: pivot boxes that touch this process
-    BlockMap g, h;                          // at the block owner: G(X, B) and H(B, Y), key(Kind::G, X, B) and (H, B, Y)
+    BlockMap<double> g, h;                  // at the block owner: G(X, B) and H(B, Y), key(Kind::G, X, B) and (H, B, Y)
   };
   std::vector<int> active, kept;            // [box], on all processes: unknowns before, skeleton after its elimination
   std::vector<Pivot> pivot;                 // [box], at home
