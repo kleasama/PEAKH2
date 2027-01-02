@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <new>
 #include <string>
 #ifdef __GLIBC__
@@ -55,15 +56,31 @@ namespace mem {
 std::int64_t current() { return g_cur.load(); }
 std::int64_t peak() { return g_peak.load(); }
 void reset_peak() { g_peak.store(g_cur.load()); }
-void account(std::int64_t b) {
-  const std::int64_t c = g_cur.fetch_add(b) + b;
-  std::int64_t p = g_peak.load();
-  while (c > p && !g_peak.compare_exchange_weak(p, c)) {}
-}
 void release() {
 #ifdef __GLIBC__
   malloc_trim(0);
 #endif
+}
+
+namespace {
+// Memory of the process (bytes), VmRSS: now, VmHWM: largest; 0 if the system does not tell it.
+std::int64_t of_process(const std::string& key) {
+  std::ifstream f("/proc/self/status");
+  for (std::string w; f >> w;)
+    if (std::int64_t kib; w == key && f >> kib) return kib * 1024;
+  return 0;
+}
+}  // namespace
+
+// The heap keeps the pages of the holes between its blocks, and large blocks do not fit into the holes of small ones.
+void make_room(std::int64_t b) {
+  const std::int64_t now = of_process("VmRSS:");
+  if (now + b > of_process("VmHWM:") && now - current() > current() / 4) release();
+}
+void account(std::int64_t b) {
+  const std::int64_t c = g_cur.fetch_add(b) + b;
+  std::int64_t p = g_peak.load();
+  while (c > p && !g_peak.compare_exchange_weak(p, c)) {}
 }
 }  // namespace mem
 

@@ -269,6 +269,11 @@ H2 build_h2(Context& c) {
 
 void build_near(Context& c, H2& h) {
   const Timer timer{c.st.t_near};
+  std::int64_t entries = 0;
+  for (int x : c.homes(c.tree.depth))
+    for (int y : c.lists.near[x])
+      if (y != x) entries += std::int64_t(c.tree.size(x)) * c.tree.size(y);
+  mem::make_room(entries * std::int64_t(sizeof(cplx)));
   fill_near(c, h.near, false);
 }
 

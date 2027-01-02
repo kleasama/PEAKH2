@@ -22,9 +22,11 @@
         tests/test_rss.cpp#same_bits_for_any_thread_count]
   uses: [test.harness]
 - id: test.heap
-  is: process memory after the LU <= 1.07 factors + 4 MB on 1 process, <= 1.3 factors + 4 MB on more
+  is: largest process memory in the build and in the LU, and after the LU, against the matrix data
   doc: [tab:tests, sec:cost]
-  src: [tests/test_solver.cpp#factor_gives_the_free_memory_back]
+  src: [tests/test_solver.cpp#build_gives_the_free_memory_back,
+        tests/test_solver.cpp#factor_gives_the_free_memory_back,
+        tests/test_dense.cpp#free_pages_go_back_if_the_process_would_grow]
   uses: [test.harness]
 - id: test.dense
   is: products, factorisations, ID, byte account and task loop against loops and residuals

@@ -2045,12 +2045,15 @@ A box has 568 bytes: 56 in the tree, about 45 list entries of 4 bytes and 3 list
 \label{eq:replicated}
 \end{equation}
 \paragraph{Heap.}
-The parent blocks do not fit into the holes that the smaller child blocks leave, so the process needs more than the \code{Mat} data. Two measures keep the difference small:
+The parent blocks do not fit into the holes that the smaller child blocks leave, and the factors between the child blocks stay. So the process needs more than the \code{Mat} data. These measures keep the difference small:
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \code{Mat} calls \code{malloc} and shifts the start to 64 bytes. \code{aligned_alloc} of glibc 2.39 leaves more holes.
-\item \code{Solver::factor} gives the free pages back to the system once, at its end.
+% MEASURE: trial version with the call in the parallel loop, ellipsoid n 64000 in a host program with 2 GB (no program of the repository)
+\item \code{mem::make_room(b)} runs before the parent blocks of each level and before the near blocks; $b$: their bytes. It gives the free pages back to the system (\code{malloc_trim}) if 2 conditions are true: the memory of the process plus $b$ is above the largest value that it had; the memory outside \code{Mat} (free pages, libraries, host program) is above $1/4$ of the \code{Mat} data. The call comes before the parallel loop: in the loop all threads allocate, and the same call needs 5 times the time.
+\item \code{Solver::factor} gives the free pages back at its end.
 \end{itemize}
-\code{test_solver} limits the process memory after the LU (Table~\ref{tab:tests}).
+% MEASURE: ph2_run case rwg n 20 k 10, 1x4, 3 runs or more (keys MB_rss_max, MB_peak_max); without the calls: the same with LD_PRELOAD of a malloc_trim that only returns 0
+RWG sphere, $N=12\,000$, $P\times t=1\times4$: the largest process memory is 788 to 801\,MB for 571 to 572\,MB of \code{Mat} data, without \code{make_room} 848 to 896\,MB. \code{malloc_trim} works on the whole heap of the process, also on the free pages of the host program. \code{test_dense} and \code{test_solver} limit the process memory (Table~\ref{tab:tests}).
 
 \section{Replay model}
 \label{sec:replay}
@@ -2406,7 +2409,7 @@ The integer types limit the size of a problem and of a message.
 \toprule
 suite & checks\\
 \midrule
-\code{test_dense} & ID error \eqref{eq:id-error}, complement, LU, tiles \eqref{eq:tiles}, loops, order and errors of tasks that wait for others\\
+\code{test_dense} & ID error \eqref{eq:id-error}, complement, LU, tiles \eqref{eq:tiles}, loops, order and errors of tasks that wait for others; release of free pages\\
 \code{test_tree} & sizes \eqref{eq:sizes}, split \eqref{eq:gap}, cover, colours \eqref{eq:disjoint}, spread points \eqref{eq:spread}, samples, test columns, also of all fields of a vector kernel\\
 \code{test_comm} & owner map \eqref{eq:own}, keys, exchange, also with 2 lists that differ; \code{Timer}\\
 \code{test_kernel} & \eqref{eq:second} against finite differences and potentials of a sphere; meshes\\
@@ -2415,7 +2418,7 @@ suite & checks\\
 \code{test_pivot} & factors of a box \eqref{eq:records}, extension, guard \eqref{eq:guard}\\
 \code{test_rss} & error against dense LU for both point kernels, EFIE and CFIE; graded mesh; tiny diagonal entries; screen \eqref{eq:screen}; messages and memory\\
 \code{test_root} & root LU against LAPACK; equal bits for each $P$ and $t$; singular matrix\\
-\code{test_solver} & error against dense LU; equal bits for each $P$ and $t$; residual; condition estimate; wrong input; process memory after the LU at most 1.07 times ($P>1$: 1.3 times) the factors $+$ 4\,MB\\
+\code{test_solver} & error against dense LU; equal bits for each $P$ and $t$; residual; condition estimate; wrong input; process memory after the LU at most 1.16 times ($P>1$: 1.2 times) the factors $+$ 4\,MB; largest process memory in the build and in the LU\\
 \code{test_abort} & a fault on 1 of 3 processes ends the job with the message of this process; in the constructor: an exception on all\\
 \code{test_loops} & each parallel loop of \code{src/} gives several tasks; each task waits for its input: equal bits if the last task starts first; a task of the solve does not wait for all others\\
 \code{test_clock} & clocks of the replay model against times by hand\\

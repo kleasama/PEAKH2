@@ -14,6 +14,9 @@ std::int64_t current();
 std::int64_t peak();
 void reset_peak();
 void release();  // gives the free heap pages back to the system
+// The same, if b new bytes can make the process larger than it ever was and its free pages and other memory are above
+// 1/4 of the matrices.  Call it before a loop over threads: there a release needs 5 times the time.  (sec:cost)
+void make_room(std::int64_t b);
 void account(std::int64_t bytes);  // memory outside Mat: > 0 new, < 0 free
 }  // namespace mem
 

@@ -16,6 +16,27 @@ extern "C" int openblas_get_num_threads() __attribute__((weak));
 using namespace ref;
 
 namespace {
+#if defined(__linux__) && defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+// No release if the new data fits into the largest memory of the process, or if few pages are free.
+TEST(free_pages_go_back_if_the_process_would_grow) {
+  const int n = 6000;
+  const double data = 16.0 * n * 1600;
+  std::vector<Mat> stay(n), part(n);
+  for (int i = 0; i < n; i++) part[i] = Mat(40, 40), stay[i] = Mat(12, 12);
+  const auto change = [&](double b) {  // of the process memory in make_room
+    const double before = memory_of_the_process("VmRSS:");
+    mem::make_room(std::int64_t(b));
+    return memory_of_the_process("VmRSS:") - before;
+  };
+  for (int i = 0; i < n; i += 10) part[i] = Mat();
+  CHECK_LE(std::abs(change(1e9)), 0.01 * data);
+  part.clear();
+  const double room = memory_of_the_process("VmHWM:") - memory_of_the_process("VmRSS:");
+  CHECK_LE(std::abs(change(room - 4e6)), 0.01 * data);
+  CHECK_LE(change(room + 4e6), -0.7 * data);
+}
+#endif
+
 double off_unitary(const Mat& q) { return abs_diff(mul(q, q, 'C'), Mat::identity(q.cols())); }
 // Singular values 10^(-j / 3), random bases.
 Mat decaying(int m, int n) {

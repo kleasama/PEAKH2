@@ -428,6 +428,10 @@ void Elimination::assemble_parents(int l) {
     for (int y : c_.lists.ring[x])
       if (owns(x, y)) tasks.push_back({x, y, &fill[key(Kind::Fill, x, y)]});
   }
+  // The factors stay between the child blocks: the parent blocks do not fit into the holes of these.  (sec:cost)
+  std::int64_t bytes = 0;
+  for (const BlockTask& t : tasks) bytes += std::int64_t(sizeof(cplx)) * f_.active[t.x] * f_.active[t.y];
+  mem::make_room(bytes);
   pfor_each(tasks, [&](const BlockTask& t) { *t.out = assemble_block(t.x, t.y, received); });
   near_ = std::move(near);
   fill_ = std::move(fill);

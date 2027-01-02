@@ -66,7 +66,7 @@ void Solver::factor() {
   f_.reset();
   guarded(c_.comm, [&] { f_ = std::make_unique<Rss>(c_, h_); });
   if (!blocks_) h_.near = BlockMap(), h_.coup = BlockMap();
-  mem::release();  // once: a call at each level costs 10 % of the LU time
+  mem::release();  // the pages of the H2 and work blocks go back to the system
   c_.st.b_peak = mem::peak();
 }
 const H2& Solver::h2() const {

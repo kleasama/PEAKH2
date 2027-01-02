@@ -11,9 +11,9 @@
   src: [src/dense.cpp#account, src/dense.hpp#peak]
   tests: [test.dense]
 - id: dense.heap
-  is: process memory near the matrix data; own alignment, free pages back after the LU
+  is: process memory near the matrix data; own alignment; free pages go back before the process grows
   doc: [sec:cost]
-  src: [src/dense.cpp#malloc_trim, src/solver.cpp#release]
+  src: [src/dense.cpp#malloc_trim, src/dense.cpp#make_room, src/solver.cpp#release]
   uses: [dense.mem]
   tests: [test.heap]
 - id: dense.gemm

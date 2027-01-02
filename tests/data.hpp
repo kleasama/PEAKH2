@@ -1,8 +1,11 @@
-// Matrices, index lists and differences for the suites.
+// Matrices, index lists, differences and process memory for the suites.
 #pragma once
 #include <cmath>
+#include <fstream>
 #include <numeric>
 #include <random>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "dense.hpp"
@@ -39,4 +42,11 @@ inline double abs_diff(Mat a, const Mat& b) {
   return a.norm();
 }
 inline double rel_diff(const Mat& a, const Mat& b) { return abs_diff(a, b) / b.norm(); }
+// Linux: memory of the process (bytes), VmRSS: now, VmHWM: largest.
+inline double memory_of_the_process(const std::string& name) {
+  std::ifstream f("/proc/self/status");
+  for (std::string w; f >> w;)
+    if (double kib; w == name && f >> kib) return kib * 1024;
+  throw std::runtime_error("no " + name);
+}
 }  // namespace ref

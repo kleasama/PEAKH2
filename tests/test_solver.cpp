@@ -2,7 +2,6 @@
 #include <omp.h>
 
 #include <algorithm>
-#include <fstream>
 #include <functional>
 #include <tuple>
 #include <type_traits>
@@ -26,27 +25,39 @@ extern "C" int MPI_Comm_free(MPI_Comm* c) {
 }
 
 #if defined(__linux__) && defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-// Memory of the process that the matrices do not explain (bytes).
-double unexplained_memory() {
-  std::ifstream f("/proc/self/status");
-  for (std::string w; f >> w;)
-    if (double kib; w == "VmRSS:" && f >> kib) return kib * 1024 - double(mem::current());
-  throw std::runtime_error("no VmRSS");
-}
-// The first case: malloc_trim keeps the free end of a thread arena, so 1 to 8 MB of another case would hide the value.
-TEST(factor_gives_the_free_memory_back) {
+// These 2 cases are the first ones: each gives the process a new largest memory.
+TEST(build_gives_the_free_memory_back) {
   Options o;
   o.eps = 1e-4;
   const PointKernel a(ellipsoid(8000, {1, 0.6, 0.35}), 5);
   Solver s(a, o);
-  const double before = unexplained_memory();
+  const double before = memory_of_the_process("VmRSS:") - double(mem::current());
+  s.build();
+  // P = 1: 128 MB; 143 MB if the near blocks are made without mem::make_room.  P = 5: 27 to 31 MB; 30 to 34 MB.
+  CHECK_LE(memory_of_the_process("VmHWM:") - before, 4e6 + 1.1 * double(mem::peak()));
+}
+// Large ranks on each level: the LU leaves many holes.  malloc_trim keeps the free end of a thread arena, so 1 to 8 MB
+// of another case would hide the value after the LU.
+TEST(factor_gives_the_free_memory_back) {
+  Options o;
+  o.eps = 1e-10, o.nleaf = 32;
+  const auto a = needle(4000);
+  Solver s(*a, o);
+  mem::release();
+  const double before = memory_of_the_process("VmRSS:") - double(mem::current());
   s.build();
   s.factor();
   CHECK(s.h2().near.empty() && s.h2().coup.empty());
-  // 1 process: 10 MB; 15 MB with aligned_alloc in Mat: only this process count finds it.  36 MB without mem::release.
-  const double part = check::procs() == 1 ? 0.07 : 0.3, used = unexplained_memory() - before;
+  // P = 1, t = 1, 2: 8 to 19 MB; 47 to 66 MB without mem::release after the LU.  t = 3, 4: 17 to 39; 64 to 101 MB.
+  const double part = check::procs() > 1 ? 0.2 : omp_get_max_threads() > 2 ? 0.25 : 0.16;
+  const double used = memory_of_the_process("VmRSS:") - double(mem::current()) - before;
   CHECK(used > 0);
   CHECK_LE(used, 4e6 + part * double(s.context().st.b_factor));
+  // Largest memory of the process / matrices: 1.22 to 1.26; 1.41 to 1.45 if the parent blocks are made without
+  // mem::make_room, 1.36 to 1.44 with aligned_alloc in Mat.  More threads: 1.23 to 1.44.  More processes: it can be in
+  // the build.
+  if (check::procs() == 1 && omp_get_max_threads() == 1)
+    CHECK_LE(memory_of_the_process("VmHWM:") - before, 1.32 * double(mem::peak()));
 }
 #endif
 
