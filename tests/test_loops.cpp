@@ -119,9 +119,9 @@ TEST(each_loop_has_several_tasks) {
       {"basis_grams", 1}, {"grams_at_owners", 1}, {"unpack", 1}, {"remote_terms", 1}, {"parent_terms", 1},
       {"weights", 1}, {"truncate", 1}, {"project_couplings", 1},
       {"h2_apply", 1}, {"up_sweep", 1}, {"remote_products", 1}, {"down_sweep", 1}, {"add_near", 1},
-      {"take_bases", 1}, {"eliminate_level", 1}, {"form_grams", 1}, {"extend_and_pivot", 2}, {"eliminate_box", 1},
-      {"form_panels", 1},
-      {"find_panels", 1}, {"schur_update", 1}, {"update_row", 1}, {"assemble_parents", 1}, {"send_child_blocks", 1},
+      {"take_bases", 1}, {"eliminate_level", 1}, {"form_fill", 1}, {"form_grams", 1}, {"extend_and_pivot", 2},
+      {"eliminate_box", 1}, {"form_panels", 1},
+      {"find_panels", 1}, {"schur_update", 2}, {"assemble_parents", 1}, {"send_child_blocks", 1},
       {"assemble_root", 2}, {"RootLu::factor", 1},
       {"Rss::solve", 2}, {"Rss::sweep", 1}, {"Rss::sweep_level", 1}, {"Rss::send_products", 1},
       {"sampled_residual", 1}};

@@ -9,7 +9,7 @@
   is: in each compute step a block has at most 1 writer task, at its owner; no locks
   doc: [prop:writer]
   src: [src/rss_factor.cpp#Elimination::extend_and_pivot, src/rss_factor.cpp#Elimination::form_panels,
-        src/rss_factor.cpp#Elimination::update_row]
+        src/rss_factor.cpp#Elimination::schur_update, src/rss_factor.cpp#Elimination::form_fill]
   uses: [par.owner, tree.colour]
   tests: [test.bits]
 - id: par.cut

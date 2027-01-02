@@ -73,8 +73,14 @@
 - id: rss.update
   is: Schur update A_XY -= G_X H_Y into a near or fill block
   doc: [eq:schur]
-  src: [src/rss_factor.cpp#Elimination::schur_update, src/rss_factor.cpp#Elimination::update_row]
+  src: [src/rss_factor.cpp#Elimination::schur_update, src/rss_factor.cpp#Elimination::subtract]
   uses: [rss.panel, dense.gemm, dense.tiles]
+- id: rss.late_fill
+  is: the products of a fill block wait for its first pivot box if its owner has all panels
+  doc: [sec:cost]
+  src: [src/rss_factor.cpp#Elimination::has_late_panels, src/rss_factor.cpp#Elimination::form_fill]
+  uses: [rss.update, rss.order, dense.mem]
+  tests: [test.memory]
 - id: rss.screen
   is: skip an update with |G| |H| <= tau / screen
   doc: [eq:screen]

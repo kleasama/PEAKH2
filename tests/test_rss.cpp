@@ -378,8 +378,21 @@ TEST(trace_lists_each_update_once) {
   }
 }
 
+// A fill block has its full size until its first box is eliminated, so its products wait for this box.  Peak of a
+// process / mean bytes of the factors, P = 1, 3, 6: 1.09 to 1.12, 1.41, 1.52; else 1.25, 1.51, 1.64.
+TEST(memory_of_the_fill) {
+  const int p = check::procs();
+  const PointKernel a(ellipsoid(4000, {1, 0.6, 0.35}), 5);
+  Solver s(a, options(1e-4, 64));
+  s.build();
+  const auto base = mem::current() - s.context().st.b_h2;
+  mem::reset_peak();
+  s.factor();
+  CHECK_LE(double(mem::peak() - base) * p / sum(double(s.context().st.b_factor)), p == 1 ? 1.18 : p == 3 ? 1.46 : 1.58);
+}
+
 // Plates: large couplings.  The blocks and bases of the H2 matrix move into the factors.
-// P = 1 (t 1 to 4), 3, 6: 1.16, 1.28, 1.45.  If a process keeps the panels of all rounds: 1.70, 2.18 for P = 3, 6.
+// P = 1 (t 1 to 4), 3, 6: 1.15, 1.28, 1.45.  If a process keeps the panels of all rounds: 1.70, 2.18 for P = 3, 6.
 // 1 process with t threads has at most t open boxes.  An open box needs at most 0.1 beside the LU (t = 1: 0.09).
 TEST(memory_of_the_factorisation) {
   const int p = check::procs();

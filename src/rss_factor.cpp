@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <unordered_map>
 
 #include "rss.hpp"
 #include "threads.hpp"
@@ -36,8 +37,6 @@ struct Panel {  // of a near slot; no matrix if this process does not have the p
 struct UpdateRow {     // the targets (x, y) of 1 panel G(x, b) with all panels H(b, y)
   std::size_t g_slot;  // of G(x, b)
   Range h_slots;       // of H(b, y)
-  std::int64_t done, skipped;
-  std::vector<std::array<int, 3>> trace;
 };
 
 // Parts of a pivot record that a near block of each side needs; a fill block needs the basis.  (eq:records)
@@ -79,10 +78,12 @@ class Elimination {
   void open_level(int level);
   void take_bases(int level);
   void eliminate_level(const std::vector<std::vector<int>>& colours);
+  bool has_late_panels(int x, int y) const;
   Round open_round(const std::vector<int>& boxes);
 
   // 1 colour round: the compute steps K0 to K3 and the message waves W1 to W3.
   void eliminate(const Round& r);
+  void form_fill(const Round& r);                                      // the late products
   std::vector<Mat> form_grams(const Round& r);                         // K0
   std::vector<Mat> send_grams(const Round& r, std::vector<Mat> gram);  // W1
   void extend_and_pivot(const Round& r, std::vector<Mat> gram);        // K1
@@ -94,7 +95,7 @@ class Elimination {
   BlockMap send_panels(const Round& r);                                // W3
   void schur_update(const Round& r, const BlockMap& received);         // K3
   std::vector<Panel> find_panels(const Round& r, const BlockMap& received) const;
-  void update_row(const Round& r, const std::vector<Panel>& panel, UpdateRow& row);
+  void subtract(int x, int b, int y, const Mat& g, const Mat& h);  // A(x, y) -= G(x, b) H(b, y)
 
   // Level change, root.
   void assemble_parents(int level);
@@ -113,6 +114,9 @@ class Elimination {
   BlockMap near_, fill_;                   // working blocks of the current level
   // [box]: 1 if a block of its round can be here, because this process is in the group of a near or ring partner.
   std::vector<char> touches_;
+  std::vector<int> colour_;                                   // [box]
+  struct Late { bool possible; std::vector<int> boxes; };     // boxes whose products wait, in their order
+  std::unordered_map<std::uint64_t, Late> late_;              // [own fill block]
   Factors f_;
 };
 
@@ -154,6 +158,7 @@ void Elimination::open_level(int l) {
   f_.levels.push_back({l, {}, {}, {}});
   Factors::Level& lv = f_.levels.back();
   touches_.assign(c_.tree.nodes(), 0);
+  late_.clear();
   for (int x : c_.groups(l)) {
     for (const auto* partners : {&c_.lists.near[x], &c_.lists.ring[x]})
       for (int b : *partners) touches_[b] = 1;
@@ -188,6 +193,11 @@ void Elimination::take_bases(int l) {
 // Several processes: colour by colour, because the blocks of a colour travel together.  1 process: a box waits only for
 // its near and ring partners of a lower colour.  Other boxes have no common block with it: equal bits.  (sec:boxgraph)
 void Elimination::eliminate_level(const std::vector<std::vector<int>>& colours) {
+  colour_.assign(c_.tree.nodes(), 0);
+  for (std::size_t i = 0; i < colours.size(); i++)
+    for (int b : colours[i]) colour_[b] = int(i);
+  for (const auto& [k, m] : fill_) late_[k].possible = has_late_panels(x_of(k), y_of(k));
+  const std::ptrdiff_t old = std::ssize(f_.trace);
   std::vector<int> order, place(c_.tree.nodes());  // 1 process: the boxes of the level; [box]: its index in order
   for (const auto& colour : colours) {
     std::vector<int>& boxes = f_.levels.back().colours.emplace_back();
@@ -195,16 +205,25 @@ void Elimination::eliminate_level(const std::vector<std::vector<int>>& colours) 
     if (c_.procs > 1) eliminate(open_round(boxes));
     else for (int b : boxes) place[b] = int(order.size()), order.push_back(b);
   }
-  if (c_.procs > 1) return;
   std::vector<std::vector<int>> before(order.size());
   for (int i = 0; i < int(order.size()); i++)
     for (const auto* partners : {&c_.lists.near[order[i]], &c_.lists.ring[order[i]]})
       for (int x : *partners)
         if (place[x] < i) before[i].push_back(place[x]);
-  const std::ptrdiff_t old = std::ssize(f_.trace);
   pgraph(before, [&](int i) { eliminate(open_round({order[i]})); });
-  std::stable_sort(f_.trace.begin() + old, f_.trace.end(),
-                   [&](const auto& u, const auto& v) { return place[u[0]] < place[v[0]]; });
+  // The trace has 1 order for all P and t: late products go back to the colour of their box.
+  std::sort(f_.trace.begin() + old, f_.trace.end(), [&](const auto& u, const auto& v) {
+    return std::tuple(colour_[u[0]], u) < std::tuple(colour_[v[0]], v);
+  });
+}
+
+// True if this process has all panels of the products G(x, b) H(b, y) for the fill block (x, y) with b before x and y.
+bool Elimination::has_late_panels(int x, int y) const {
+  if (c_.procs == 1) return true;
+  for (int b : c_.lists.near[x])
+    if (colour_[b] < std::min(colour_[x], colour_[y]) && c_.lists.is_near(b, y) && !(owns(x, b) && owns(b, y)))
+      return false;
+  return true;
 }
 
 // The slots of the blocks of some boxes of 1 colour.
@@ -229,9 +248,24 @@ Round Elimination::open_round(const std::vector<int>& boxes) {
 // Eliminates the redundant unknowns of some boxes of 1 colour.  The blocks that a wave receives are free after the
 // step that follows it.  (fig:round, tab:messages)
 void Elimination::eliminate(const Round& r) {
+  form_fill(r);
   extend_and_pivot(r, send_grams(r, form_grams(r)));  // K0, W1, K1
   form_panels(r, send_records(r));                    // W2, K2
   schur_update(r, send_panels(r));                    // W3, K3
+}
+
+// A fill block (x, y) has its full size until x or y is eliminated.  Its products need only the factors, so they wait
+// until the first of the 2 boxes is the pivot box: few fill blocks have the full size at the same time.  (sec:cost)
+void Elimination::form_fill(const Round& r) {
+  const Timer timer{c_.st.t_update};
+  const Factors::Level& lv = f_.levels.back();
+  pfor(std::int64_t(r.ring.size()), [&](std::int64_t i) {
+    const Slot& s = r.ring[i];
+    if (s.own != c_.rank || colour_[s.x] < colour_[s.b]) return;
+    const auto [x, y] = s.side == kRow ? std::pair(s.b, s.x) : std::pair(s.x, s.b);
+    for (int b : late_.at(s.key(Kind::Fill)).boxes)
+      subtract(x, b, y, at(lv.g, key(Kind::G, x, b)), at(lv.h, key(Kind::H, b, y)));
+  });
 }
 
 // K0 at the owners of the fill blocks: 1 packed term of a fill Gram for each own ring slot (eq:fillgram), empty if the
@@ -363,21 +397,40 @@ BlockMap Elimination::send_panels(const Round& r) {
   return received;
 }
 
-// K3 at the owners of the targets: A(x, y) -= G(x, b) H(b, y) for near and fill blocks.  (eq:schur)
+// K3 at the owners of the targets: A(x, y) -= G(x, b) H(b, y) for near and fill blocks, but not the late products.  A
+// target gets at most 1 product in a round, so it has 1 writer.  (eq:schur, prop:writer)
 void Elimination::schur_update(const Round& r, const BlockMap& received) {
   const Timer timer{c_.st.t_update};
   const std::vector<Panel> panel = find_panels(r, received);
   std::vector<UpdateRow> rows;
   for (const Round::Box& box : r.boxes)
     for (std::size_t g = box.near[kCol].begin; g < box.near[kCol].end; g++)
-      if (c_.owner.in_group(c_.rank, r.near[g].x)) rows.push_back({g, box.near[kRow], 0, 0, {}});
-  pfor_each(rows, [&](UpdateRow& row) { update_row(r, panel, row); });
-#pragma omp critical(ph2_schur)
-  for (const UpdateRow& row : rows) {
-    c_.st.updates += row.done;
-    c_.st.skipped += row.skipped;
-    f_.trace.insert(f_.trace.end(), row.trace.begin(), row.trace.end());
-  }
+      if (c_.owner.in_group(c_.rank, r.near[g].x)) rows.push_back({g, box.near[kRow]});
+  pfor_each(rows, [&](const UpdateRow& row) {
+    const int b = r.near[row.g_slot].b, x = r.near[row.g_slot].x;
+    std::int64_t done = 0, skipped = 0;
+    std::vector<std::function<void()>> products;
+    for (std::size_t i = row.h_slots.begin; i < row.h_slots.end; i++) {
+      const int y = r.near[i].x;
+      if (!owns(x, y)) continue;
+      if (panel[row.g_slot].norm * panel[i].norm <= screen_) {
+        skipped++;
+        continue;
+      }
+      done++;
+      if (colour_[b] < std::min(colour_[x], colour_[y]))
+        if (const auto late = late_.find(key(Kind::Fill, x, y)); late != late_.end() && late->second.possible) {
+          late->second.boxes.push_back(b);
+          continue;
+        }
+      products.push_back([&, x, y, b, i] { subtract(x, b, y, *panel[row.g_slot].m, *panel[i].m); });
+    }
+#pragma omp atomic
+    c_.st.updates += done;
+#pragma omp atomic
+    c_.st.skipped += skipped;
+    pdo(f_.active[b], products);
+  });
 }
 
 // The own or received panel of each near slot, with its norm for the screen.
@@ -392,28 +445,14 @@ std::vector<Panel> Elimination::find_panels(const Round& r, const BlockMap& rece
   return panel;
 }
 
-// A target gets at most 1 product in a round, so it has 1 writer.  (prop:writer)
-void Elimination::update_row(const Round& r, const std::vector<Panel>& panel, UpdateRow& row) {
-  const Panel& g = panel[row.g_slot];
-  const int b = r.near[row.g_slot].b, x = r.near[row.g_slot].x;
-  std::vector<std::function<void()>> products;
-  for (std::size_t i = row.h_slots.begin; i < row.h_slots.end; i++) {
-    const Panel& h = panel[i];
-    const int y = r.near[i].x;
-    if (!owns(x, y)) continue;
-    if (g.norm * h.norm <= screen_) {
-      row.skipped++;
-      continue;
-    }
-    row.done++;
-    if (c_.opt.trace) row.trace.push_back({b, x, y});
-    products.push_back([&, x, y] {
-      Mat& a = c_.lists.is_near(x, y) ? at(near_, key(Kind::Near, x, y)) : at(fill_, key(Kind::Fill, x, y));
-      if (a.empty()) a = Mat(g.m->rows(), h.m->cols());
-      gemm('N', 'N', -1.0, *g.m, *h.m, 1.0, a);
-    });
+void Elimination::subtract(int x, int b, int y, const Mat& g, const Mat& h) {
+  if (c_.opt.trace) {
+#pragma omp critical(ph2_trace)
+    f_.trace.push_back({b, x, y});
   }
-  pdo(f_.active[b], products);
+  Mat& a = c_.lists.is_near(x, y) ? at(near_, key(Kind::Near, x, y)) : at(fill_, key(Kind::Fill, x, y));
+  if (a.empty()) a = Mat(g.rows(), h.cols());
+  gemm('N', 'N', -1.0, g, h, 1.0, a);
 }
 
 // Level change: the near and fill blocks of a level replace those of the child level.  (sec:level)

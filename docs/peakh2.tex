@@ -1218,14 +1218,14 @@ couplings with the ranks of $\varepsilon_\text{ID}$ & & $\bullet$ & $\bullet$ & 
 Grams, weights, basis changes & & & $\bullet$ & & & & \\
 new bases, new couplings & & & $\bullet$ & $\bullet$ & $\bullet$ & & \\
 near blocks $A_{XY}$, $Y\ne X$ & & & & $\bullet$ & $\bullet$ & & \\
-fill blocks, 1 level; 2 levels at the level change & & & & & $\bullet$ & & \\
+fill blocks, 1 level, most of them from the first pivot box on; 2 levels at the level change & & & & & $\bullet$ & & \\
 received blocks of 1 wave ($P>1$) & & & & & $\bullet$ & & \\
 records and panels (factors) & & & & & $\bullet$ & $\bullet$ & $\bullet$\\
 root tiles & & & & & & $\bullet$ & $\bullet$\\
 \midrule
 % MEASURE: mem::current and mem::peak after each phase, ph2_run case ellipsoid n 4000 k 5 (keys MB_h2, MB_factor, MB_peak_max)
 MB at the end of the phase & \multicolumn{2}{c}{28.6} & 11.9 & 56.0 & \multicolumn{2}{c}{65.6} & 65.6\\
-MB, peak in the phase & \multicolumn{2}{c}{34.6} & 35.6 & 56.1 & \multicolumn{2}{c}{81.8} & --\\
+MB, peak in the phase & \multicolumn{2}{c}{34.6} & 35.6 & 56.1 & \multicolumn{2}{c}{71.6} & --\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1722,7 +1722,7 @@ The group of a child is a subset of the group of its parent. All processes compu
 
 \section{Colour round}
 \label{sec:round}
-With $P>1$ \code{Elimination::eliminate} eliminates all boxes of a colour in 4 compute steps K0 to K3 with 3 message waves W1 to W3 (Figure~\ref{fig:round}, Table~\ref{tab:messages}). Each step and each wave is a function of \code{Elimination}.
+With $P>1$ \code{Elimination::eliminate} eliminates all boxes of a colour in 4 compute steps K0 to K3 with 3 message waves W1 to W3 (Figure~\ref{fig:round}, Table~\ref{tab:messages}). Before K0 \code{form_fill} subtracts the late products of the fill blocks of $B$ (Section~\ref{sec:cost}). Each step and each wave is a function of \code{Elimination}.
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[node distance=6mm]
@@ -1808,10 +1808,11 @@ In each compute step each block has at most 1 writer task. This task runs at the
 \end{prop}
 \begin{proof}
 $\own$ in \eqref{eq:own} is a function, so each block has 1 owner.
+Late fill (\code{form_fill}, before K0) writes $\Phi_{BM}$, $\Phi_{MB}$, $M\in\Ring(B)$, at their owners: 1 task for each block. By Proposition~\ref{prop:disjoint} no other box of the colour has them.
 K0: the Grams are temporary; each has 1 task.
 K1 writes $A_{BB}$ at $\own(B,B)=\home(B)$, 1 task for each $B$. The inner tasks of a box write different tiles or different matrices (Section~\ref{sec:boxthreads}).
 K2 writes $A_{BY}$, $A_{XB}$, $\Phi_{BM}$, $\Phi_{MB}$ and the panels with the same indices, at their owners. The targets are in $\mathcal W(B)$. By Proposition~\ref{prop:disjoint} no other box of the colour writes them.
-K3 writes $(X,Y)$, $X,Y\in\Near(B)\setminus\{B\}$, at $\own(X,Y)$. By \eqref{eq:disjoint} $(X,Y)$ belongs to a single box $B$ of the colour. So the target gets at most 1 product in this round; the screen \eqref{eq:screen} can skip it.
+K3 writes $(X,Y)$, $X,Y\in\Near(B)\setminus\{B\}$, at $\own(X,Y)$, but not the late products. By \eqref{eq:disjoint} $(X,Y)$ belongs to a single box $B$ of the colour. So the target gets at most 1 product in this round; the screen \eqref{eq:screen} can skip it.
 \end{proof}
 So no block needs a lock, a reduction or a ghost copy with a write-back. The counters of a box are in its \code{Pivot}; the LU adds them up after its last loop. The blocks that a wave brings are freed after the compute step that follows it.
 
@@ -1836,7 +1837,7 @@ scaling $D$ & $d_i$ of a step is a function of near entries of its leaf and of t
 sample matrix, near blocks & the tree and the samples decide in which of the 2 blocks of a kernel call an entry is; its bits do not depend on the other entries of the call (Section~\ref{sec:peakmom})\\
 test of the sample & the test columns are a function of the tree, the coordinates, the box, the round, the sample and \code{test_columns}; the failures are shared with the maximum\\
 sums of Grams and weights & 1 process adds complete blocks in ascending order of the partner box\\
-Schur updates & at most 1 product for each target and round (Proposition~\ref{prop:writer}); rounds are ordered\\
+Schur updates & at most 1 product for each target and round (Proposition~\ref{prop:writer}); rounds are ordered; late products keep the order of their rounds\\
 scale $s$, sizes $k_X$ & reduction with the maximum: exact\\
 root assembly & 1 contribution for each entry\\
 root LU & the calls are fixed by the tile width; swaps and updates of a tile use the tile only\\
@@ -1906,7 +1907,7 @@ Rules:
 \item BLAS has 1 thread: \code{set_blas_threads(1)} in the constructor of \code{Solver}. Threaded BLAS inside \code{pfor} would use more threads than cores, and its bits depend on the number of threads. The OpenMP build of OpenBLAS keeps to 1 thread only inside a parallel region. So each BLAS call is in a loop, if need be of 1 task (\code{RootLu}).
 \item Small blocks: the locks of the libraries are the largest loss of the threads. The pthread build of OpenBLAS has 1 lock for all calls, the OpenMP build has none; the bits are equal. The heap of glibc has 1 lock for each arena; jemalloc has a store for each thread, but keeps more free memory. Packages and effect: README.
 \item Only the main thread calls MPI: \code{MPI_THREAD_FUNNELED} is sufficient.
-\item No loop changes a map of blocks. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid. Tasks share only the atomic counters of bytes and times, the counters and the trace of the Schur updates (1 critical section in \code{schur_update}) and the memory of touching pairs, which has 1 lock for each of its 1024 maps (Algorithm~\ref{alg:nearpairs}).
+\item No loop changes a map of blocks. The entries are inserted before the loop; in the LU at the start of the level (Section~\ref{sec:round}). Tasks look up blocks or hold pointers: pointers to \code{unordered_map} elements stay valid. Tasks share only the atomic counters of bytes, times and Schur updates, the trace of these updates (1 critical section in \code{subtract}) and the memory of touching pairs, which has 1 lock for each of its 1024 maps (Algorithm~\ref{alg:nearpairs}).
 \item The first exception of a loop is thrown again after the loop on the thread that started the loop.
 \end{itemize}
 
@@ -1914,10 +1915,10 @@ Rules:
 \label{sec:boxgraph}
 1 process sends no messages, so its boxes do not need rounds. \code{Elimination::eliminate_level} gives the boxes of a level to \code{pgraph}:
 \begin{itemize}\setlength{\itemsep}{0pt}
-\item Box $B$ starts when all boxes of $\Near(B)\cup\Ring(B)$ with a lower colour are complete. It does the steps K0 to K3 alone.
+\item Box $B$ starts when all boxes of $\Near(B)\cup\Ring(B)$ with a lower colour are complete. It does \code{form_fill} and the steps K0 to K3 alone.
 \item If fewer boxes can start than there are threads, the free threads take tasks of the loops in a box (Section~\ref{sec:boxthreads}).
 \end{itemize}
-2 boxes that run at the same time have a distance above 2, so they have no common block (Proposition~\ref{prop:disjoint}). 2 boxes with a common block keep the order of their colours. So each block gets the same operations in the same order as in the rounds: equal bits. Only the trace gets its entries in another order; a sort restores it. A level has 1 parallel region in place of 6 for each colour, and no thread waits for the slowest box of a colour. The next level starts after the last box. At most $t$ boxes are open at one time, each with its Grams.
+2 boxes that run at the same time have a distance above 2, so they have no common block (Proposition~\ref{prop:disjoint}). 2 boxes with a common block keep the order of their colours. So each block gets the same operations in the same order as in the rounds: equal bits. Only the trace gets its entries in another order, with late products also for $P>1$; a sort gives it 1 order. A level has 1 parallel region in place of 7 for each colour, and no thread waits for the slowest box of a colour. The next level starts after the last box. At most $t$ boxes are open at one time, each with its fill blocks in full size and its Grams.
 
 \section{Tasks of the solve}
 \label{sec:solvetasks}
@@ -1944,9 +1945,10 @@ A coarse level has fewer boxes for each colour than threads. If each box is a si
 \toprule
 work & tasks & condition\\
 \midrule
-\code{gemm}: K0, K1, K2, K3 & tiles of $C$, \eqref{eq:tiles} & $8mnk\ge2F_0$\\
+\code{gemm}: late fill, K0 to K3 & tiles of $C$, \eqref{eq:tiles} & $8mnk\ge2F_0$\\
 \code{lu_left_lower}, \code{lu_right_upper} & parts of the columns, rows of the right-hand side & width $\ge\max(32,F_0/4r_B^2)$\\
 \code{sum_herm}: sum of the Grams & parts of the columns & width $\ge32$\\
+late fill & 1 task for each block, its products in order & \\
 K1 & row basis and column basis; 5 products and solves of Algorithm~\ref{alg:pivot} & second part: $n_B>64$\\
 K3 & 1 task for each target $(X,Y)$ & $n_B>64$\\
 \code{zgeqrf}, \code{zheevd}, \code{zgetrf}, \code{zgesdd} & not split & \\
@@ -2053,7 +2055,11 @@ The parent blocks do not fit into the holes that the smaller child blocks leave,
 \item \code{Solver::factor} gives the free pages back at its end.
 \end{itemize}
 % MEASURE: ph2_run case rwg n 20 k 10, 1x4, 3 runs or more (keys MB_rss_max, MB_peak_max); without the calls: the same with LD_PRELOAD of a malloc_trim that only returns 0
-RWG sphere, $N=12\,000$, $P\times t=1\times4$: the largest process memory is 788 to 801\,MB for 571 to 572\,MB of \code{Mat} data, without \code{make_room} 848 to 896\,MB. \code{malloc_trim} works on the whole heap of the process, also on the free pages of the host program. \code{test_dense} and \code{test_solver} limit the process memory (Table~\ref{tab:tests}).
+RWG sphere, $N=12\,000$, $P\times t=1\times4$: the largest process memory is 776 to 788\,MB for 558 to 564\,MB of \code{Mat} data, without \code{make_room} 845 to 882\,MB. \code{malloc_trim} works on the whole heap of the process, also on the free pages of the host program. \code{test_dense} and \code{test_solver} limit the process memory (Table~\ref{tab:tests}).
+\paragraph{Late fill.}
+A fill block $\Phi_{XY}$ has the size $n_X\times n_Y$ until $X$ or $Y$ is eliminated, then $k_X\times n_Y$ or less. Its products $G_{XB}H_{BY}$ with $B$ before $X$ and $Y$ need factors only. So they wait until the first of $X$, $Y$ is the pivot box (\code{form_fill}), if $\own(X,Y)$ owns all their panels; for $P=1$ this is always so. The sequence of the products of a block stays: equal bits.
+% MEASURE: ph2_run n 128000 k 5, 1x4 (key MB_peak_max); without late fill: the same with the commit before form_fill
+Ellipsoid, $N=128\,000$, $\kappa=5$, $\varepsilon=10^{-4}$, $P\times t=1\times4$: the largest \code{Mat} data falls from 2357 to 1941\,MB.
 
 \section{Replay model}
 \label{sec:replay}
@@ -2090,7 +2096,7 @@ Task $j$ has the time $T_j$. Its chain $S_j\le T_j$ is the longest sequence of i
 \max\Big(\max_jS_j,\ \frac1t\sum_jT_j+\frac12\Big(1-\frac1t\Big)\max_jS_j\Big).
 \label{eq:wave}
 \end{equation}
-Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$, a fit to measured chains ($N=64\,000$, $\kappa=44$) with both bases in parallel. Other tasks: $S_j=T_j$. In the LU and the solve the threads of the model wait at the end of each colour; those of the solver do not if $P=1$ (Sections~\ref{sec:boxgraph} and~\ref{sec:solvetasks}). The model does not contain the memory bandwidth, network load and noise of the system, or the latency of the large blocks (Section~\ref{sec:exchange}). Its values are no measurement.
+Products: $S_j=T_j\min(1,F_0/\text{flops})$. K1: $S_j=T_j\min(0.6,\,0.2+37/n_B)$, a fit to measured chains ($N=64\,000$, $\kappa=44$) with both bases in parallel. Other tasks: $S_j=T_j$. In the LU and the solve the threads of the model wait at the end of each colour; those of the solver do not if $P=1$ (Sections~\ref{sec:boxgraph} and~\ref{sec:solvetasks}). A late product counts in the round of its box $B$. The model does not contain the memory bandwidth, network load and noise of the system, or the latency of the large blocks (Section~\ref{sec:exchange}). Its values are no measurement.
 
 \paragraph{Check of the model.}
 % MEASURE: ph2_replay n 32000 k 10 pmax 8 and ph2_run with P = 2 to 8 (keys MB_msg_*, msgs_*); case rwg n 5 k 3; k 1 with P 2
@@ -2126,7 +2132,7 @@ name & size & owner & lifetime\\
 \code{H2::coup} & $k^U_X\times k^V_Y$ & $\own(X,Y)$ & build to level change\\
 \code{Elimination::basis_} & $n_B\times k^U_B$, $n_B\times k^V_B$ & $\home(B)$ & level start to pivot\\
 \code{Elimination::near_} & $n_X\times n_Y$, later $k_X\times k_Y$ & $\own(X,Y)$ & 1 level\\
-\code{Elimination::fill_} & the same; empty if it is 0 & $\own(X,Y)$ & 1 level\\
+\code{Elimination::fill_} & the same; empty if it is 0 or if its products wait & $\own(X,Y)$ & 1 level\\
 \code{Factors::active,kept} & $2^{L+1}$ integers & all & LU to end\\
 \code{Factors::pivot} & 6 matrices: $2(n_B^2+k_Br_B)$ & $\home(B)$ & LU to end\\
 \code{Factors::root_begin} & 1 integer for each box of \code{root_level}, $+1$ & all & LU to end\\
@@ -2742,10 +2748,10 @@ Table~\ref{tab:distributed} counts what the processes send and store. The factor
 $P$ & build & factor & solve & factor & (MB) & 1 process (MB)\\
 \midrule
 % MEASURE: OMP_NUM_THREADS=1 mpirun --bind-to none -n $P build/release/ph2_run n 4000 k 5   (P = 1, 2, 3, 4; keys MB_msg_*, msgs_factor, MB_factor, MB_peak_max)
-1 & 0 & 0 & 0 & 0 & 65.6 & 81.8\\
-2 & 6.1 & 21.4 & 0.07 & 205 & 65.6 & 43.8\\
-3 & 12.8 & 54.1 & 0.20 & 511 & 65.6 & 33.1\\
-4 & 14.0 & 59.3 & 0.21 & 756 & 65.6 & 22.4\\
+1 & 0 & 0 & 0 & 0 & 65.6 & 71.6\\
+2 & 6.1 & 21.4 & 0.07 & 205 & 65.6 & 39.2\\
+3 & 12.8 & 54.1 & 0.20 & 511 & 65.6 & 30.8\\
+4 & 14.0 & 59.3 & 0.21 & 756 & 65.6 & 21.0\\
 \bottomrule
 \end{tabular}
 \end{table}
