@@ -19,9 +19,9 @@ Points tree_points(const Context& c) {
   return {std::move(x), std::move(spread)};
 }
 
-std::vector<int> numbers(const Mat& kept) {
+template <Precision T> std::vector<int> numbers(const Matrix<T>& kept) {
   std::vector<int> v(kept.cols());
-  for (int j = 0; j < kept.cols(); j++) v[j] = int(kept(0, j).real());
+  for (int j = 0; j < kept.cols(); j++) v[j] = to_int(kept(0, j));
   return v;
 }
 int place(const std::vector<int>& v, int j) {
@@ -55,17 +55,17 @@ std::uint64_t numbers_key(int x, Side s) { return key(s == kRow ? Kind::SkelR : 
 std::uint64_t kept_key(int x, Side s) { return key(Kind::Aux, x, s); }
 // Message: the skeletons of the children of all boxes of a level and the numbers of the entries that they have, for the
 // group of the parent; the entries for its home.
-BlockMap<double> from_children(Context& c, const H2& h, Kept& kept, int level) {
+template <Precision T> BlockMap<T> from_children(Context& c, const H2<T>& h, Kept<T>& kept, int level) {
   Exchange ex(c.comm);
-  BlockMap<double> own, got;
+  BlockMap<T> own, got;
   for (int x : c.groups(level)) {
     const auto [first, last] = c.owner.group(x);
     for (int ch : {2 * x, 2 * x + 1})
       for (Side s : {kRow, kCol}) {
         if (c.mine(ch)) {
-          Mat& m = own[kept_key(ch, s)] = std::move(kept.upper[s][ch]);
-          own[skeleton_key(ch, s)] = pack_ints<double>(h.skeleton[s][ch]);
-          own[numbers_key(ch, s)] = pack_ints<double>(numbers(m));
+          Matrix<T>& m = own[kept_key(ch, s)] = std::move(kept.upper[s][ch]);
+          own[skeleton_key(ch, s)] = pack_ints<T>(h.skeleton[s][ch]);
+          own[numbers_key(ch, s)] = pack_ints<T>(numbers(m));
         }
         const int from = c.owner.home(ch);
         ex.add(kept_key(ch, s), from, c.owner.home(x));
@@ -81,7 +81,7 @@ BlockMap<double> from_children(Context& c, const H2& h, Kept& kept, int level) {
   return got;
 }
 // The boxes of a level, before the first sample.
-std::vector<IdBox> id_boxes(const Context& c, const BlockMap<double>& children, int level) {
+template <Precision T> std::vector<IdBox> id_boxes(const Context& c, const BlockMap<T>& children, int level) {
   std::vector<IdBox> boxes;
   for (int x : c.groups(level)) {
     IdBox& w = boxes.emplace_back(IdBox{.x = x});
@@ -151,7 +151,8 @@ void add_tiles(IdBox& w, int begin) {
 }
 
 // Evaluates the new columns of the open sides: tile i at group member i mod size.  The home gets all tiles.
-void sample_tiles(Context& c, const Points& p, std::vector<IdBox>& boxes, BlockMap<double>& tiles, int round) {
+template <Precision T>
+void sample_tiles(Context& c, const Points& p, std::vector<IdBox>& boxes, BlockMap<T>& tiles, int round) {
   const Timer timer{c.st.t_sample};
   std::vector<std::size_t> old(boxes.size());  // number of tiles that exist
   pfor(std::int64_t(boxes.size()), [&](std::int64_t q) {
@@ -161,9 +162,9 @@ void sample_tiles(Context& c, const Points& p, std::vector<IdBox>& boxes, BlockM
     add_columns(c, p, w, round);
     add_tiles(w, begin);
   });
-  struct Task { const IdBox* w; const Tile* tile; std::array<Mat*, 2> out; };
+  struct Task { const IdBox* w; const Tile* tile; std::array<Matrix<T>*, 2> out; };
   std::vector<Task> tasks;
-  BlockMap<double> sent;
+  BlockMap<T> sent;
   Exchange ex(c.comm);
   for (std::size_t q = 0; q < boxes.size(); q++)
     for (int i = int(old[q]); i < int(boxes[q].tiles.size()); i++) {
@@ -187,27 +188,28 @@ void sample_tiles(Context& c, const Points& p, std::vector<IdBox>& boxes, BlockM
       return std::vector<int>(p, p + tile->rows[s]);
     };
     auto [row, col] = c.entries({part(kRow), j}, {j, part(kCol)});
-    if (out[kRow]) *out[kRow] = std::move(row);
-    if (out[kCol]) *out[kCol] = col.adjoint();
+    if (out[kRow]) *out[kRow] = rounded<T>(std::move(row));
+    if (out[kCol]) *out[kCol] = rounded<T>(col.adjoint());
   });
   for (const Task& task : tasks)
-    for (const Mat* out : task.out)
+    for (const Matrix<T>* out : task.out)
       if (out) c.st.entries += out->size();
   ex.run(std::move(sent), tiles, c.st.c_build);
 }
 // A(cand, smp) of a side at home, from its tiles and from the entries of the children.
-Mat sampled(const IdBox& w, Side s, const BlockMap<double>& children, const BlockMap<double>& tiles) {
-  Mat f(int(w.cand[s].size()), int(w.smp.size()), false);
+template <Precision T>
+Matrix<T> sampled(const IdBox& w, Side s, const BlockMap<T>& children, const BlockMap<T>& tiles) {
+  Matrix<T> f(int(w.cand[s].size()), int(w.smp.size()), false);
   for (int i = 0; i < int(w.tiles.size()); i++) {
     const Tile& tile = w.tiles[i];
     if (tile.rows[s] == 0) continue;
-    const Mat& m = at(tiles, w.tile(s, i));
+    const Matrix<T>& m = at(tiles, w.tile(s, i));
     for (int j = 0; j < m.cols(); j++) std::copy_n(m.col(j), m.rows(), f.col(tile.at[j]) + tile.first[s]);
   }
   for (int ch : {0, 1}) {
     const std::vector<int>& have = w.have[s][ch];
     if (have.empty()) continue;
-    const Mat& m = at(children, kept_key(2 * w.x + ch, s));
+    const Matrix<T>& m = at(children, kept_key(2 * w.x + ch, s));
     for (int q = 0; q < f.cols(); q++)
       if (const int j = place(have, w.smp[q]); j >= 0)
         std::copy_n(m.col(j) + 1, m.rows() - 1, f.col(q) + (ch ? w.first[s] : 0));
@@ -217,11 +219,11 @@ Mat sampled(const IdBox& w, Side s, const BlockMap<double>& children, const Bloc
 
 // Test of the ID of f(:, 0..m-1) on the other columns of f.  Each of the first `single` test columns stands for
 // itself, the random ones stand for the whole far field.  (eq:idtest)
-bool passes(const Mat& f, const RowId<double>& id, int m, int single) {
+template <Precision T> bool passes(const Matrix<T>& f, const RowId<T>& id, int m, int single) {
   constexpr double margin = 10;  // permitted error in units of the cut
   const int n = f.rows(), h = f.cols() - m, r = int(id.piv.size());
   if (h == 0 || n == r) return true;
-  Mat e(n - r, h, false), sk(r, h, false);
+  Matrix<T> e(n - r, h, false), sk(r, h, false);
   for (int j = 0; j < h; j++)
     for (int i = 0; i < n; i++) (i < r ? sk(i, j) : e(i - r, j)) = f(id.order[i], m + j);
   gemm('N', 'N', -1.0, id.rest, sk, 1.0, e);
@@ -229,14 +231,15 @@ bool passes(const Mat& f, const RowId<double>& id, int m, int single) {
   double worst = 0;
   for (int i = 0; i < n - r; i++) {
     double v = 0;
-    for (int j = 0; j < h; j++) v += (j < single ? 1 : rest) * std::norm(e(i, j));
+    for (int j = 0; j < h; j++) v += (j < single ? 1 : rest) * std::norm(cplx(e(i, j)));
     worst = std::max(worst, v);
   }
   return std::sqrt(worst) <= margin * id.cut;
 }
 
 // Part of the sample f for Kept: the rows `skeleton` of the columns in the far list of the box, or of the others.
-Mat keep(const Context& c, const IdBox& w, const Mat& f, const std::vector<int>& skeleton, bool in_list) {
+template <Precision T>
+Matrix<T> keep(const Context& c, const IdBox& w, const Matrix<T>& f, const std::vector<int>& skeleton, bool in_list) {
   const auto& far = c.lists.far[w.x];
   std::vector<std::pair<int, int>> v;  // number, column of f
   for (int q = 0; q < f.cols(); q++) {
@@ -245,15 +248,16 @@ Mat keep(const Context& c, const IdBox& w, const Mat& f, const std::vector<int>&
       v.emplace_back(j, q);
   }
   std::sort(v.begin(), v.end());
-  Mat m(int(skeleton.size()) + 1, int(v.size()), false);
+  Matrix<T> m(int(skeleton.size()) + 1, int(v.size()), false);
   for (int j = 0; j < m.cols(); j++) {
-    m(0, j) = v[j].first;
+    m(0, j) = int_entry<T>(v[j].first);
     for (int i = 1; i < m.rows(); i++) m(i, j) = f(skeleton[i - 1], v[j].second);
   }
   return m;
 }
 // Basis and skeleton of 1 side from its sample f (eq:rank, eq:id); true if the test passes.
-bool find_basis(const Context& c, H2& h, Kept& kept, const IdBox& w, Side side, const Mat& f) {
+template <Precision T>
+bool find_basis(const Context& c, H2<T>& h, Kept<T>& kept, const IdBox& w, Side side, const Matrix<T>& f) {
   const std::vector<int>& cand = w.cand[side];
   const double tol = c.opt.eps / c.opt.id_factor;
   // The floor limits the rows of a sample.  The errors of a smooth vector have 1 phase: they add over all rows and
@@ -261,7 +265,7 @@ bool find_basis(const Context& c, H2& h, Kept& kept, const IdBox& w, Side side, 
   const double rows = double(cand.size()) / c.tree.size(w.x);
   const double cols = std::min(1.0, w.fit / std::max(1.0, double(far_size(c.tree, c.lists, w.x))));
   const double floor = std::min(c.absolute_cut(tol), std::sqrt(rows * cols) * tol * c.scale);
-  RowId<double> id = row_id(f.block(0, 0, f.rows(), w.fit), tol, floor);
+  RowId<T> id = row_id(f.block(0, 0, f.rows(), w.fit), tol, floor);
   if (!passes(f, id, w.fit, w.single)) return false;
   std::vector<int>& skel = h.skeleton[side][w.x];
   for (int p : id.piv) skel.push_back(cand[p]);
@@ -278,10 +282,10 @@ bool find_basis(const Context& c, H2& h, Kept& kept, const IdBox& w, Side side, 
 }  // namespace
 
 // Nested ID of 1 level.  A side that fails the test keeps all its columns and gets 1.5 x the sample.
-void id_level(Context& c, H2& h, Kept& kept, int level, const Points& p) {
-  BlockMap<double> children = level < c.tree.depth ? from_children(c, h, kept, level) : BlockMap<double>();
+template <Precision T> void id_level(Context& c, H2<T>& h, Kept<T>& kept, int level, const Points& p) {
+  BlockMap<T> children = level < c.tree.depth ? from_children(c, h, kept, level) : BlockMap<T>();
   std::vector<IdBox> boxes = id_boxes(c, children, level);
-  BlockMap<double> tiles;         // at home: the tiles of the open sides
+  BlockMap<T> tiles;      // at home: the tiles of the open sides
   std::vector<int> fail;  // 1 flag for each side of the level, equal on all processes
   const auto flag = [&](const IdBox& w, Side s) -> int& { return fail[2 * (w.x - c.tree.first(level)) + s]; };
   for (int round = 0, fails = 1; fails > 0; round++) {
@@ -295,9 +299,9 @@ void id_level(Context& c, H2& h, Kept& kept, int level, const Points& p) {
       flag(w, s) = !find_basis(c, h, kept, w, s, sampled(w, s, children, tiles));
       if (flag(w, s)) return;
       for (int q = 0; q < int(w.tiles.size()); q++)
-        if (w.tiles[q].rows[s] > 0) at(tiles, w.tile(s, q)) = Mat();
+        if (w.tiles[q].rows[s] > 0) at(tiles, w.tile(s, q)) = {};
       for (int ch : {0, 1})
-        if (!w.have[s][ch].empty()) at(children, kept_key(2 * w.x + ch, s)) = Mat();
+        if (!w.have[s][ch].empty()) at(children, kept_key(2 * w.x + ch, s)) = {};
     });
     if (c.procs > 1) share_max(c.comm, fail);
     fails = int(std::count(fail.begin(), fail.end(), 1));
@@ -309,5 +313,11 @@ void id_level(Context& c, H2& h, Kept& kept, int level, const Points& p) {
     std::erase_if(boxes, [](const IdBox& w) { return !w.open[kRow] && !w.open[kCol]; });
   }
 }
+
+#define PH2_INSTANTIATE(T)                                 \
+  template std::vector<int> numbers(const Matrix<T>&);     \
+  template void id_level(Context&, H2<T>&, Kept<T>&, int, const Points&);
+PH2_INSTANTIATE(float)
+PH2_INSTANTIATE(double)
 
 }  // namespace ph2

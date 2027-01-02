@@ -20,9 +20,10 @@ Result check_solve(const std::string& name, const Kernel& a, const Options& o, d
 }
 // The LU of an H2 matrix with a fault must throw an Error with this text.
 template <class Error>
-void check_fault(const Kernel& a, const Options& o, const std::function<void(H2&)>& plant, const std::string& want) {
+void check_fault(const Kernel& a, const Options& o, const std::function<void(H2<double>&)>& plant,
+                 const std::string& want) {
   Context c(a, o, MPI_COMM_SELF);
-  H2 h = with_full_bases(build_h2(c));
+  H2 h = with_full_bases(build_h2<double>(c));
   build_near(c, h);
   plant(h);
   std::string text = "no error";
@@ -35,7 +36,7 @@ void check_fault(const Kernel& a, const Options& o, const std::function<void(H2&
 }
 // Fault: block (x, y) is lost.
 void check_lost(Kind kind, const std::string& name, int x, int y, const Kernel& a, const Options& o) {
-  const auto lose = [&](H2& h) { CHECK((kind == Kind::Near ? h.near : h.coup).erase(key(kind, x, y)) == 1); };
+  const auto lose = [&](H2<double>& h) { CHECK((kind == Kind::Near ? h.near : h.coup).erase(key(kind, x, y)) == 1); };
   check_fault<std::logic_error>(
       a, o, lose, "block " + name + " (" + std::to_string(x) + ", " + std::to_string(y) + ") is missing");
 }
@@ -259,7 +260,7 @@ TEST(a_block_that_is_not_finite_is_an_error_with_its_box) {
   const Options o = levels2(1e-4);
   const Context c(*a, o, MPI_COMM_SELF);
   const int x = c.tree.first(c.tree.depth);
-  check_fault<std::runtime_error>(*a, o, [&](H2& h) { at(h.near, key(Kind::Near, x, x))(0, 0) = std::nan(""); },
+  check_fault<std::runtime_error>(*a, o, [&](H2<double>& h) { at(h.near, key(Kind::Near, x, x))(0, 0) = std::nan(""); },
                                   "RS-S: entries of box " + std::to_string(x) + " are not finite");
 }
 
@@ -430,7 +431,7 @@ TEST(memory_of_the_factorisation) {
 TEST(rounds_have_only_the_boxes_that_touch_the_process) {
   const auto a = needle(1000);
   Context c(*a, options(1e-4), MPI_COMM_WORLD);
-  H2 h = with_full_bases(build_h2(c));
+  H2 h = with_full_bases(build_h2<double>(c));
   build_near(c, h);
   const Factors f = factorise(c, h);
   std::size_t boxes = 0;

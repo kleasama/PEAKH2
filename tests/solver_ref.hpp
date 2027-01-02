@@ -44,7 +44,7 @@ inline Mat dense(const Kernel& a) {
   return f;
 }
 // The ID bases get their identity rows: for a product or an LU without recompress().
-inline H2 with_full_bases(H2 h) {
+inline H2<double> with_full_bases(H2<double> h) {
   for (Side s : {kRow, kCol})
     for (std::size_t x = 0; x < h.basis[s].size(); x++)
       if (const auto& order = h.order[s][x]; !order.empty())

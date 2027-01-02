@@ -9,16 +9,16 @@
 
 namespace ph2 {
 
-std::int64_t H2::bytes() const {
+template <Precision T> std::int64_t H2<T>::bytes() const {
   std::int64_t b = 0;
-  for (const auto& v : basis) for (const Mat& m : v) b += m.size();
+  for (const auto& v : basis) for (const Matrix<T>& m : v) b += m.size();
   for (const auto* v : {&near, &coup}) for (const auto& e : *v) b += e.second.size();
-  return b * std::int64_t(sizeof(cplx));
+  return b * std::int64_t(sizeof(std::complex<T>));
 }
-void H2::share_ranks(MPI_Comm comm) {
+template <Precision T> void H2<T>::share_ranks(MPI_Comm comm) {
   for (Side s : {kRow, kCol}) {
     rank[s].clear();
-    for (const Mat& m : basis[s]) rank[s].push_back(m.cols());
+    for (const Matrix<T>& m : basis[s]) rank[s].push_back(m.cols());
     share_max(comm, rank[s]);
   }
 }
@@ -36,15 +36,16 @@ void add_to_owners(const Context& c, int level, Exchange& ex, std::uint64_t (*ke
 namespace {
 // The blocks (x, y) and (y, x), x <= y, of 1 kernel call: an RWG kernel then computes each triangle pair once.  null:
 // not a block of this process; the other one goes the same way, so its bits do not depend on the owner map.
+template <Precision T>
 struct BothBlocks {
   int x, y;
-  Mat *there, *back;
+  Matrix<T> *there, *back;
 };
 // The near blocks (x, x) of this process, or all others.  1 call takes up to 6 boxes y.
-void fill_near(Context& c, BlockMap<double>& near, bool diagonal) {
+template <Precision T> void fill_near(Context& c, BlockMap<T>& near, bool diagonal) {
   constexpr int most = 6;
   const auto block = [&](int x, int y) { return c.mine(x) ? &near[key(Kind::Near, x, y)] : nullptr; };
-  std::vector<std::vector<BothBlocks>> calls;
+  std::vector<std::vector<BothBlocks<T>>> calls;
   for (int x = c.tree.first(c.tree.depth); x < c.tree.nodes(); x++) {
     int pairs = 0;
     for (int y : c.lists.near[x]) {
@@ -53,25 +54,25 @@ void fill_near(Context& c, BlockMap<double>& near, bool diagonal) {
       calls.back().push_back({x, y, block(x, y), diagonal ? nullptr : block(y, x)});
     }
   }
-  pfor_each(calls, [&](const std::vector<BothBlocks>& call) {
+  pfor_each(calls, [&](const std::vector<BothBlocks<T>>& call) {
     const auto own = c.tree.positions(call[0].x);
     Where there{own, {}}, back{{}, own};
-    for (const BothBlocks& p : call) {
+    for (const BothBlocks<T>& p : call) {
       const auto other = c.tree.positions(p.y);
       if (p.there) there.cols.insert(there.cols.end(), other.begin(), other.end());
       if (p.back) back.rows.insert(back.rows.end(), other.begin(), other.end());
     }
     const auto [row, col] = c.entries(there, back);
     int i = 0, j = 0;
-    for (const BothBlocks& p : call) {
+    for (const BothBlocks<T>& p : call) {
       const int m = int(own.size()), n = c.tree.size(p.y);
-      if (p.there) *p.there = row.block(0, j, m, n), j += n;
-      if (p.back) *p.back = col.block(i, 0, n, m), i += n;
+      if (p.there) *p.there = rounded<T>(row.block(0, j, m, n)), j += n;
+      if (p.back) *p.back = rounded<T>(col.block(i, 0, n, m)), i += n;
     }
   });
   for (const auto& call : calls)
-    for (const BothBlocks& p : call)
-      for (const Mat* m : {p.there, p.back}) c.st.entries += m ? m->size() : 0;
+    for (const BothBlocks<T>& p : call)
+      for (const Matrix<T>* m : {p.there, p.back}) c.st.entries += m ? m->size() : 0;
 }
 
 // What the scaling reads from the row and the column of a leaf x, apart from A_xx.
@@ -154,26 +155,29 @@ void equilibrate(Context& c, BlockMap<double>& near) {
   });
 }
 
-// Leaf blocks A_xx, then D, then s: the absolute thresholds of the next steps need s.
-void diagonal_blocks(Context& c, H2& h) {
+// Leaf blocks A_xx, then D, then s: the absolute thresholds of the next steps need s.  In double until they are scaled.
+template <Precision T> void diagonal_blocks(Context& c, H2<T>& h) {
   const Timer timer{c.st.t_near};
   c.d.assign(c.tree.n, 1.0);  // blocks of A; equilibrate() sets D and scales them
-  fill_near(c, h.near, true);
-  if (c.opt.equilibrate) equilibrate(c, h.near);
+  BlockMap<double> near;
+  fill_near(c, near, true);
+  if (c.opt.equilibrate) equilibrate(c, near);
   const auto leaves = c.homes(c.tree.depth);
   std::vector<double> norm(leaves.size());
   pfor(std::int64_t(leaves.size()), [&](std::int64_t i) {
-    norm[i] = norm2(at(h.near, key(Kind::Near, leaves[i], leaves[i])));
+    norm[i] = norm2(at(near, key(Kind::Near, leaves[i], leaves[i])));
   });
+  for (auto& [k, m] : near) h.near[k] = rounded<T>(std::move(m));
   c.scale = c.opt.equilibrate ? 1 : 0;  // the largest near entry of a row of D A D is about 1, in any near block
   for (double v : norm) c.scale = std::max(c.scale, v);
   MPI_Allreduce(MPI_IN_PLACE, &c.scale, 1, MPI_DOUBLE, MPI_MAX, c.comm);
 }
 
 // Coupling block A(i, j).  The 2 samples have a part of its entries.
+template <Precision T>
 struct Coupling {
   std::vector<int> i, j;  // row skeleton of x, column skeleton of y
-  Mat cols, rows;         // as in Kept: columns in y of the row sample of x, rows in x of the column sample of y
+  Matrix<T> cols, rows;   // as in Kept: columns in y of the row sample of x, rows in x of the column sample of y
   Where others() const {  // the rows and columns that are in no sample
     const auto without = [](std::vector<int> v, const std::vector<int>& have) {
       std::erase_if(v, [&](int q) { return place(have, q) >= 0; });
@@ -181,9 +185,9 @@ struct Coupling {
     };
     return {without(i, numbers(rows)), without(j, numbers(cols))};
   }
-  Mat all(const Mat& other) const {
+  Matrix<T> all(const Matrix<T>& other) const {
     const auto have_i = numbers(rows), have_j = numbers(cols);
-    Mat m(int(i.size()), int(j.size()), false);
+    Matrix<T> m(int(i.size()), int(j.size()), false);
     for (int b = 0, q = 0; b < m.cols(); b++) {
       const int known = place(have_j, j[b]);
       for (int a = 0, p = 0; a < m.rows(); a++) {
@@ -198,19 +202,19 @@ struct Coupling {
 std::uint64_t part_key(int x, int y, Side s) { return key(s == kRow ? Kind::WorkR : Kind::WorkC, x, y); }
 // Coupling blocks A(row skeleton of x, column skeleton of y) of a level.  Messages to the owner: the skeletons and the
 // entries that the 2 samples have; the kernel gives the others.  (eq:coupling)
-void couplings(Context& c, H2& h, Kept& kept, int level) {
+template <Precision T> void couplings(Context& c, H2<T>& h, Kept<T>& kept, int level) {
   const Timer timer{c.st.t_coup};
   const Owner& o = c.owner;
   Exchange ex(c.comm);
-  BlockMap<double> own, got;
-  std::vector<BothBlocks> tasks;
+  BlockMap<T> own, got;
+  std::vector<BothBlocks<T>> tasks;
   add_to_owners(c, level, ex, skeleton_key);
   for (int x : c.homes(level))
     for (Side s : {kRow, kCol}) {
-      const Mat m = std::move(kept.far[s][x]);
+      const Matrix<T> m = std::move(kept.far[s][x]);
       const auto v = numbers(m);
       const auto below = [&](int j) { return int(std::lower_bound(v.begin(), v.end(), j) - v.begin()); };
-      own[skeleton_key(x, s)] = pack_ints<double>(h.skeleton[s][x]);
+      own[skeleton_key(x, s)] = pack_ints<T>(h.skeleton[s][x]);
       for (int y : c.lists.far[x]) {
         const int a = below(c.tree.beg[y]), b = below(c.tree.end[y]);
         own[part_key(x, y, s)] = m.block(0, a, m.rows(), b - a);
@@ -221,7 +225,7 @@ void couplings(Context& c, H2& h, Kept& kept, int level) {
       ex.add(part_key(x, y, kRow), o.home(x), o.own(x, y)), ex.add(part_key(x, y, kCol), o.home(x), o.own(y, x));
       if (o.own(x, y) != c.rank) continue;
       ex.add(part_key(y, x, kCol), o.home(y), c.rank);
-      Mat* out = &h.coup[key(Kind::Coup, x, y)];
+      Matrix<T>* out = &h.coup[key(Kind::Coup, x, y)];
       const bool both = o.own(y, x) == c.rank;
       if (x < y) tasks.push_back({x, y, out, both ? &h.coup[key(Kind::Coup, y, x)] : nullptr});
       else if (!both) tasks.push_back({y, x, nullptr, out});
@@ -232,26 +236,26 @@ void couplings(Context& c, H2& h, Kept& kept, int level) {
   pfor(std::int64_t(tasks.size()), [&](std::int64_t t) {
     const auto [x, y, there, back] = tasks[t];
     const auto coupling = [&](int a, int b) {
-      return Coupling{unpack_ints(at(got, skeleton_key(a, kRow))), unpack_ints(at(got, skeleton_key(b, kCol))),
-                      std::move(at(got, part_key(a, b, kRow))), std::move(at(got, part_key(b, a, kCol)))};
+      return Coupling<T>{unpack_ints(at(got, skeleton_key(a, kRow))), unpack_ints(at(got, skeleton_key(b, kCol))),
+                         std::move(at(got, part_key(a, b, kRow))), std::move(at(got, part_key(b, a, kCol)))};
     };
-    const Coupling p = there ? coupling(x, y) : Coupling(), q = back ? coupling(y, x) : Coupling();
-    const auto z = c.entries(p.others(), q.others());
+    const Coupling<T> p = there ? coupling(x, y) : Coupling<T>(), q = back ? coupling(y, x) : Coupling<T>();
+    auto z = c.entries(p.others(), q.others());
     entries[t] = z[0].size() + z[1].size();
-    if (there) *there = p.all(z[0]);
-    if (back) *back = q.all(z[1]);
+    if (there) *there = p.all(rounded<T>(std::move(z[0])));
+    if (back) *back = q.all(rounded<T>(std::move(z[1])));
   });
   c.st.entries = std::accumulate(entries.begin(), entries.end(), c.st.entries);
 }
 
 // Bases, skeletons and couplings, leaves first.
-void nested_bases(Context& c, H2& h) {
+template <Precision T> void nested_bases(Context& c, H2<T>& h) {
   for (Side s : {kRow, kCol}) {
     h.basis[s].resize(c.tree.nodes()), h.order[s].resize(c.tree.nodes()), h.skeleton[s].resize(c.tree.nodes());
     if (c.opt.trace) h.tiles[s].resize(c.tree.nodes()), h.columns[s].resize(c.tree.nodes());
   }
   const Points p = tree_points(c);  // about 63 N bytes: until the end of this function
-  Kept kept(c.tree.nodes());
+  Kept<T> kept(c.tree.nodes());
   for (int l = c.tree.depth; l >= c.lists.top; l--) {
     id_level(c, h, kept, l, p);
     couplings(c, h, kept, l);
@@ -261,21 +265,28 @@ void nested_bases(Context& c, H2& h) {
 }  // namespace
 
 // (sec:buildorder)
-H2 build_h2(Context& c) {
-  H2 h;
+template <Precision T> H2<T> build_h2(Context& c) {
+  H2<T> h;
   diagonal_blocks(c, h);
   nested_bases(c, h);
   return h;
 }
 
-void build_near(Context& c, H2& h) {
+template <Precision T> void build_near(Context& c, H2<T>& h) {
   const Timer timer{c.st.t_near};
   std::int64_t entries = 0;
   for (int x : c.homes(c.tree.depth))
     for (int y : c.lists.near[x])
       if (y != x) entries += std::int64_t(c.tree.size(x)) * c.tree.size(y);
-  mem::make_room(entries * std::int64_t(sizeof(cplx)));
+  mem::make_room(entries * std::int64_t(sizeof(std::complex<T>)));
   fill_near(c, h.near, false);
 }
+
+#define PH2_INSTANTIATE(T)                \
+  template struct H2<T>;                  \
+  template H2<T> build_h2(Context&);      \
+  template void build_near(Context&, H2<T>&);
+PH2_INSTANTIATE(float)
+PH2_INSTANTIATE(double)
 
 }  // namespace ph2

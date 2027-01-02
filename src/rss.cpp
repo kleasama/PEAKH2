@@ -28,7 +28,7 @@ struct Rss::Sweep {
   }
 };
 
-Rss::Rss(Context& c, H2& h) : c_(c), f_(factorise(c, h)), colour_(c.tree.nodes()) {
+Rss::Rss(Context& c, H2<double>& h) : c_(c), f_(factorise(c, h)), colour_(c.tree.nodes()) {
   steps_.fill(std::vector<std::vector<Step>>(c.tree.nodes()));
   for (const Factors::Level& lv : f_.levels) {
     const int colours = int(lv.colours.size());

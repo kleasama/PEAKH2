@@ -14,15 +14,15 @@
 using namespace ref;
 
 namespace {
-H2 build_blocks(Context& c) {
+H2<double> build_blocks(Context& c) {
   c.memory = c.a.with_memory();
-  H2 h = build_h2(c);
+  H2 h = build_h2<double>(c);
   build_near(c, h);
   c.memory.reset();
   return h;
 }
 // The H2 matrix as a dense matrix in tree order (product with the identity).
-Mat as_dense(Context& c, const H2& h) {
+Mat as_dense(Context& c, const H2<double>& h) {
   const auto [a, b] = c.local_range();
   const int n = int(c.tree.n);
   Mat e(b - a, n), f(n, n);
@@ -48,7 +48,7 @@ std::vector<int> leaf_of(const Tree& t) {
 struct Error {
   double near, far;
 };
-Error error(Context& c, const H2& h, const Mat& a) {
+Error error(Context& c, const H2<double>& h, const Mat& a) {
   const Mat b = as_dense(c, h);
   const auto leaf = leaf_of(c.tree);
   double d[2] = {0, 0}, s[2] = {0, 0};
@@ -71,10 +71,10 @@ double whole_error(const Kernel& a, const Options& o) {
   return norm2(e) / norm2(d);
 }
 int total(const std::vector<int>& v) { return std::accumulate(v.begin(), v.end(), 0); }
-double bytes(const H2& h) { return sum(double(h.bytes())); }
+double bytes(const H2<double>& h) { return sum(double(h.bytes())); }
 
 // Largest deviation of the stored bases and transfers from orthonormal columns; the shapes follow the ranks.
-double nested_defect(const Context& c, const H2& h) {
+double nested_defect(const Context& c, const H2<double>& h) {
   const Tree& t = c.tree;
   double e = 0;
   for (int l = c.lists.top; l <= t.depth; l++)
@@ -230,7 +230,7 @@ TEST(columns_of_each_round) {
   Options o = options(1e-4, 20);
   o.trace = true, o.sample = 0.5;
   Context c(*a, o, MPI_COMM_SELF);
-  const H2 h = build_h2(c);
+  const H2 h = build_h2<double>(c);
   const Tree& t = c.tree;
   const auto p = a->points();
   std::vector<double> x;
@@ -355,7 +355,7 @@ TEST(scale_makes_each_row_and_column_about_1) {
   for (double v : {0.0, 1e-20}) {
     const Spoiled a(g, 5, 5, v);
     Context c(a, options(1e-4), MPI_COMM_WORLD);
-    build_h2(c);
+    build_h2<double>(c);
     check_size(c, false);
     const auto& d = c.d;
     CHECK_LE(*std::max_element(d.begin(), d.end()) / *std::min_element(d.begin(), d.end()), 40);  // cells 1 : 4
@@ -376,7 +376,7 @@ TEST(scale_makes_each_row_and_column_about_1) {
     u.leaf.resize(leaf.size());
     for (std::size_t i = 0; i < leaf.size(); i++) u.leaf[c.tree.perm[i]] = leaf[i];
     u.inside = inside;
-    build_h2(c);
+    build_h2<double>(c);
     check_size(c, inside < 1);
   }
   // A DoF without entries gets the least factor of the others.
@@ -384,7 +384,7 @@ TEST(scale_makes_each_row_and_column_about_1) {
   z[7] = 0;
   const Masked e(std::make_shared<Spoiled>(g, 7, 7, 0), z, z);
   Context c(e, options(1e-4), MPI_COMM_WORLD);
-  build_h2(c);
+  build_h2<double>(c);
   const int at = int(std::find(c.tree.perm.begin(), c.tree.perm.end(), 7) - c.tree.perm.begin());
   auto others = c.d;
   others.erase(others.begin() + at);
@@ -396,7 +396,7 @@ TEST(scale_makes_each_row_and_column_about_1) {
 TEST(scale_sees_all_entries_of_the_near_blocks) {
   const auto a = two_fields(700, 0);
   Context c(*a, options(1e-4, 10, 0.3), MPI_COMM_WORLD);
-  build_h2(c);
+  build_h2<double>(c);
   const Tree& t = c.tree;
   double lo = 1e300, hi = 0;
   for (int x = t.first(t.depth); x < t.nodes(); x++) {
@@ -508,7 +508,7 @@ int check_ranks(const KernelPtr& a) {
           if (!c.lists.is_near(x, leaf[j])) f(i, j) = s ? std::conj(d(j, t.beg[x] + i)) : d(t.beg[x] + i, j);
       std::vector<double> lam;
       Mat w;
-      herm_eig(mul(f, f, 'N', 'C'), lam, w);
+      herm_eig(gram(f, 'N'), lam, w);
       const double cut = std::max(1e-8 * lam.back(), std::pow(0.02 * c.opt.eps * c.scale, 2));
       const auto above = [&](double v) {
         return int(std::count_if(lam.begin(), lam.end(), [&](double q) { return q > v; }));
@@ -530,7 +530,7 @@ TEST(weights_give_the_singular_values_of_the_far_field) {
 TEST(recompression_sends_triangles) {
   const auto a = body(1000);
   Context c(*a, options(1e-4, 16), MPI_COMM_WORLD);
-  H2 h = build_h2(c);
+  H2 h = build_h2<double>(c);
   double full = 0;
   for (int l = c.lists.top; l <= c.tree.depth; l++)
     for (int x = c.tree.first(l); x < 2 * c.tree.first(l); x++)
@@ -556,7 +556,7 @@ TEST(memory_of_the_recompression) {
     if (eps < 1e-8 && omp_get_max_threads() > 1) return;  // each thread has its own work arrays
     Context c(*a, options(eps, 32), MPI_COMM_WORLD);
     const auto base = mem::current();
-    H2 h = build_h2(c);
+    H2 h = build_h2<double>(c);
     mem::reset_peak();
     recompress(c, h);
     CHECK_LE(double(mem::peak() - base) / double(h.bytes()), limit);
@@ -587,7 +587,7 @@ TEST(tiles_live_for_1_level) {
   Context c(*n, options(1e-10, 32), MPI_COMM_WORLD);
   const auto before = mem::current();
   mem::reset_peak();
-  const H2 h = build_h2(c);
+  const H2 h = build_h2<double>(c);
   CHECK_LE(double(mem::peak() - before) * p / sum(double(h.bytes())), p == 1 ? 2.35 : p == 3 ? 3.15 : 4.3);
 }
 
@@ -667,7 +667,7 @@ TEST(entries_of_a_sample_are_computed_once) {
   Options o = options(1e-4, 20);
   o.trace = true, o.equilibrate = false;
   Context c(a, o, MPI_COMM_SELF);
-  const H2 h = build_h2(c);
+  const H2 h = build_h2<double>(c);
   const Tree& t = c.tree;
   const auto rank = [&](Side s, int x) { return std::int64_t(h.skeleton[s][x].size()); };
   const auto missing = [](const std::vector<int>& j, const std::vector<int>& have) {
@@ -703,7 +703,7 @@ TEST(entries_of_a_sample_are_computed_once) {
 TEST(near_blocks_are_computed_once_in_groups) {
   const Counts a(body(1000));
   Context c(a, options(1e-4), MPI_COMM_WORLD);
-  H2 h = build_h2(c);
+  H2 h = build_h2<double>(c);
   const auto before = c.st.entries;
   a.calls = 0;
   build_near(c, h);
@@ -855,7 +855,7 @@ TEST(eta_and_id_factor_have_their_effect) {
     Options o = options(1e-4);
     o.id_factor = factor;
     Context c(*a, o, MPI_COMM_WORLD);
-    return double(total(build_h2(c).rank[kRow]));
+    return double(total(build_h2<double>(c).rank[kRow]));
   };
   CHECK_LE(1.1 * id_ranks(20), id_ranks(200));  // 1287, 1551
 }

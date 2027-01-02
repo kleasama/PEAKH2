@@ -28,11 +28,11 @@ struct Factors {
   std::int64_t bytes() const;
 };
 // Consumes the near blocks, the bases and the couplings of h (a copy is made if keep_h2).  (alg:rss)
-Factors factorise(Context& c, H2& h);
+Factors factorise(Context& c, H2<double>& h);
 
 class Rss {
  public:
-  Rss(Context& c, H2& h);
+  Rss(Context& c, H2<double>& h);
   // Local rows (Context::local_range) of the right-hand sides in, of the solution out.
   void solve(Mat& b) const;
   const Factors& factors() const { return f_; }

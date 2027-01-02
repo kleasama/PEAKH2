@@ -71,7 +71,7 @@ std::array<std::array<int, 2>, 4> child_pairs(int x, int y) {
 // The working state of the LU.  It dies when the factors are complete.
 class Elimination {
  public:
-  Elimination(Context& c, H2& h);
+  Elimination(Context& c, H2<double>& h);
   Factors run();
 
  private:
@@ -107,7 +107,7 @@ class Elimination {
   bool owns(int x, int y) const { return c_.owner.own(x, y) == c_.rank; }
 
   Context& c_;
-  H2& h_;
+  H2<double>& h_;
   const double tau_;                       // absolute fill threshold: LU tolerance * s  (eq:lutol)
   const double screen_;                    // a product with |G| |H| <= screen_ is skipped  (eq:screen)
   std::array<std::vector<Mat>, 2> basis_;  // [side][box]: bases in active coordinates, at home
@@ -120,7 +120,7 @@ class Elimination {
   Factors f_;
 };
 
-Elimination::Elimination(Context& c, H2& h)
+Elimination::Elimination(Context& c, H2<double>& h)
     : c_(c),
       h_(h),
       tau_(c.opt.eps / c.opt.lu_factor * c.scale),
@@ -571,7 +571,7 @@ std::int64_t Factors::bytes() const {
   return b * std::int64_t(sizeof(cplx));
 }
 
-Factors factorise(Context& c, H2& h) {
+Factors factorise(Context& c, H2<double>& h) {
   Stats& st = c.st;
   const Timer timer{st.t_factor};
   Factors f = Elimination(c, h).run();

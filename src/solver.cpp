@@ -51,9 +51,9 @@ void Solver::build() {
     ~Free() { c.memory.reset(); }
   } at_end{c_};
   guarded(c_.comm, [&] {
-    h_ = H2();
+    h_ = H2<double>();
     c_.memory = c_.a.with_memory();
-    h_ = build_h2(c_);
+    h_ = build_h2<double>(c_);
     recompress(c_, h_);
     build_near(c_, h_);
   });
@@ -66,10 +66,10 @@ void Solver::factor() {
   f_.reset();
   guarded(c_.comm, [&] { f_ = std::make_unique<Rss>(c_, h_); });
   if (!blocks_) h_.near = BlockMap<double>(), h_.coup = BlockMap<double>();
-  mem::release();  // the pages of the H2 and work blocks go back to the system
+  mem::release();  // the pages of the H2<double> and work blocks go back to the system
   c_.st.b_peak = mem::peak();
 }
-const H2& Solver::h2() const {
+const H2<double>& Solver::h2() const {
   if (!blocks_ && !f_) throw std::logic_error("Solver: build() first");
   return h_;
 }

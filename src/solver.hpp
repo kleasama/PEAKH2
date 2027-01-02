@@ -25,10 +25,10 @@ class Solver {
   Solver(Kernel&&, const Options&, MPI_Comm = MPI_COMM_WORLD) = delete;
   Solver(const Solver&) = delete;
   Solver& operator=(const Solver&) = delete;
-  void build();    // H2 build and recompression; sets the counters of Stats to 0
+  void build();    // H2<double> build and recompression; sets the counters of Stats to 0
   void factor();   // RS-S LU
   Local solve(const Local& b) const;
-  Local apply(const Local& x) const;  // H2 product; after factor() only with keep_h2
+  Local apply(const Local& x) const;  // H2<double> product; after factor() only with keep_h2
   std::vector<int> dofs() const;      // DoF number of each local row; no messages
   // For small problems: the full vector in DoF order on all processes.
   Local scatter(const Mat& full) const;
@@ -44,7 +44,7 @@ class Solver {
   double condition_estimate() const;
   // The data of this process, to read.
   const Context& context() const { return c_; }
-  const H2& h2() const;    // after build()
+  const H2<double>& h2() const;    // after build()
   const Rss& rss() const;  // after factor()
 
  private:
@@ -55,7 +55,7 @@ class Solver {
   void divide_by_d(Mat& x) const;  // x <- D^-1 x
   int rows() const { return c_.local_range().second - c_.local_range().first; }
   mutable Context c_;
-  H2 h_;
+  H2<double> h_;
   std::unique_ptr<Rss> f_;
   bool blocks_ = false;  // near and coupling blocks exist; equal on all processes
 };

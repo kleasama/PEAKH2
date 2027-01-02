@@ -102,7 +102,7 @@
   is: basis Grams bottom-up; far-field weights top-down
   doc: [eq:weight, eq:basisgram]
   src: [src/h2_recompress.cpp#basis_grams, src/h2_recompress.cpp#weight_term, src/h2_recompress.cpp#weights]
-  uses: [h2.form, dense.gemm, dense.pack, par.exchange]
+  uses: [h2.form, dense.gemm, dense.precision, dense.pack, par.exchange]
   tests: [test.h2]
 - id: h2.truncate
   is: orthonormal basis from the far-field Gram, relative and absolute cut; no cut if eps < 1e-8
